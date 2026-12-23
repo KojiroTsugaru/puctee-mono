@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 
 from app.core.auth import get_current_username
@@ -12,14 +12,13 @@ from app.db.session import get_db
 from app.models import User, Plan, Location, Penalty, PlanInvite
 from app.schemas import Plan as PlanSchema, PlanCreate
 from app.services.push_notification import send_plan_invite_notification
-from app.services.scheduler.eventbridge_scheduler import schedule_silent_for_plan
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 def log_operation(operation: str, data: dict, user_id: int = None, plan_id: int = None):
-    """Helper function to log operations to CloudWatch"""
+    """Log a structured plan operation."""
     log_data = {
         'timestamp': datetime.utcnow().isoformat(),
         'operation': operation,
@@ -148,20 +147,6 @@ async def create_plan(
                     continue
 
             log_operation("create_plan_complete", {"notifications_sent": notification_count}, user.id, db_plan.id)
-            
-            # start_time はtz付きUTCで扱う（無ければUTC化）
-            start_utc = plan.start_time.astimezone(timezone.utc)
-            logger.info(f"Plan {db_plan.id} start_time: {plan.start_time}, UTC: {start_utc}")
-            
-            # Schedule silent notification
-            try:
-                success = await schedule_silent_for_plan(db_plan.id, start_utc)
-                if success:
-                    logger.info(f"Silent notification scheduled for plan {db_plan.id}")
-                else:
-                    logger.error(f"Failed to schedule silent notification for plan {db_plan.id}")
-            except Exception as e:
-                logger.error(f"Error scheduling silent notification for plan {db_plan.id}: {str(e)}", exc_info=True)
             
             return full_plan
 

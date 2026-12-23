@@ -17,37 +17,22 @@ final class ModalCoordinator: ObservableObject {
   private var cancellables = Set<AnyCancellable>()
   
   private init(deepLink: DeepLinkHandler = .shared) {
-    // DeepLink の変化を監視 → Route を生成して投入
-    Publishers.CombineLatest(
-      Publishers.CombineLatest3(deepLink.$pendingPlanId,
-                                deepLink.$pendingArrivalResult,
-                                deepLink.$pendingPenaltyRequestId),
-      Publishers.CombineLatest(deepLink.$pendingPrevTrustLevel,
-                               deepLink.$pendingNewTrustLevel)
-    )
-    .receive(on: DispatchQueue.main)
-    .sink { [weak self] basicInfo, trustLevels in
-      guard let self else { return }
-      
-      let (pid, arrived, requestId) = basicInfo
-      let (prevTrust, newTrust) = trustLevels
-      
-      let incoming: ModalRoute
-      if let requestId = requestId {
-        incoming = .penaltyApprovalRequest(requestId: requestId)
-      } else if let pid = pid, let arrived = arrived {
-        incoming = .arrival(planId: pid, isArrived: arrived, prevTrustLevel: prevTrust, newTrustLevel: newTrust)
-      } else {
-        return
-      }
-      self.enqueue(incoming)
-    }
-    .store(in: &cancellables)
+    deepLink.$pendingPenaltyRequestId
+      .compactMap { $0 }
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] id in self?.enqueue(.penaltyApprovalRequest(requestId: id)) }
+      .store(in: &cancellables)
   }
-  
+
+  func clearArrivals() {
+    queue.removeAll { if case .arrival = $0 { return true }; return false }
+    if case .arrival = current { dismissCurrent() }
+  }
+
   func enqueue(_ route: ModalRoute) {
-    // 置き換え優先（Penalty が来たら Arrival を即置換したい場合）
+    guard current != route, !queue.contains(route) else { return }
     if let cur = current, route.priority > cur.priority {
+      queue.insert(cur, at: 0)
       withAnimation(.easeInOut) { current = route }
       return
     }

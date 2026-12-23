@@ -71,7 +71,9 @@ struct LocationCheckRequest: Codable {
 
 struct LocationCheckResponse: Codable {
   let isArrived: Bool
-  let distance: Float
+  let distance: Double?
+  let prevTrustLevel: Double
+  let newTrustLevel: Double
 }
 
 struct PlanInviteResponse: Codable {

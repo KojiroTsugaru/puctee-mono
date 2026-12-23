@@ -6,26 +6,18 @@
 //
 
 import UserNotifications
-import CoreLocation
 import UIKit
 
 // MARK: - Categories / Keys
 
 enum NotificationCategory {
-  static let planArrival = "PLAN_ARRIVAL_CHECK"
-  static let planArrivalWakeUp = "PLAN_ARRIVAL_WAKEUP"
   static let planInvite  = "PLAN_INVITE"
   static let penaltyApprovalRequest = "PENALTY_APPROVAL_REQUEST"
   static let penaltyApprovedOrDeclined = "PENALTY_APPROVED_OR_DECLINED"
 }
 
 private enum NotificationPayloadKey {
-  static let planId    = "plan_id"
-  static let isArrived = "is_arrived"
-  static let penaltyUserId = "penalty_user_id"
   static let requestId = "request_id"
-  static let prevTrustLevel = "prev_trust_level"
-  static let newTrustLevel = "new_trust_level"
 }
 
 // MARK: - Notification Manager
@@ -65,16 +57,10 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     #endif
     
     switch content.categoryIdentifier {
-      case NotificationCategory.planArrival:
-        if let payload = extractArrivalPayload(from: content) {
-          Task { @MainActor in
-            DeepLinkHandler.shared.handleArrival(
-              planId: payload.planId, 
-              isArrived: payload.isArrived,
-              prevTrustLevel: payload.prevTrustLevel,
-              newTrustLevel: payload.newTrustLevel
-            )
-          }
+      case ArrivalReminder.category:
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let reminder = ArrivalReminder.decode(response.notification.request) {
+          Task { @MainActor in ArrivalCheckCoordinator.shared.tapped(reminder) }
         }
         completionHandler()
       case NotificationCategory.penaltyApprovalRequest:
@@ -100,18 +86,8 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     #endif
     
     switch content.categoryIdentifier {
-      case NotificationCategory.planArrival:
-        if let payload = extractArrivalPayload(from: content) {
-          Task { @MainActor in
-            DeepLinkHandler.shared.handleArrival(
-              planId: payload.planId, 
-              isArrived: payload.isArrived,
-              prevTrustLevel: payload.prevTrustLevel,
-              newTrustLevel: payload.newTrustLevel
-            )
-          }
-        }
-        completionHandler([.banner, .sound, .badge])
+      case ArrivalReminder.category:
+        completionHandler([.banner, .list, .sound])
       case NotificationCategory.penaltyApprovalRequest:
         if let payload = extractPenaltyApprovalPayload(from: content) {
           Task { @MainActor in
@@ -164,10 +140,10 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
   /// Register all categories here
   private func makeCategories() -> Set<UNNotificationCategory> {
     let arrival = UNNotificationCategory(
-      identifier: NotificationCategory.planArrival,
+      identifier: ArrivalReminder.category,
       actions: [],
       intentIdentifiers: [],
-      options: [.customDismissAction]
+      options: []
     )
     
     let invite = UNNotificationCategory(
@@ -187,47 +163,6 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     return [arrival, invite, penaltyApprovalRequest]
   }
   
-  /// 型安全＆ロバストに planArrival のペイロードを取り出す
-  private func extractArrivalPayload(from content: UNNotificationContent) -> (planId: Int, isArrived: Bool?, prevTrustLevel: Double?, newTrustLevel: Double?)? {
-    let info = content.userInfo
-    
-    // plan_id は Int でも String でも来うる
-    let planId: Int? = {
-      if let n = info[NotificationPayloadKey.planId] as? Int { return n }
-      if let s = info[NotificationPayloadKey.planId] as? String { return Int(s) }
-      return nil
-    }()
-    
-    // is_arrived は Bool 断定。String の "true"/"false" に来ることがある場合は拡張
-    let isArrived: Bool? = {
-      if let b = info[NotificationPayloadKey.isArrived] as? Bool { return b }
-      if let s = info[NotificationPayloadKey.isArrived] as? String {
-        return ["true", "1", "yes"].contains(s.lowercased())
-      }
-      return nil
-    }()
-    
-    // prev_trust_level は Double でも String でも来うる
-    let prevTrustLevel: Double? = {
-      if let d = info[NotificationPayloadKey.prevTrustLevel] as? Double { return d }
-      if let n = info[NotificationPayloadKey.prevTrustLevel] as? NSNumber { return n.doubleValue }
-      if let s = info[NotificationPayloadKey.prevTrustLevel] as? String { return Double(s) }
-      return nil
-    }()
-    
-    // new_trust_level は Double でも String でも来うる
-    let newTrustLevel: Double? = {
-      if let d = info[NotificationPayloadKey.newTrustLevel] as? Double { return d }
-      if let n = info[NotificationPayloadKey.newTrustLevel] as? NSNumber { return n.doubleValue }
-      if let s = info[NotificationPayloadKey.newTrustLevel] as? String { return Double(s) }
-      return nil
-    }()
-    
-    guard let pid = planId else { return nil }
-    return (pid, isArrived, prevTrustLevel, newTrustLevel)
-  }
-  
-  /// 型安全に penaltyApprovalRequest のペイロードを取り出す
   private func extractPenaltyApprovalPayload(from content: UNNotificationContent)
   -> Int? {
     let info = content.userInfo
@@ -264,100 +199,6 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 #endif
 }
 
-// MARK: Silent Notification
-extension NotificationManager {
-  /// AppDelegate から呼ばれる、サイレント(背景)通知の入口
-  func handleSilentWake(userInfo: [AnyHashable: Any],
-                        completion: @escaping (UIBackgroundFetchResult) -> Void) {
-    // 1) これは「到着チェック起床」か？
-    guard isWakeUpPush(userInfo) else {
-      completion(.noData)
-      return
-    }
-    // 2) plan_id 抽出
-    guard let planId = extractPlanId(userInfo) else {
-      print("⚠️ WakeUp push but missing plan_id")
-      completion(.noData)
-      return
-    }
-    
-    // 3) 現在地取得 → PlanService.checkArrival を実行（UIは出さない）
-    Task {
-      do {
-        guard let coord = await currentCoordinateForWake() else {
-          print("⚠️ No coordinate available for wake-up plan \(planId)")
-          completion(.noData)
-          return
-        }
-        let req = LocationCheckRequest(
-          latitude:  Double(coord.latitude),
-          longitude: Double(coord.longitude)
-        )
-        let _ = try await PlanService.shared.checkArrival(planId: planId, locationCheckReqest: req)
-        // 結果の可視化はサーバが返す APNs（PLAN_ARRIVAL_CHECK）に任せる
-        completion(.newData)
-      } catch {
-        completion(.failed)
-      }
-    }
-  }
-  
-  // MARK: - Helpers (silent wake)
-  
-  /// WakeUp 用カテゴリかどうか判定（aps.category or userInfo["category"/"type"]）
-  private func isWakeUpPush(_ userInfo: [AnyHashable: Any]) -> Bool {
-    guard let aps = userInfo["aps"] as? [String: Any] else { return false }
-    let category = (aps["category"] as? String) ?? (userInfo["category"] as? String)
-    // ① カテゴリが PLAN_ARRIVAL_WAKEUP のみ許可（フォールバック廃止）
-    guard category == NotificationCategory.planArrivalWakeUp else { return false }
-    // ② 完全サイレント（alert が無い）だけを起床扱い
-    if aps["alert"] != nil { return false }
-    // ③ content-available:1 を明示チェック（無くても良いが入ってる想定）
-    if let ca = aps["content-available"] as? Int, ca != 1 { return false }
-    return true
-  }
-  
-  /// plan_id を Int で取り出す
-  private func extractPlanId(_ userInfo: [AnyHashable: Any]) -> Int? {
-    if let n = userInfo[NotificationPayloadKey.planId] as? Int { return n }
-    if let s = userInfo[NotificationPayloadKey.planId] as? String { return Int(s) }
-    // aps.alert.userInfo に含む場合の保険
-    if let aps = userInfo["aps"] as? [String: Any],
-       let dict = aps["userInfo"] as? [String: Any] {
-      if let n = dict[NotificationPayloadKey.planId] as? Int { return n }
-      if let s = dict[NotificationPayloadKey.planId] as? String { return Int(s) }
-    }
-    return nil
-  }
-  
-  /// 背景でも成功しやすい現在地トライ（短めタイムアウト＋キャッシュ）
-  private func currentCoordinateForWake() async -> CLLocationCoordinate2D? {
-    if let c = try? await LocationManager.shared.getUserCoordinate(timeout: 8) {
-      return c
-    }
-    if let c = LocationManager.shared.userCoordinate { // キャッシュ
-      return c
-    }
-#if DEBUG && targetEnvironment(simulator)
-    // シミュレータの保険（Apple Park）
-    return .init(latitude: 37.3349, longitude: -122.0090)
-#endif
-    return nil
-  }
-}
-
-// for checking device status
-extension NotificationManager {
-  func debug_dumpSilentEnvironment() {
-    let bg = UIApplication.shared.backgroundRefreshStatus
-    print("🧪 BackgroundRefreshStatus:", bg == .available ? "available" :
-            bg == .denied ? "denied" : "restricted")
-    if let arr = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] {
-      print("🧪 UIBackgroundModes:", arr)
-    }
-  }
-}
-
 extension NotificationManager {
   /// アプリが foreground になった時に、通知センターに残っている通知を回収して
   /// ModalCoordinator のキューに流し込み、重複防止のため通知を消す。
@@ -370,8 +211,7 @@ extension NotificationManager {
       let targets = notes
         .filter { note in
           let cat = note.request.content.categoryIdentifier
-          return cat == NotificationCategory.planArrival
-          || cat == NotificationCategory.penaltyApprovalRequest
+          return cat == NotificationCategory.penaltyApprovalRequest
         }
         .sorted(by: { $0.date < $1.date })
       
@@ -382,14 +222,6 @@ extension NotificationManager {
         let cat = content.categoryIdentifier
         
         switch cat {
-          case NotificationCategory.planArrival:
-            if let p = self.extractArrivalPayload(from: content) {
-              DispatchQueue.main.async {
-                ModalCoordinator.shared.enqueue(.arrival(planId: p.planId, isArrived: p.isArrived, prevTrustLevel: p.prevTrustLevel, newTrustLevel: p.newTrustLevel))
-              }
-              consumedIDs.append(note.request.identifier)
-            }
-            
           case NotificationCategory.penaltyApprovalRequest:
             if let requestId = self.extractPenaltyApprovalPayload(from: content) {
               DispatchQueue.main.async {

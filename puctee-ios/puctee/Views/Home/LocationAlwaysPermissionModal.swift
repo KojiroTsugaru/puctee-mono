@@ -53,7 +53,7 @@ struct LocationAlwaysPermissionModal: View {
               .fontWeight(.bold)
               .multilineTextAlignment(.center)
             
-            Text("For reliable arrival tracking")
+            Text("For background location sharing")
               .font(.subheadline)
               .foregroundColor(.secondary)
           }
@@ -137,19 +137,9 @@ struct LocationAlwaysPermissionModal: View {
   private var benefits: [(icon: String, title: String, description: String)] {
     [
       (
-        icon: "checkmark.circle.fill",
-        title: "Auto Arrival Check",
-        description: "Verify your arrival automatically"
-      ),
-      (
-        icon: "chart.line.uptrend.xyaxis.circle.fill",
-        title: "Trust Score Tracking",
-        description: "Accurate trust level updates"
-      ),
-      (
-        icon: "bell.badge.circle.fill",
-        title: "Background Updates",
-        description: "Reliable notifications anytime"
+        icon: "location.fill",
+        title: "Share your location",
+        description: "Keep sharing with plan participants while using other apps"
       )
     ]
   }

@@ -1,16 +1,82 @@
-//
-//  pucteeTests.swift
-//  pucteeTests
-//
-//  Created by kj on 5/8/25.
-//
-
+import Foundation
 import Testing
+import SwiftUI
+import UserNotifications
+@testable import puctee
 
-struct pucteeTests {
+struct ArrivalReminderTests {
+  private let start = Date(timeIntervalSince1970: 2_000_000_000)
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
-    }
+  @Test func windowIsHalfOpen() {
+    let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
+    #expect(!plan.contains(start.addingTimeInterval(-0.01)))
+    #expect(plan.contains(start))
+    #expect(plan.contains(start.addingTimeInterval(59.999)))
+    #expect(!plan.contains(start.addingTimeInterval(60)))
+  }
 
+  @Test func notificationRoundTrip() throws {
+    let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
+    let request = try plan.request()
+    #expect(request.identifier == "arrival-2-10")
+    #expect(request.content.categoryIdentifier == ArrivalReminder.category)
+    #expect(request.content.sound != nil)
+    #expect(ArrivalReminder.decode(request) == plan)
+    let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)
+    #expect(!trigger.repeats)
+    #expect(trigger.nextTriggerDate() == start)
+  }
+
+  @Test func reschedulingPreservesOnlySameAccountAndPlanIdentifier() {
+    let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
+    let edited = ArrivalReminder(planId: 10, userId: 2, title: "Dinner", startTime: start.addingTimeInterval(3600))
+    let other = ArrivalReminder(planId: 10, userId: 1, title: "Lunch", startTime: start)
+    let overlap = ArrivalReminder(planId: 11, userId: 2, title: "Lunch", startTime: start)
+    #expect(plan.identifier == edited.identifier)
+    #expect(plan != edited)
+    #expect(plan.identifier != other.identifier)
+    #expect(plan.identifier != overlap.identifier)
+  }
+
+  @Test func foregroundRequiresTap() {
+    var events = ArrivalEvents()
+    let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
+    _ = events.changed(.active, at: start.addingTimeInterval(-5))
+    _ = events.changed(.inactive, at: start)
+    _ = events.changed(.active, at: start.addingTimeInterval(1))
+    let foreground = events.consume([plan], userId: 2, now: start.addingTimeInterval(2))
+    #expect(foreground.isEmpty)
+    events.taps = [plan]
+    let tapped = events.consume([plan], userId: 2, now: start.addingTimeInterval(3))
+    #expect(tapped.count == 1 && !tapped[0].replayOnly)
+  }
+
+  @Test func openingAndTapCoalesceAcrossOverlaps() {
+    var events = ArrivalEvents()
+    let first = ArrivalReminder(planId: 1, userId: 2, title: "Lunch", startTime: start)
+    let second = ArrivalReminder(planId: 2, userId: 2, title: "Coffee", startTime: start)
+    let other = ArrivalReminder(planId: 3, userId: 3, title: "Dinner", startTime: start)
+    events.taps = [first, first, other]
+    _ = events.changed(.active, at: start)
+    let actions = events.consume([first, second, other], userId: 2, now: start)
+    #expect(actions.map { $0.reminder.planId } == [1, 2])
+    let next = events.consume([first, second], userId: 2, now: start)
+    #expect(next.isEmpty)
+    _ = events.changed(.background, at: start)
+    _ = events.changed(.active, at: start.addingTimeInterval(2))
+    let reopened = events.consume([second], userId: 2, now: start.addingTimeInterval(3))
+    #expect(reopened.count == 1)
+  }
+
+  @Test func expiredAndRescheduledTapsDoNotRequestGPS() {
+    var events = ArrivalEvents()
+    let plan = ArrivalReminder(planId: 1, userId: 2, title: "Lunch", startTime: start)
+    let moved = ArrivalReminder(planId: 1, userId: 2, title: "Dinner", startTime: start.addingTimeInterval(3600))
+    events.taps = [plan]
+    let stale = events.consume([moved], userId: 2, now: start)
+    #expect(stale.isEmpty)
+    events.taps = [plan]
+    let expired = events.consume([], userId: 2, now: plan.deadline)
+    #expect(expired.count == 1 && expired[0].replayOnly)
+  }
 }

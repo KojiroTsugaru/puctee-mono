@@ -65,7 +65,7 @@ flowchart LR
 - **Location Services**: GPS-based check-ins for plan verification
 - **Accountability System**: Penalty management with proof submission for tardiness
 - **Trust Scoring**: Gamified reliability tracking based on punctuality history
-- **Real-time Notifications**: Push notifications with APNs for invitations, updates, and reminders
+- **Real-time Notifications**: Local iOS arrival reminders and APNs for invitations and penalty requests
 - **Complex Relationships**: Advanced SQLAlchemy patterns with eager loading optimization
 
 ### Supabase Storage setup
@@ -78,7 +78,7 @@ SUPABASE_SECRET_KEY=sb_secret_...
 SUPABASE_STORAGE_BUCKET=images
 ```
 
-The secret key belongs only in the backend environment. Do not add it to the iOS app or commit it to source control. A legacy `SUPABASE_SERVICE_ROLE_KEY` is also supported. Existing S3 URLs already stored in the database are not copied by this code change; migrate those objects and update their database URLs separately if they must remain available.
+The secret key belongs only in the backend environment. Do not add it to the iOS app or commit it to source control. A legacy `SUPABASE_SERVICE_ROLE_KEY` is also supported.
 
 ## 📚 API Documentation
 
@@ -153,8 +153,7 @@ APNS_AUTH_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 # ... other variables
 ```
 
-`APNS_AUTH_KEY` replaces the former AWS Secrets Manager configuration. Set it
-to the full contents of your Apple `.p8` key. If your hosting provider only
+Set `APNS_AUTH_KEY` to the full contents of your Apple `.p8` key. If your hosting provider only
 accepts single-line values, encode line breaks as literal `\n` sequences.
 
 #### 3. Run Database Migrations
@@ -188,3 +187,15 @@ This is a portfolio project demonstrating advanced FastAPI development patterns,
 ---
 
 **Built with ❤️ using FastAPI, SQLAlchemy, and modern Python development practices**
+
+## Arrival check-in rollout
+
+The app schedules a local notification at the confirmed plan start. Sound and vibration follow the device settings. Opening Puctee within the first minute starts check-in even if notifications are disabled. When the app is already open, the user must tap the reminder. A participant’s device needs a successful refresh to learn about edits on another device.
+
+- Coordinate the client and server release. Older clients depend on silent pushes and cannot perform the new flow. Have participants update and sync upcoming plans before their first check-in. Disable obsolete EventBridge schedules and retire the arrival Lambda during cutover. Keep APNs for unrelated notifications.
+- Apply `alembic upgrade head` before starting the new server. Railway already does this. Revision `ae91fb0123cd` excludes existing plans that have started at migration time. Existing future plans and new plans are eligible.
+- Keep the API running continuously with lifespan enabled. The single Uvicorn process in `railway.json` starts the worker immediately and rescans every 30 seconds after the previous run. Downtime delays missed results until restart. Additional API processes also scan, with PostgreSQL row locks preventing double counting.
+- `GET /api/plans/arrival-reminders` returns the authenticated participant’s pending schedule. `POST /api/plans/{plan_id}/arrival` accepts latitude and longitude from start inclusive until 60 seconds exclusive, using server time. It returns distance in kilometers, arrival status and both trust levels. A bodyless POST replays the original result or finalizes a miss after expiry. A missed check has null distance.
+- Run `python -m pytest tests/test_arrival.py` with the development dependencies. Set `ARRIVAL_TEST_DB` to an isolated PostgreSQL asyncpg URL to include concurrency tests. Tests use a temporary schema per case.
+
+Before release, verify alert presentation, haptics, cold launch, dismissal, denied location access, overlapping plans, logout and background location sharing on an iPhone. Confirm that an ignored reminder results in one required penalty without reopening the app.

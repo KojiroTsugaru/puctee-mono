@@ -1,12 +1,22 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
-from app.api.routers import auth, users, friends, notifications, invite, scheduler, moderation
+
+from app.services.arrival import missed_arrival_worker
+from app.api.routers import auth, users, friends, notifications, invite, moderation
 from app.api.routers.plans import router as plans_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield  # API server is now running
+    worker = asyncio.create_task(missed_arrival_worker.run())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
 
 app = FastAPI(
     title="Puctee API",
@@ -31,7 +41,6 @@ app.include_router(friends.router, prefix="/api/friends", tags=["friends"])
 app.include_router(plans_router, prefix="/api/plans", tags=["plans"])
 app.include_router(notifications.router, prefix="/api/notifications", tags=["notifications"])
 app.include_router(invite.router, tags=["invite"])
-app.include_router(scheduler.router, prefix="/api")
 app.include_router(moderation.router, prefix="/api/moderation", tags=["moderation"])
 
 @app.get("/")

@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		2B0186792E17D2FD003ABDDC /* EmptyFriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */; };
 		2B0C2FD32E5107480085D002 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FD22E5107410085D002 /* NotificationManager.swift */; };
+		AF1234132E5107480085D002 /* ArrivalCheckCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */; };
+		AF1234032E5107480085D002 /* ArrivalNotificationScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1234022E5107410085D002 /* ArrivalNotificationScheduler.swift */; };
 		2B0C2FD52E5109C10085D002 /* DeepLinkHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FD42E5109B90085D002 /* DeepLinkHandler.swift */; };
 		2B0C2FDC2E5422EE0085D002 /* LocationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FDB2E5422E70085D002 /* LocationManager.swift */; };
 		2B0C2FDE2E558AF30085D002 /* ArrivalPagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FDD2E558ADD0085D002 /* ArrivalPagerView.swift */; };
@@ -151,6 +153,8 @@
 /* Begin PBXFileReference section */
 		2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyFriendsView.swift; sourceTree = "<group>"; };
 		2B0C2FD22E5107410085D002 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalCheckCoordinator.swift; sourceTree = "<group>"; };
+		AF1234022E5107410085D002 /* ArrivalNotificationScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalNotificationScheduler.swift; sourceTree = "<group>"; };
 		2B0C2FD42E5109B90085D002 /* DeepLinkHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkHandler.swift; sourceTree = "<group>"; };
 		2B0C2FDB2E5422E70085D002 /* LocationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationManager.swift; sourceTree = "<group>"; };
 		2B0C2FDD2E558ADD0085D002 /* ArrivalPagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalPagerView.swift; sourceTree = "<group>"; };
@@ -612,6 +616,8 @@
 				2B912BBF2E6E62AD00557CC5 /* LocationShareWS */,
 				2B0C2FDB2E5422E70085D002 /* LocationManager.swift */,
 				2B0C2FD22E5107410085D002 /* NotificationManager.swift */,
+				AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */,
+				AF1234022E5107410085D002 /* ArrivalNotificationScheduler.swift */,
 				2BB2F05A2DCCA6A700E50585 /* AccountManager.swift */,
 				2B1E5D342DF5CC1E00E0E3FC /* FriendManager.swift */,
 				2BB2F0932DCF053100E50585 /* PlanManager.swift */,
@@ -1072,6 +1078,8 @@
 				2BB2F0D02DD318E800E50585 /* HomeHeader.swift in Sources */,
 				2BB2F07B2DCDF49C00E50585 /* HomeCreatePlanButton.swift in Sources */,
 				2B0C2FD32E5107480085D002 /* NotificationManager.swift in Sources */,
+				AF1234132E5107480085D002 /* ArrivalCheckCoordinator.swift in Sources */,
+				AF1234032E5107480085D002 /* ArrivalNotificationScheduler.swift in Sources */,
 				2BB2F0E42DD4EE3C00E50585 /* PlansDTO.swift in Sources */,
 				2BA80D762E39E4EA00D319FE /* NotificationPlanSection.swift in Sources */,
 				2BA80D782E39E4F800D319FE /* NotificationFriendSection.swift in Sources */,
@@ -1313,7 +1321,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = puctee/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Puctee needs Always location access to automatically verify your arrival at meetup locations even when the app is in the background. This enables reliable check-ins and trust score tracking without requiring you to open the app.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Allow background location access to keep sharing your location with plan participants while using other apps.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Puctee uses your location to verify your arrival at planned meetup locations and display nearby meeting spots on the map.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -1356,7 +1364,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = puctee/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Puctee needs Always location access to automatically verify your arrival at meetup locations even when the app is in the background. This enables reliable check-ins and trust score tracking without requiring you to open the app.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Allow background location access to keep sharing your location with plan participants while using other apps.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Puctee uses your location to verify your arrival at planned meetup locations and display nearby meeting spots on the map.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -1393,7 +1401,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 265P8798N4;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.4;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
 				MACOSX_DEPLOYMENT_TARGET = 15.4;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ktsugaru.pucteeTests;
@@ -1417,7 +1425,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 265P8798N4;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.4;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
 				MACOSX_DEPLOYMENT_TARGET = 15.4;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ktsugaru.pucteeTests;

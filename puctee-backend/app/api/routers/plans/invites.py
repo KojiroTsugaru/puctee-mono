@@ -4,6 +4,8 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy import select
 from app.db.session import get_db
 from app.core.auth import get_current_username
+from datetime import datetime, timezone
+from app.services.arrival.arrival_service import ACTIVE, WINDOW
 from app.models import Plan
 from app.models import User
 from app.models import PlanInvite as PlanInviteModel
@@ -116,15 +118,27 @@ async def update_plan_invite(
     if invite.user_id != user.id:
         raise HTTPException(status_code=403, detail="Not authorized to update this invite")
     
-    # Update status
+    if status not in ("accepted", "rejected"):
+        raise HTTPException(422, "Invalid invite response")
+    if invite.status != "pending":
+        if invite.status == status:
+            return invite
+        raise HTTPException(409, "Invitation already answered")
+
+    if status == "accepted":
+        # Serialize with check-ins and edits. Do not add someone after the deadline.
+        plan = await db.scalar(select(Plan).where(
+            Plan.id == invite.plan_id, Plan.status.in_(ACTIVE),
+            Plan.start_time > datetime.now(timezone.utc) - WINDOW,
+        ).options(selectinload(Plan.participants), selectinload(Plan.locations),
+                  selectinload(Plan.penalties), selectinload(Plan.invites))
+            .with_for_update().execution_options(populate_existing=True))
+        if not plan:
+            raise HTTPException(409, "Plan is closed")
+        invite.plan = plan
+        if user not in plan.participants:
+            plan.participants.append(user)
+
     invite.status = status
     await db.commit()
-    await db.refresh(invite)
-    
-    # If accepted, add user to plan participants
-    if status == "accepted":
-        if user not in invite.plan.participants:
-            invite.plan.participants.append(user)
-            await db.commit()
-    
-    return invite 
+    return invite

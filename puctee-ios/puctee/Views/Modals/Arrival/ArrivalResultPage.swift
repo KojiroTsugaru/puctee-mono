@@ -8,14 +8,10 @@
 import SwiftUI
 
 struct ArrivalResultPage: View {
-  @EnvironmentObject private var deepLink: DeepLinkHandler
+  var title: String = ""
+  let isArrived: Bool
   var onNext: () -> Void
-  
-  // deepLink から動的に取得（pendingArrivalResult が Optional の場合は適宜デフォルト）
-  private var isArrived: Bool {
-    deepLink.pendingArrivalResult ?? true
-  }
-  
+
   var body: some View {
     VStack(spacing: 16) {
       Image(systemName: isArrived ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
@@ -28,17 +24,13 @@ struct ArrivalResultPage: View {
         .multilineTextAlignment(.center)
         .padding(.bottom, 12)
       
-      Text(isArrived
-           ? "Your friends can count on you\nkeep it up 🔥"
-           : "Let's leave with more time next time")
-      .font(.body)
-      .foregroundColor(.secondary)
-      .multilineTextAlignment(.center)
-      .padding(.horizontal)
-      .padding(.bottom, 40)
-      
-      // TODO: Notify about the increase/decrease in trust level here
-      
+      Text(title)
+        .font(.headline)
+        .foregroundColor(.secondary)
+        .lineLimit(2)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal)
+
       Button {
         onNext()
       } label: {
@@ -52,8 +44,8 @@ struct ArrivalResultPage: View {
 struct ArrivalStatusModal_Previews: PreviewProvider {
   static var previews: some View {
     Group {
-      ArrivalResultPage(onNext: {})
-      ArrivalResultPage(onNext: {})
+      ArrivalResultPage(isArrived: true, onNext: {})
+      ArrivalResultPage(isArrived: false, onNext: {})
     }
     .previewLayout(.sizeThatFits)
   }

@@ -14,8 +14,10 @@ struct GlobalModalHost: View {
     ZStack {
       if let route = modal.current {
         switch route {
-          case .arrival:
-            ArrivalPagerView(isPresented: bindingToDismiss())
+          case let .arrival(id, title, arrived, previous, new):
+            ArrivalPagerView(isPresented: bindingToDismiss(), title: title, isArrived: arrived,
+                             previous: previous, new: new)
+              .id(id)
               .transition(.move(edge: .bottom).combined(with: .opacity))
               .zIndex(1002)
           case let .penaltyApprovalRequest(requestId: requestId):

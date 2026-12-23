@@ -29,7 +29,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
   
   // 複数同時要求を束ねるための保留
   private struct PendingRequest {
-    let id: UUID
+    let earliest: Date?
     let continuation: CheckedContinuation<CLLocationCoordinate2D, Error>
     let timeoutWorkItem: DispatchWorkItem
   }
@@ -59,8 +59,10 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
   // 現在地を即時測位して返す（キャッシュが良好ならそれを返す）
   enum LocationError: Error { case servicesDisabled, notAuthorized, timeout, noLocation }
   
+  @MainActor
   func getUserCoordinate(timeout: TimeInterval = 12,
-                         desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyHundredMeters)
+                         desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyHundredMeters,
+                         fresh: Bool = false)
   async throws -> CLLocationCoordinate2D
   {
     guard CLLocationManager.locationServicesEnabled() else {
@@ -72,7 +74,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
     }
     
     // 新鮮で十分な精度のキャッシュがあれば返す
-    if let loc = userLocation,
+    if !fresh, let loc = userLocation,
        Date().timeIntervalSince(loc.timestamp) < 5,
        loc.horizontalAccuracy > 0,
        loc.horizontalAccuracy <= desiredAccuracy {
@@ -91,7 +93,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
       }
       DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutItem)
       
-      pendingRequests[id] = PendingRequest(id: id, continuation: cont, timeoutWorkItem: timeoutItem)
+      pendingRequests[id] = PendingRequest(earliest: fresh ? Date() : nil, continuation: cont, timeoutWorkItem: timeoutItem)
       manager.requestLocation() // ワンショット測位
     }
   }
@@ -125,9 +127,6 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
     DispatchQueue.main.async {
       self.authorizationStatus = manager.authorizationStatus
     }
-    if manager.authorizationStatus != .authorizedAlways {
-      print("⚠️ Background arrival check を安定させるには Always 権限が推奨です。")
-    }
   }
   
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -147,7 +146,11 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
       pendingRequests.removeAll()
       for (_, r) in reqs {
         r.timeoutWorkItem.cancel()
-        r.continuation.resume(returning: loc.coordinate)
+        if let earliest = r.earliest, loc.timestamp < earliest || loc.horizontalAccuracy > 100 {
+          r.continuation.resume(throwing: LocationError.noLocation)
+        } else {
+          r.continuation.resume(returning: loc.coordinate)
+        }
       }
     } else {
       // 位置が取れなかった場合

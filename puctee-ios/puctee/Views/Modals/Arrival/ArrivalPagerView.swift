@@ -10,6 +10,11 @@ import SwiftUI
 struct ArrivalPagerView: View {
   @Binding var isPresented: Bool
   
+  let title: String
+  let isArrived: Bool
+  let previous: Double
+  let new: Double
+
   private enum Step { case result, trustStats }
   @State private var step: Step = .result
   
@@ -21,7 +26,7 @@ struct ArrivalPagerView: View {
         ZStack {
           switch step {
             case .result:
-              ArrivalResultPage {
+              ArrivalResultPage(title: title, isArrived: isArrived) {
                 withAnimation(.easeInOut) { step = .trustStats }
               }
               .transition(.asymmetric(
@@ -31,8 +36,8 @@ struct ArrivalPagerView: View {
               
             case .trustStats:
               ArrivalTrustStatsPage(
-                prevLevel: DeepLinkHandler.shared.pendingPrevTrustLevel ?? 0,
-                newLevel: DeepLinkHandler.shared.pendingNewTrustLevel ?? 0,
+                prevLevel: previous,
+                newLevel: new,
                 onBack: {
                   withAnimation(.easeInOut) { step = .result }
                 },
