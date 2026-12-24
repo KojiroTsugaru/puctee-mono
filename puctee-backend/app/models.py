@@ -1,5 +1,6 @@
 from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Float, Table, JSON, Text
 from sqlalchemy.orm import relationship
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.sql import func
 from app.db.base import Base
 
@@ -25,6 +26,18 @@ plan_participants = Table(
     Column('penalty_completed_at', DateTime(timezone=True), nullable=True)  # When penalty was completed
 )
 
+class ProfileImageURL(TypeDecorator):
+    """Keep missing legacy image references in storage, but serve the default avatar."""
+
+    impl = String
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        if value and value.startswith("https://puctee-images.s3.ap-northeast-1.amazonaws.com/"):
+            return None
+        return value
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -37,7 +50,7 @@ class User(Base):
     push_token = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-    profile_image_url = Column(String, nullable=True)
+    profile_image_url = Column(ProfileImageURL, nullable=True)
 
     # Relationships
     friends = relationship(

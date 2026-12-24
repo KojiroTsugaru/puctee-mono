@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
 
     class Config:
-        env_file = ".env"
+        env_file = (".env", ".env.local")
         # Deployment environments can contain platform-provided variables that
         # are unrelated to this service. They should not prevent startup.
         extra = "ignore"
