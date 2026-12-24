@@ -220,3 +220,23 @@ async def test_conflicting_invite_responses_keep_membership_and_reminders_consis
             plan_participants.c.plan_id == pid, plan_participants.c.user_id == 2))
         scheduled = any(row["plan_id"] == pid for row in await reminders("2", db))
         assert (member == 2) == scheduled == (winner == "accepted")
+
+
+async def test_api_lifespan_starts_and_stops_missed_arrival_scan(monkeypatch):
+    from app.main import app
+    from app.services.arrival import missed_arrival_worker
+
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def scan(now):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(missed_arrival_worker, "sweep", scan)
+    async with app.router.lifespan_context(app):
+        await asyncio.wait_for(started.wait(), timeout=2)
+    assert stopped.is_set()
