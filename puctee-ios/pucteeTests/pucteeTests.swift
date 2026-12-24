@@ -79,4 +79,34 @@ struct ArrivalReminderTests {
     let expired = events.consume([], userId: 2, now: plan.deadline)
     #expect(expired.count == 1 && expired[0].replayOnly)
   }
+
+  @Test func interruptedSubmissionSurvivesRelaunchAndReplaysWithoutGPS() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let plan = ArrivalReminder(planId: 1, userId: 2, title: "Lunch", startTime: start)
+    let original = UnconfirmedArrivals(defaults: defaults, userId: 2)
+    original.record(plan)
+    original.record(plan)
+    let restored = UnconfirmedArrivals(defaults: defaults, userId: 2)
+    #expect(restored.reminders == [plan])
+    #expect(UnconfirmedArrivals(defaults: defaults, userId: 3).reminders.isEmpty)
+
+    var events = ArrivalEvents()
+    _ = events.changed(.active, at: start)
+    let replay = events.consume([], userId: 2, now: start, unconfirmed: restored.reminders)
+    #expect(replay.count == 1 && replay[0].replayOnly)
+    #expect(events.consume([], userId: 2, now: start, unconfirmed: restored.reminders).isEmpty)
+    restored.remove(plan.planId)
+    #expect(original.reminders.isEmpty)
+  }
+
+  @Test func interruptedCheckCoalescesWithTapAndOpening() {
+    var events = ArrivalEvents()
+    let plan = ArrivalReminder(planId: 1, userId: 2, title: "Lunch", startTime: start)
+    events.taps = [plan]
+    _ = events.changed(.active, at: start)
+    let actions = events.consume([plan], userId: 2, now: start, unconfirmed: [plan])
+    #expect(actions.count == 1 && !actions[0].replayOnly)
+  }
 }

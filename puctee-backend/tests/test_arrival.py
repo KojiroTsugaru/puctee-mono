@@ -188,3 +188,35 @@ async def test_overlapping_plans_and_first_location_win(sessions):
         assert stats.late_plans == int(not first.is_arrived)
         assert stats.trust_level in (first.new_trust_level, other.new_trust_level)
         assert first.prev_trust_level == other.new_trust_level or other.prev_trust_level == first.new_trust_level
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_conflicting_invite_responses_keep_membership_and_reminders_consistent(sessions):
+    from app.api.routers.plans.invites import update_plan_invite
+
+    async with sessions.begin() as db:
+        plan = Plan(title="Park", start_time=START + timedelta(days=1),
+                    locations=[Location(name="Park", user_id=1, latitude=0, longitude=0)],
+                    invites=[PlanInvite(user_id=2)])
+        db.add(plan)
+        await db.flush()
+        pid, iid = plan.id, plan.invites[0].id
+
+    async def answer(status):
+        async with sessions() as db:
+            try:
+                return (await update_plan_invite(iid, status, "2", db)).status
+            except HTTPException as error:
+                assert error.status_code == 409
+                return None
+
+    results = await asyncio.gather(answer("accepted"), answer("rejected"))
+    assert results.count(None) == 1
+    winner = next(result for result in results if result)
+    assert await answer(winner) == winner
+    async with sessions() as db:
+        assert (await db.get(PlanInvite, iid)).status == winner
+        member = await db.scalar(select(plan_participants.c.user_id).where(
+            plan_participants.c.plan_id == pid, plan_participants.c.user_id == 2))
+        scheduled = any(row["plan_id"] == pid for row in await reminders("2", db))
+        assert (member == 2) == scheduled == (winner == "accepted")
