@@ -2,11 +2,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.api.routers import auth, users, friends, notifications, invite, scheduler, moderation
+from app.api.routers import live
 from app.api.routers.plans import router as plans_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield  # API server is now running
+    async with live.live_cleanup():
+        yield
 
 app = FastAPI(
     title="Puctee API",
@@ -25,6 +27,7 @@ app.add_middleware(
 )
 
 # Register routers
+app.include_router(live.router, tags=["live"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(friends.router, prefix="/api/friends", tags=["friends"])

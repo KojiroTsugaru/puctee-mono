@@ -5,7 +5,8 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, text
+from uuid import uuid4
 from jose import JWTError, jwt
 
 from app.core.config import settings
@@ -24,6 +25,15 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login/username")
 
 BLACKLIST_KEY = "blacklisted_refresh_tokens"
+
+def issue_tokens(user, sid=None):
+    claims = {"sub": user.username, "uid": user.id, "sid": sid or uuid4().hex}
+    return {
+        "access_token": create_access_token({**claims, "kind": "access"}),
+        "token_type": "bearer",
+        "refresh_token": create_refresh_token({**claims, "kind": "refresh", "jti": uuid4().hex}),
+    }
+
 
 @router.post("/signup", response_model=Token)
 async def signup(
@@ -61,15 +71,7 @@ async def signup(
     await db.commit()
     await db.refresh(db_user)
 
-    # Create tokens
-    access_token = create_access_token(data={"sub": user.username})
-    refresh_token = create_refresh_token(data={"sub": user.username})
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "refresh_token": refresh_token
-    }
+    return issue_tokens(db_user)
 
 @router.post("/login/username", response_model=Token)
 async def login(
@@ -88,15 +90,7 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # Create tokens
-    access_token = create_access_token(data={"sub": user.username})
-    refresh_token = create_refresh_token(data={"sub": user.username})
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "refresh_token": refresh_token
-    }
+    return issue_tokens(user)
     
 @router.post("/login/email", response_model=Token)
 async def login(
@@ -116,15 +110,7 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # Create tokens
-    access_token = create_access_token(data={"sub": user.username})
-    refresh_token = create_refresh_token(data={"sub": user.username})
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "refresh_token": refresh_token
-    }
+    return issue_tokens(user)
 
 @router.post("/refresh", response_model=Token)
 async def refresh_token(
@@ -162,18 +148,16 @@ async def refresh_token(
             detail="User not found"
         )
 
-    # 4) Revoke the old refresh token
+    # Older apps have untyped refresh tokens. Upgrade on their first refresh.
+    sid = payload.get("sid")
+    if (payload.get("kind") not in (None, "refresh")
+            or payload.get("uid", user.id) != user.id
+            or (sid and await db.scalar(text(
+                "SELECT 1 FROM revoked_live_sessions WHERE sid=:sid"), {"sid": sid}))):
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
     BLACKLISTED_REFRESH_TOKENS.add(old_rt)
+    return issue_tokens(user, sid)
 
-    # 5) Issue new tokens
-    new_access = create_access_token(data={"sub": username})
-    new_refresh = create_refresh_token(data={"sub": username})
-
-    return {
-        "access_token": new_access,
-        "token_type": "bearer",
-        "refresh_token": new_refresh,
-    }
 
 @router.post("/logout")
 async def logout(
@@ -198,7 +182,13 @@ async def logout(
     except JWTError:
         raise HTTPException(status_code=400, detail="Invalid refresh token")
 
-    # Add to Redis set
+    if payload.get("kind") == "refresh" and payload.get("sid"):
+        await db.execute(text("""
+            INSERT INTO revoked_live_sessions (sid) VALUES (:sid) ON CONFLICT DO NOTHING
+        """), {"sid": payload["sid"]})
+        await db.execute(text("DELETE FROM location_shares WHERE user_id=:uid"),
+                         {"uid": payload["uid"]})
+        await db.commit()
     BLACKLISTED_REFRESH_TOKENS.add(refresh_token)
 
     return {"message": "Successfully logged out"}

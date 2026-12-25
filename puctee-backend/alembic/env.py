@@ -30,7 +30,6 @@ def get_url():
     # Convert asyncpg URL to psycopg2 for migrations
     if url.startswith("postgresql+asyncpg://"):
         url = url.replace("postgresql+asyncpg://", "postgresql://")
-    print(f"[alembic] Using DATABASE_URL: {url}")
     return url
 
 def run_migrations_offline() -> None:

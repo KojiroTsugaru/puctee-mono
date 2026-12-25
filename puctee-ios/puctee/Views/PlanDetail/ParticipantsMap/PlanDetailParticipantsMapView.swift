@@ -17,8 +17,8 @@ struct PlanDetailParticipantsMapView: View {
   
   @State private var cameraPosition: MapCameraPosition
   @State private var currentDetent: PresentationDetent = .fraction(0.2)
-  @State private var wsManager: LocationShareWSManager?
-  @State private var locations: [Int: LocationShare] = [:]
+  private var wsManager: LocationShareWSManager? { planManager.getWebsocket(planId: plan.id) }
+  private var locations: [Int: LocationShare] { wsManager?.locations ?? [:] }
   
   init(plan: Plan) {
     self.plan = plan
@@ -69,19 +69,12 @@ struct PlanDetailParticipantsMapView: View {
     .sheet(isPresented: Binding.constant(true)) {
       ParticipantsMapSheetContent(
         currentDetent: $currentDetent,
-        locations: Array(locations.values)
+        locations: Array(locations.values),
+        manager: wsManager
       )
     }
-    .onAppear {
-      wsManager = planManager.getWebsocket(planId: plan.id)
-    }
-    .onChange(of: wsManager?.locations) { oldValue, newValue in
-      if let newValue = newValue {
-        locations = newValue
-      }
-    }
   }
-  
+
   private func updateCameraPosition(to coord: CLLocationCoordinate2D) {
     cameraPosition = .region(
       MKCoordinateRegion(

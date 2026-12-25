@@ -31,7 +31,6 @@ actor PlanService {
     req.httpBody = bodyData
     
     let (data, _) = try await APIClient.shared.request(for: req)
-    print(String(data: data, encoding: .utf8)!)
     
     let response = try SnakeCaseJSONDecoder().decode(PlanResponse.self, from: data)
     return Plan(from: response)
