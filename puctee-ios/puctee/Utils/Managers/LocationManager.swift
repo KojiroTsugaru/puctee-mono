@@ -37,7 +37,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
   
   // 位置情報更新のコールバック
   var onLocationUpdate: ((CLLocationCoordinate2D) -> Void)?
-  private var isMonitoring = false
+  private var monitoringCount = 0
   
   private override init() {
     super.init()
@@ -104,16 +104,16 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
   
   /// 継続的な位置情報監視を開始（バックグラウンドでも動作）
   func startMonitoringLocation() {
-    guard !isMonitoring else { return }
-    isMonitoring = true
+    monitoringCount += 1
+    guard monitoringCount == 1 else { return }
     manager.startUpdatingLocation()
     print("📍 [LocationManager] Started continuous location monitoring")
   }
   
   /// 継続的な位置情報監視を停止
   func stopMonitoringLocation() {
-    guard isMonitoring else { return }
-    isMonitoring = false
+    monitoringCount = max(0, monitoringCount - 1)
+    guard monitoringCount == 0 else { return }
     manager.stopUpdatingLocation()
     onLocationUpdate = nil
     print("🛑 [LocationManager] Stopped continuous location monitoring")
@@ -137,7 +137,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
       userLocation = loc
       
       // 継続監視中の場合はコールバックを呼ぶ
-      if isMonitoring {
+      if monitoringCount > 0 {
         onLocationUpdate?(loc.coordinate)
       }
       

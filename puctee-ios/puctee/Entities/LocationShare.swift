@@ -18,7 +18,10 @@ struct LocationShare: Codable, Identifiable, Equatable {
   let createdAt: String?
   let updatedAt: String?
   
+  var expiresAt: TimeInterval? = nil
+
   enum CodingKeys: String, CodingKey {
+    case expiresAt = "expires_at"
     case id
     case planId = "plan_id"
     case userId = "user_id"
