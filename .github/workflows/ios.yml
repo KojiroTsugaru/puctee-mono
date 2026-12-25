@@ -1,0 +1,37 @@
+name: iOS
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: puctee-ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure simulator fixtures
+        run: |
+          python3 configure.py <<'JSON'
+          {
+            "staging": {"project":"abcdefghijklmnopqrst","key":"sb_publishable_abcdefghijklmnopqrstuv"},
+            "production": {"project":"tfpaghmrfsmdllfajdfu","key":"sb_publishable_zyxwvutsrqponmlkjihgf"}
+          }
+          JSON
+      - name: Run unit tests and build Release
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime in reversed(devices) for d in devices[runtime]
+                     if d["name"].startswith("iPhone") and d["isAvailable"]))')
+          options=(-project puctee.xcodeproj -scheme puctee -destination "platform=iOS Simulator,id=$device" -disableAutomaticPackageResolution)
+          xcodebuild "${options[@]}" -only-testing:pucteeTests test
+          xcodebuild "${options[@]}" -configuration Release build

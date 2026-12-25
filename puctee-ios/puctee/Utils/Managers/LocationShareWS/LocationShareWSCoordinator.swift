@@ -24,12 +24,24 @@ final class LocationShareWSCoordinator {
   init(accountManager: AccountManager, lead: TimeInterval = 15 * 60) {
     self.accountManager = accountManager
     self.lead = lead
+    observeAccount()
     // 毎分「接続対象を再計算」
     tickTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
       self?.reconcile()
     }
   }
   
+  private func observeAccount() {
+    withObservationTracking {
+      _ = accountManager.currentUser?.id
+    } onChange: { [weak self] in
+      Task { @MainActor in
+        self?.reconcile()
+        self?.observeAccount()
+      }
+    }
+  }
+
   deinit {
     tickTimer?.invalidate()
     for t in stopTimers.values { t.invalidate() }
@@ -64,6 +76,10 @@ final class LocationShareWSCoordinator {
   
   /// 最新の plans をもとに「つなぐ／切る」を整合
   private func reconcile() {
+    for (id, manager) in managers where manager.userId != accountManager.currentUser?.id
+      || manager.start != latestPlans[id]?.startTime {
+      disconnect(planId: id)
+    }
     let now = Date()
     let plans = Array(latestPlans.values)
     
@@ -100,16 +116,12 @@ final class LocationShareWSCoordinator {
     let manager = LocationShareWSManager(
       planId: plan.id,
       userId: user.id,
-      userDisplayName: user.displayName,
-      userProfileImageUrl: user.profileImageUrl?.absoluteString)
+      start: plan.startTime,
+      account: accountManager)
     managers[plan.id] = manager
-    
-    // 位置情報共有を開始
-    Task {
-      await manager.startLocationSharing()
-    }
+    Task { await manager.connect() }
   }
-  
+
   private func scheduleStopTimer(for plan: Plan) {
     // 既存は更新
     stopTimers[plan.id]?.invalidate()

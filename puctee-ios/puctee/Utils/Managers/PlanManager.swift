@@ -12,6 +12,7 @@ import CoreLocation
 
 @Observable class PlanManager {
   // For WS integration
+  private let account: AccountManager
   private let wsCoordinator: LocationShareWSCoordinator
   
   // store all plans
@@ -46,6 +47,7 @@ import CoreLocation
   private var startCheckTimer: Timer?
   
   init(accountManager: AccountManager) {
+    self.account = accountManager
     self.wsCoordinator = LocationShareWSCoordinator(accountManager: accountManager)
   }
   
@@ -76,10 +78,13 @@ import CoreLocation
       start_time: start_time,
       location: location,
       participants: participants)
+    let owner = account.currentUser?.id
     let plan = try await PlanService.shared.createPlan(planRequest: request)
     
     await MainActor.run {
+      guard owner == account.currentUser?.id else { return }
       myPlans.append(plan)
+      ArrivalCheckCoordinator.shared.planChanged(plan, account: owner)
     }
   }
   
@@ -90,6 +95,7 @@ import CoreLocation
       
       await MainActor.run {
         self.myPlans = plans
+        ArrivalCheckCoordinator.shared.refresh()
       }
     } catch {
       print("error fetching plans: \(error)")
@@ -100,6 +106,7 @@ import CoreLocation
   func fetchPlan(id: Int) async -> Plan? {
     do {
       let plan = try await PlanService.shared.fetchPlan(id: id)
+      await ArrivalCheckCoordinator.shared.refresh()
       return plan
     } catch {
       print("error fetching plans: \(error)")
@@ -133,19 +140,28 @@ import CoreLocation
       participants: participants
     )
     
+    let owner = account.currentUser?.id
     let updatedPlan = try await PlanService.shared.updatePlan(id: id, updateRequest: updateRequest)
     
-    // Update local cache
-    if let idx = myPlans.firstIndex(where: { $0.id == updatedPlan.id }) {
-      myPlans[idx] = updatedPlan
+    await MainActor.run {
+      guard owner == account.currentUser?.id else { return }
+      if let idx = myPlans.firstIndex(where: { $0.id == updatedPlan.id }) {
+        myPlans[idx] = updatedPlan
+      }
+      ArrivalCheckCoordinator.shared.planChanged(updatedPlan, account: owner)
     }
-    
     print("Updated Plan Successfully: \(updatedPlan)")
   }
   
   func deletePlan(id: Int) async {
     do {
+      let owner = account.currentUser?.id
       try await PlanService.shared.deletePlan(id: id)
+      await MainActor.run {
+        guard owner == account.currentUser?.id else { return }
+        myPlans.removeAll { $0.id == id }
+        ArrivalCheckCoordinator.shared.deleted(id, account: owner)
+      }
       print("Deleted Plan Successfully: \(id)")
     } catch {
       print("error deleting plan: \(error)")
@@ -166,7 +182,9 @@ import CoreLocation
   
   func acceptInvite(inviteId: Int) async {
     do {
+      let owner = account.currentUser?.id
       let invite = try await PlanService.shared.updatePlanInvite(inviteId: inviteId, newStatus: "accepted")
+      await ArrivalCheckCoordinator.shared.planChanged(invite.plan, account: owner)
       await fetchInvites()
       print("Accepted a Invite Successfully: \(invite)")
     } catch {

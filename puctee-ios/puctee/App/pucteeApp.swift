@@ -7,7 +7,6 @@
 
 import SwiftUI
 import UserNotifications
-import BackgroundTasks
 
 @main
 struct pucteeApp: App {
@@ -19,10 +18,19 @@ struct pucteeApp: App {
   @State private var friendManager = FriendManager()
   
   init() {
+    let defaults = UserDefaults.standard
+    if defaults.string(forKey: "lastEnvironment") != Env.name {
+      let center = UNUserNotificationCenter.current()
+      center.removeAllPendingNotificationRequests()
+      center.removeAllDeliveredNotifications()
+      URLCache.shared.removeAllCachedResponses()
+      defaults.set(Env.name, forKey: "lastEnvironment")
+    }
     let accountManager = AccountManager()
     self._accountManager = State(initialValue: accountManager)
     self._planManager = State(initialValue: PlanManager(accountManager: accountManager))
   }
+  @StateObject private var arrivals = ArrivalCheckCoordinator.shared
   @StateObject private var deepLink = DeepLinkHandler.shared
   @StateObject private var modal = ModalCoordinator.shared
   @Environment(\.scenePhase) private var scenePhase
@@ -41,7 +49,31 @@ struct pucteeApp: App {
                   .environmentObject(modal)
                   .environmentObject(deepLink)
               }
-              .onChange(of: scenePhase) { _, phase in
+              #if DEBUG
+              .overlay(alignment: .topTrailing) {
+                Text("STAGING").font(.caption2.bold()).padding(4)
+                  .background(.orange, in: Capsule()).allowsHitTesting(false)
+              }
+              #endif
+              .onChange(of: modal.current) { _, route in
+                if case .arrival = route {
+                  Task { await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled]) }
+                }
+              }
+              .onChange(of: accountManager.currentUser?.id, initial: true) { _, id in
+                arrivals.accountChanged(id)
+                if id != nil { NotificationManager.shared.registerForAPNs() }
+              }
+              .alert("Arrival check-in", isPresented: Binding(
+                get: { arrivals.message != nil },
+                set: { if !$0 { arrivals.message = nil } }
+              )) {
+                Button("OK", role: .cancel) {}
+              } message: {
+                Text(arrivals.message ?? "")
+              }
+              .onChange(of: scenePhase, initial: true) { _, phase in
+                arrivals.sceneChanged(phase)
                 if phase == .active {
                   NotificationManager.shared.recoverDeliveredPushes()
                 }
@@ -64,10 +96,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
       NotificationManager.shared.registerForAPNs()
     }
     
-    #if DEBUG
-    NotificationManager.shared.debug_dumpSilentEnvironment()
-    #endif
-    
     return true
   }
   
@@ -85,12 +113,5 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     didFailToRegisterForRemoteNotificationsWithError error: Error
   ) {
     NotificationManager.shared.didFailToRegister(error: error)
-  }
-  
-  /// Silent Notification Handler
-  func application(_ application: UIApplication,
-                   didReceiveRemoteNotification userInfo: [AnyHashable : Any],
-                   fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-    NotificationManager.shared.handleSilentWake(userInfo: userInfo, completion: completionHandler)
   }
 }

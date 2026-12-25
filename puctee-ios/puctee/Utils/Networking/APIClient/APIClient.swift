@@ -37,16 +37,9 @@ actor APIClient {
     // debug mode
     if debugMode {
       print("ℹ️INFOℹ️: status code: \(http.statusCode)")
-      if let body = String(data: data, encoding: .utf8) {
-        print("ℹ️INFOℹ️: body: \(body)")
-      }
     }
     
     guard (200...299).contains(http.statusCode) else {
-      if let body = String(data: data, encoding: .utf8) {
-        print("‼️ERROR‼️: \(String(describing: req.url))")
-        print("‼️ERROR‼️:", body)
-      }
       throw AuthError.serverError(http.statusCode)
     }
     
@@ -69,10 +62,6 @@ actor APIClient {
       throw AuthError.invalidResponse
     }
     guard (200...299).contains(http.statusCode) else {
-      if let body = String(data: data, encoding: .utf8) {
-        print("‼️ERROR‼️: \(String(describing: req.url))")
-        print("‼️ERROR‼️:", body)
-      }
       throw AuthError.serverError(http.statusCode)
     }
     

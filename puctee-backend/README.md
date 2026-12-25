@@ -15,8 +15,8 @@ Puctee Backend is a comprehensive social planning API that helps friends coordin
 - **Authentication**: JWT tokens with bcrypt password hashing
 - **Notifications**: Apple Push Notification service (APNs)
 - **Server**: Railway
-- **Cache**: Supabase Realtime (or Redis if needed)
-- **Storage**: AWS S3 (can migrate to Supabase Storage)
+- **Live location** using authenticated FastAPI WebSockets
+- **Storage**: Supabase Storage
 - **Testing**: pytest with FastAPI TestClient
 - **Documentation**: Auto-generated OpenAPI/Swagger docs
 
@@ -35,11 +35,10 @@ flowchart LR
     
     subgraph Database ["Database"]
         Supabase["Supabase PostgreSQL"]
-        Realtime["Supabase Realtime"]
     end
     
     subgraph Storage ["Storage"]
-        S3["AWS S3"]
+        ObjectStorage["Supabase Storage"]
     end
 
     APNs["Apple Push Notification Service"]
@@ -47,10 +46,10 @@ flowchart LR
     %% Request flow
     user -- "HTTPS / JSON" --> API
     API -- "SQL (Async)" --> Supabase
-    API -- "WebSocket" --> Realtime
-    API -- "Object Operations" --> S3
+    API -- "Authorized live snapshots (WSS)" --> user
+    API -- "Object Operations" --> ObjectStorage
     API -- "Read Secrets" --> Env
-    user -- "Upload/Download" --> S3
+    user -- "Download public images" --> ObjectStorage
 
     %% Notification flow
     API -- "Send Push Notification" --> APNs
@@ -65,8 +64,20 @@ flowchart LR
 - **Location Services**: GPS-based check-ins for plan verification
 - **Accountability System**: Penalty management with proof submission for tardiness
 - **Trust Scoring**: Gamified reliability tracking based on punctuality history
-- **Real-time Notifications**: Push notifications with APNs for invitations, updates, and reminders
+- **Real-time Notifications**: Local iOS arrival reminders and APNs for invitations and penalty requests
 - **Complex Relationships**: Advanced SQLAlchemy patterns with eager loading optimization
+
+### Supabase Storage setup
+
+Create a public Storage bucket named `images`, then set these server environment variables:
+
+```env
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+SUPABASE_STORAGE_BUCKET=images
+```
+
+The secret key belongs only in the backend environment. Do not add it to the iOS app or commit it to source control. A legacy `SUPABASE_SERVICE_ROLE_KEY` is also supported.
 
 ## 📚 API Documentation
 
@@ -78,87 +89,45 @@ flowchart LR
 
 ## 🚀 Getting Started
 
-### Prerequisites
+### Local development
 
-- Python 3.11+
-- Node.js 18+ (for Wrangler CLI)
-- Cloudflare account (free tier available)
-- Neon or Supabase account (for PostgreSQL database)
-
-### Option 1: Deploy to Railway (Recommended)
-
-Railway provides the easiest deployment experience with full FastAPI support.
-
-#### Quick Start
-
-1. **Push to GitHub**
-   ```bash
-   git push origin main
-   ```
-
-2. **Deploy to Railway**
-   - Visit [railway.app](https://railway.app)
-   - Click "New Project" → "Deploy from GitHub repo"
-   - Select `puctee-mono` repository
-   - Set root directory: `puctee-backend`
-
-3. **Configure Environment Variables**
-   - Add all variables from `.env.example`
-   - Railway Dashboard → Variables
-
-4. **Done!**
-   - Your API will be at: `https://your-project.up.railway.app`
-
-**Full Guide**: [Railway Deployment Guide](./RAILWAY_DEPLOYMENT.md)
-
----
-
-### Option 2: Local Development
-
-#### 1. Clone and Setup
+Install Python 3.11 and PostgreSQL server tools. Make sure `pg_config` points to the installation containing `initdb` and `pg_ctl`. From `puctee-backend`, run:
 
 ```bash
-git clone https://github.com/KojiroTsugaru/puctee-backend.git
-cd puctee-backend
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-```
-
-#### 2. Configure Environment Variables
-
-Copy `.env.example` to `.env` and fill in your credentials:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env`:
-```env
-DATABASE_URL="postgresql://postgres:password@localhost:5432/puctee"
-SECRET_KEY="your_secret_key_here"
-# ... other variables
-```
-
-#### 3. Run Database Migrations
-
-```bash
-alembic upgrade head
-```
-
-#### 4. Run the Application
-
-```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+cp -n .env.example .env
+./scripts/local_db.sh start
+python -m alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-The API will be available at `http://127.0.0.1:8000`.
+The local database listens on localhost port 55432. The script stores its data under `~/.local/share/puctee/postgres` by default. Use `./scripts/local_db.sh stop` to stop it and `./scripts/local_db.sh start` to restart it. The data persists between runs.
 
-#### 5. Running Tests
+The generated, ignored `.env.local` overrides `.env` with the local database URL and blanks the APNs and storage server keys. Exported shell variables take precedence over both files. Keep `DATABASE_URL` unset in your shell for local development. Use separate test credentials for remote integrations.
+
+### Changing the database
+
+Alembic owns the schema. Update the models, generate a revision against an up-to-date local database, then inspect the generated operations for unrelated changes or data loss.
 
 ```bash
-pytest
+python -m alembic revision --autogenerate -m "describe the change"
+# Review the new file under alembic/versions before applying it.
+python -m alembic upgrade head
+git fetch origin main
+./scripts/check_migrations.sh
 ```
+
+Commit model changes and new migrations together. Leave migrations on `main` intact. Make additions compatible with the running application and remove old columns only after all callers have switched.
+
+The [pull request workflow](../.github/workflows/backend.yml) runs the same script. It checks for one head, rejects changes to migrations already on `origin/main`, and exercises two paths in a temporary PostgreSQL cluster. One database starts empty. The other first migrates to the revision on `origin/main`, then upgrades to the proposed head. The full test suite runs with PostgreSQL, including API tests against the upgraded schema. The cluster uses a private Unix socket and is removed on exit. No Supabase credentials are needed.
+
+### Production
+
+Railway builds `puctee-backend` from `main`. The [start command](railway.json) runs `alembic upgrade head` against the configured database before Uvicorn starts. Check the migration job before merging. The CI baseline assumes production tracks `main`. If a deployment failed, verify the actual revision before the next rollout.
+
+Keep PR deployments disabled until each preview has an isolated database and credentials. The arrival worker can write to the database even without an incoming request. Treat staging as shared until its database and Storage project are confirmed separate from production.
 
 ## 📝 License
 
@@ -171,3 +140,59 @@ This is a portfolio project demonstrating advanced FastAPI development patterns,
 ---
 
 **Built with ❤️ using FastAPI, SQLAlchemy, and modern Python development practices**
+
+## Arrival check-in rollout
+
+The app schedules a local notification at the confirmed plan start. Sound and vibration follow the device settings. Opening Puctee within the first minute starts check-in even if notifications are disabled. When the app is already open, the user must tap the reminder. A participant’s device needs a successful refresh to learn about edits on another device.
+
+- Coordinate the client and server release. Before deployment, check for future plans and make sure participants can update and sync before the start time. The worker can penalize participants even if their phones have never scheduled a reminder. Keep APNs configured for invitations and penalty requests.
+- Apply `alembic upgrade head` before starting the new server. Railway already does this. Revision `ae91fb0123cd` excludes existing plans that have started at migration time. Existing future plans and new plans are eligible.
+- Keep the API running continuously with lifespan enabled. The single Uvicorn process in `railway.json` starts the worker immediately and rescans every 30 seconds after the previous run. Downtime delays missed results until restart. Additional API processes also scan, with PostgreSQL row locks preventing double counting.
+- `GET /api/plans/arrival-reminders` returns the authenticated participant’s pending schedule. `POST /api/plans/{plan_id}/arrival` accepts latitude and longitude from start inclusive until 60 seconds exclusive, using server time. It returns distance in kilometers, arrival status and both trust levels. A bodyless POST replays the original result or finalizes a miss after expiry. A missed check has null distance. If a response is lost, iOS retains the reminder metadata for that account across launches and retries on reopening. It clears this metadata on confirmation or logout and never persists check-in coordinates.
+- Run `python -m pytest tests/test_arrival.py` with the development dependencies. Set `ARRIVAL_TEST_DB` to an isolated PostgreSQL asyncpg URL to include concurrency tests. Tests use a temporary schema per case.
+
+Before release, verify alert presentation, haptics, cold launch, dismissal, denied location access, overlapping plans, logout and background location sharing on an iPhone. Confirm that an ignored reminder results in one required penalty without reopening the app.
+
+## Live location sharing
+
+The staging migration head `9bc7150ae421` joins the arrival and live location revisions.
+Apply migrations as the backend table owner. Verify that the runtime database role
+can read and write the protected tables before enabling the service. Keep
+`location_shares` out of the Realtime publication. The app uses its Puctee
+access token in the Authorization header for all three operations at
+`/api/plans/{plan_id}/live`.
+
+- A WebSocket receives the current peer snapshot on connection and every three
+  seconds. Each snapshot rechecks token expiry, logout, membership, participant
+  count, plan status and the 15-minute window. Budget one database query per
+  connection per tick. Test expected concurrency before release.
+- PUT requires explicit consent and a recent timestamped device fix. DELETE
+  withdraws the caller's marker. Positions expire within 45 seconds or at plan
+  start, whichever comes first. The cleanup worker runs every 30 seconds.
+- Older tokens acquire session claims at the next refresh or sign-in. Coordinate
+  the client version switch between sharing windows. Legacy clients cannot see
+  relay updates. Do not pause the legacy project until the retirement checks
+  and approval are complete.
+
+## Railway staging
+
+Keep the staging service stopped and its deployment trigger disconnected until
+the database, Storage and authentication settings are isolated. Configure only
+`staging-1` with `ENVIRONMENT=staging`. Set `STAGING_SUPABASE_PROJECT_REF` from
+the new project dashboard independently of the connection string.
+
+- Use the direct PostgreSQL host or Supabase **session** pooler on port 5432
+  with database `postgres`, no query parameters and a URL-encoded password.
+- Set `SUPABASE_URL` to the project origin and `SUPABASE_JWKS_URL` to that origin
+  plus `/auth/v1/.well-known/jwks.json`. Use a staging server secret, no inherited
+  service-role key, a unique JWT secret and an isolated or empty Redis URL.
+- Use the public `images` bucket with anonymous writes denied. Verify synthetic
+  uploads and confirm the database is empty before the first migration.
+- Use sandbox APNs for `com.ktsugaru.puctee`. Keep the signing key on Railway.
+
+Alembic and the app import the same settings guard before connecting. Recreating
+the Railway environment requires reviewing its ID in `app/core/staging.py`.
+After isolation and CI checks, deploy the reviewed `develop` SHA with root
+`/puctee-backend`. Restore the staging trigger for `develop` and verify
+`/health`, the migration revision and worker logs. Record the SHA before
+device testing. Stop staging immediately if production data appears.

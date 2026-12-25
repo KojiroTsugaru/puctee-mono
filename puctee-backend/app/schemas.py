@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime
 # Base schemas
@@ -105,16 +105,25 @@ class Location(LocationBase):
     class Config:
         from_attributes = True
         
+class ArrivalReminder(BaseModel):
+    plan_id: int
+    user_id: int
+    title: str
+    start_time: datetime
+
+
 class LocationCheck(BaseModel):
-    latitude: float
-    longitude: float
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
     
     class Config:
         from_attributes = True
         
 class LocationCheckResponse(BaseModel):
     is_arrived: bool
-    distance: float
+    distance: Optional[float]
+    prev_trust_level: float
+    new_trust_level: float
     
     class Config:
         from_attributes = True

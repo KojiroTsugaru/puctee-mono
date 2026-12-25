@@ -31,7 +31,6 @@ actor PlanService {
     req.httpBody = bodyData
     
     let (data, _) = try await APIClient.shared.request(for: req)
-    print(String(data: data, encoding: .utf8)!)
     
     let response = try SnakeCaseJSONDecoder().decode(PlanResponse.self, from: data)
     return Plan(from: response)
@@ -74,19 +73,27 @@ actor PlanService {
     return plan
   }
   
-  /// Check if you have arrived at your destination
-  func checkArrival(planId: Int, locationCheckReqest: LocationCheckRequest) async throws -> Bool {
+  func arrivalReminders() async throws -> [ArrivalReminder] {
+    let url = URL(string: Env.API.baseURL + "plans/arrival-reminders")!
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+    request.httpMethod = "GET"
+    let (data, _) = try await APIClient.shared.request(for: request)
+    return try SnakeCaseJSONDecoder().decode([ArrivalReminder].self, from: data)
+  }
+
+  func checkArrival(planId: Int, location: LocationCheckRequest?) async throws -> LocationCheckResponse {
     let url = URL(string: "\(Env.API.baseURL)plans/\(planId)/arrival")!
-    let body = try JSONEncoder().encode(locationCheckReqest)
-    
+    let body = try location.map { try encoder.encode($0) }
+
     var req = URLRequest(url: url)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = body
+    req.timeoutInterval = 8
     
     let (data, _) = try await APIClient.shared.request(for: req)
     let response = try SnakeCaseJSONDecoder().decode(LocationCheckResponse.self, from: data)
-    return response.isArrived
+    return response
   }
   
   func updatePlan(id: Int, updateRequest: PlanUpdateRequest) async throws -> Plan {
@@ -230,7 +237,7 @@ extension PlanService {
 // MARK: Websocket
 
 extension PlanService {
-  // // AWS Lambda APIエンドポイントを呼び出してユーザーが本当にプランに存在するか検証
+  // APIエンドポイントを呼び出してユーザーが本当にプランに存在するか検証
   func validateAccess(planId: Int, userId: Int) async throws -> Bool {
     let urlString = Env.API.baseURL + "plans/plans/location/validate-location-share"
     guard let url = URL(string: urlString) else {

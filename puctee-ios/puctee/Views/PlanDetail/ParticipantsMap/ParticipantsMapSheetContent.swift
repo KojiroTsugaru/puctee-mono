@@ -12,13 +12,21 @@ struct ParticipantsMapSheetContent: View {
   @Binding var currentDetent: PresentationDetent
   let locations: [LocationShare]
   
+  var manager: LocationShareWSManager? = nil
+
   var body: some View {
     VStack {
-      Text("Tap to move to everyone's current location")
-        .font(.subheadline)
-        .padding()
-        .padding(.top)
-      
+      if let manager {
+        Toggle("Share my location with this plan until it starts",
+               isOn: Binding(get: { manager.isSharing }, set: { manager.setSharing($0) }))
+          .font(.subheadline)
+          .padding()
+      } else {
+        Text("Sharing is available in the last 15 minutes before the plan.")
+          .font(.subheadline)
+          .padding()
+      }
+
       ScrollView([.horizontal], showsIndicators: false) {
         HStack(spacing: 20) {
           ForEach(locations, id: \.userId) { loc in

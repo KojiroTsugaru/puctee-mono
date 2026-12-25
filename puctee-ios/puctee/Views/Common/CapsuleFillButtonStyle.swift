@@ -26,14 +26,14 @@ struct CapsuleFillButtonStyle: ButtonStyle {
       .font(.subheadline.bold())
       .frame(maxWidth: .infinity)
       .padding(.vertical, 12)
-      .background(
+      .background {
         LinearGradient(
           gradient: gradient(for: style),
           startPoint: .top,
           endPoint: .bottom
         )
         .opacity(configuration.isPressed ? 0.85 : 1.0)
-      )
+      }
       .foregroundColor(.white)
       .clipShape(Capsule())
       .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)

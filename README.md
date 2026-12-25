@@ -25,8 +25,8 @@ puctee-mono/
 
 **Backend:**
 - Python 3.11+
-- PostgreSQL 13+
-- AWS account (for S3 and other services)
+- Local PostgreSQL server tools including `pg_config` and `initdb`
+- A separate Supabase project with an `images` bucket only for testing uploads
 
 **iOS:**
 - macOS
@@ -47,19 +47,14 @@ cd puctee-mono
 ```bash
 cd puctee-backend
 
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
 
-# Install dependencies
-pip install -r requirements.txt
-
-# Configure environment variables
-cp .env.example .env
-# Edit .env with your credentials
-
-# Run database migrations
-alembic upgrade head
+# For a new checkout, keep any existing .env intact
+cp -n .env.example .env
+./scripts/local_db.sh start
+python -m alembic upgrade head
 
 # Start the server
 uvicorn app.main:app --reload
@@ -90,27 +85,18 @@ In Xcode:
 
 ```mermaid
 flowchart TB
-    subgraph Client
-        iOS["iOS App (SwiftUI)"]
+    iOS["iOS App (SwiftUI)"] -->|Schedule arrival reminders| Local["Local notifications"]
+    iOS -->|HTTPS| API
+    subgraph Railway
+        API["FastAPI / Uvicorn"]
+        Worker["Missed arrival worker"]
     end
-    
-    subgraph AWS
-        APIG["API Gateway"]
-        Lambda["Lambda (FastAPI)"]
-        RDS["PostgreSQL"]
-        S3["S3 Storage"]
-        SM["Secrets Manager"]
-    end
-    
-    APNs["Apple Push Notifications"]
-    
-    iOS -->|HTTPS/JSON| APIG
-    APIG --> Lambda
-    Lambda --> RDS
-    Lambda --> S3
-    Lambda --> SM
-    Lambda -->|Push| APNs
-    APNs -->|Notifications| iOS
+    API --> DB["Supabase PostgreSQL"]
+    Worker --> DB
+    API -->|Upload images| Storage["Supabase Storage"]
+    iOS -->|Download images| Storage
+    API --> APNs
+    APNs -->|Invitations and penalty requests| iOS
 ```
 
 ## ✨ Features
@@ -121,7 +107,7 @@ flowchart TB
 - **Location Services**: GPS-based check-ins for plan verification
 - **Accountability System**: Penalty management with proof submission
 - **Trust Scoring**: Gamified reliability tracking based on punctuality
-- **Real-time Notifications**: Push notifications via APNs
+- **Real-time Notifications**: Local arrival reminders and APNs for invitations and penalty requests
 - **Modern UI**: Built with SwiftUI for native iOS experience
 
 ## 🛠️ Tech Stack
@@ -131,7 +117,7 @@ flowchart TB
 - **Database**: PostgreSQL with SQLAlchemy (Async ORM)
 - **Authentication**: JWT tokens with bcrypt
 - **Notifications**: Apple Push Notification service (APNs)
-- **Cloud**: AWS (Lambda, API Gateway, RDS, S3, Secrets Manager)
+- **Cloud**: Railway and Supabase
 - **Testing**: pytest
 
 ### iOS
@@ -146,9 +132,9 @@ flowchart TB
 ### Backend Tests
 ```bash
 cd puctee-backend
-pytest
-# or
-./run_tests.sh
+source .venv/bin/activate
+git fetch origin main
+./scripts/check_migrations.sh
 ```
 
 ### iOS Tests
@@ -165,11 +151,7 @@ When the backend is running, visit:
 ## 🚢 Deployment
 
 ### Backend
-The backend is deployed to AWS Lambda using the provided scripts:
-```bash
-cd puctee-backend
-./deploy_app.sh
-```
+Railway builds from `puctee-backend`. Its [start command](./puctee-backend/railway.json) applies Alembic migrations before starting Uvicorn. Configure Supabase and APNs in Railway and follow the [arrival rollout checklist](./puctee-backend/README.md#arrival-check-in-rollout) before deploying this branch.
 
 ### iOS
 Build and distribute via Xcode:
@@ -180,7 +162,7 @@ Build and distribute via Xcode:
 
 This is a portfolio project demonstrating:
 - Modern full-stack development
-- Serverless architecture
+- Background processing with FastAPI
 - Complex database relationships
 - Real-time notifications
 - Native iOS development with SwiftUI

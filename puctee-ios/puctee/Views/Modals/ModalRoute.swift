@@ -8,13 +8,12 @@
 import Foundation
 
 enum ModalRoute: Equatable, Identifiable {
-  case arrival(planId: Int, isArrived: Bool?, prevTrustLevel: Double?, newTrustLevel: Double?)
+  case arrival(planId: Int, title: String, isArrived: Bool, prevTrustLevel: Double, newTrustLevel: Double)
   case penaltyApprovalRequest(requestId: Int)
   
   var id: String {
     switch self {
-      case let .arrival(pid, isArrived, prevTrust, newTrust): 
-        return "arrival-\(pid)-\(isArrived?.description ?? "nil")-\(prevTrust?.description ?? "nil")-\(newTrust?.description ?? "nil")"
+      case let .arrival(pid, _, _, _, _): return "arrival-\(pid)"
       case let .penaltyApprovalRequest(requestId: requestId): return "penalty-\(requestId)"
     }
   }

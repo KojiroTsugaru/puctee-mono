@@ -37,18 +37,38 @@ To get a local copy up and running, follow these simple steps.
 
 1.  **Clone the repository:**
     ```bash
-    git clone https://github.com/your-username/Puctee.git
-    cd Puctee/frontend/puctee
+    git clone https://github.com/KojiroTsugaru/puctee-mono.git
+    cd puctee-mono/puctee-ios
     ```
 
 2.  **Open the project in Xcode:**
-    Open the `puctee.xcodeproj` file located in the `frontend/puctee` directory.
+    Open the `puctee.xcodeproj` file located in the `puctee-ios` directory.
 
 3.  **Resolve Swift Packages:**
     Xcode should automatically resolve any Swift Package Manager dependencies. If not, go to `File > Packages > Resolve Package Versions`.
 
-4.  **Configure Environment (if applicable):**
-    If the project requires specific API keys or environment variables, you may need to configure them. Check for any `Environment` files or instructions within the project.
+4.  **Generate the environment settings** from the `puctee-ios` directory.
+    Replace the placeholders with public client values from each Supabase project.
+
+    ```sh
+    python3 configure.py <<'JSON'
+    {
+      "staging": {"project":"<staging project reference>", "key":"<staging publishable key>"},
+      "production": {"project":"tfpaghmrfsmdllfajdfu", "key":"<production publishable or anon key>"}
+    }
+    JSON
+    ```
+
+    This overwrites the ignored `puctee/Environment/BuildEnvironment.swift`. The old
+    `Env.swift` is unused. You can omit either configuration to disable that build.
+    Use the key from the same project as its reference. Opaque publishable keys
+    have no locally readable project ID. Never supply a server key.
+
+    Debug shows a STAGING badge and uses the staging Railway API and sandbox APNs.
+    Release uses production and distribution APNs. Both use `com.ktsugaru.puctee`.
+    Installing one replaces the other. The first launch after switching removes
+    pending and delivered notifications. Sign in again after upgrading from the
+    old unscoped Keychain. Verify push delivery on a signed physical device.
 
 5.  **Build the Project:**
     In Xcode, go to `Product > Build` or use the shortcut `⌘B`.

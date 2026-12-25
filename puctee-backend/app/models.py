@@ -1,5 +1,6 @@
 from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Float, Table, JSON, Text
 from sqlalchemy.orm import relationship
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.sql import func
 from app.db.base import Base
 
@@ -17,10 +18,25 @@ plan_participants = Table(
     Column('plan_id', Integer, ForeignKey('plans.id'), primary_key=True),
     Column('user_id', Integer, ForeignKey('users.id'), primary_key=True),
     Column('arrival_status', String, nullable=True),  # on_time, late, not_arrived
+    Column('distance', Float),
+    Column('prev_trust_level', Float),
+    Column('new_trust_level', Float),
     Column('checked_at', DateTime(timezone=True), nullable=True),  # Time when arrival was confirmed
     Column('penalty_status', String, default='none'),  # none, required, pendingApproval, completed, exempted
     Column('penalty_completed_at', DateTime(timezone=True), nullable=True)  # When penalty was completed
 )
+
+class ProfileImageURL(TypeDecorator):
+    """Keep missing legacy image references in storage, but serve the default avatar."""
+
+    impl = String
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        if value and value.startswith("https://puctee-images.s3.ap-northeast-1.amazonaws.com/"):
+            return None
+        return value
+
 
 class User(Base):
     __tablename__ = "users"
@@ -34,7 +50,7 @@ class User(Base):
     push_token = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-    profile_image_url = Column(String, nullable=True)
+    profile_image_url = Column(ProfileImageURL, nullable=True)
 
     # Relationships
     friends = relationship(
@@ -87,12 +103,13 @@ class Plan(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
     start_time = Column(DateTime(timezone=True))
+    arrival_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     status = Column(String, default="upcoming")  # upcoming, ongoing, completed, cancelled
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     participants = relationship("User", secondary=plan_participants, back_populates="plans")
-    invites = relationship("PlanInvite", back_populates="plan")
+    invites = relationship("PlanInvite", back_populates="plan", cascade="all, delete-orphan")
     locations = relationship("Location", back_populates="plan")
     penalties = relationship("Penalty", back_populates="plan")
 
