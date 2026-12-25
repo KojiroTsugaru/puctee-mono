@@ -68,7 +68,10 @@ async def read_plan(
 
     # Get plan
     result = await db.execute(
-        select(Plan).where(
+        select(Plan).options(
+            selectinload(Plan.participants), selectinload(Plan.locations),
+            selectinload(Plan.penalties), selectinload(Plan.invites)
+        ).where(
             Plan.id == plan_id,
             Plan.participants.contains(user)
         )

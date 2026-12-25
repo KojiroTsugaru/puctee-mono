@@ -4,9 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core.auth import get_current_username
 from app.db.session import get_db
-from app.models import Plan, User, Location, Penalty
-from app.schemas import PlanUpdate, Plan as PlanSchema
+from app.models import Plan, User, Location, Penalty, PlanInvite
 from app.services.scheduler.eventbridge_scheduler import schedule_silent_for_plan
+from app.schemas import PlanUpdate, Plan as PlanSchema
 
 router = APIRouter()
 
@@ -37,7 +37,8 @@ async def update_plan(
             selectinload(Plan.penalties),
             selectinload(Plan.invites)
         )
-        .where(Plan.id == plan_id)
+        .where(Plan.id == plan_id, Plan.participants.contains(user))
+        .with_for_update()
     )
     plan = result.scalar_one_or_none()
     if not plan:
@@ -51,13 +52,15 @@ async def update_plan(
     
     # Handle relationships separately
     if 'participants' in update_data and update_data['participants'] is not None:
-        # Update participants (sent as List[int])
-        plan.participants = []
-        result = await db.execute(
-            select(User).where(User.id.in_(update_data['participants']))
-        )
-        users = result.scalars().all()
-        plan.participants.extend(users)
+        requested = set(update_data["participants"])
+        existing = {person.id for person in plan.participants}
+        plan.participants = [person for person in plan.participants if person.id in requested]
+        invited = {invite.user_id: invite for invite in plan.invites}
+        for uid in requested - existing:
+            if uid in invited:
+                invited[uid].status = "pending"
+            elif await db.get(User, uid):
+                plan.invites.append(PlanInvite(user_id=uid))
 
     if 'location' in update_data:
         # Update location (sent as LocationCreate)
@@ -79,8 +82,7 @@ async def update_plan(
         penalty = Penalty(
             plan_id=plan.id,
             user_id=user.id,
-            content=penalty_data['content'],
-            status=penalty_data.get('status', 'pending')
+            content=penalty_data['content']
         )
         plan.penalties.append(penalty)
 
@@ -91,9 +93,7 @@ async def update_plan(
 
     # Commit changes
     await db.commit()
-    await db.refresh(plan)
+    await db.refresh(plan, attribute_names=["updated_at"])
 
-    start_utc = plan.start_time.astimezone(timezone.utc)
-    await schedule_silent_for_plan(plan.id, start_utc, db)
-    
+    await schedule_silent_for_plan(plan.id, plan.start_time)
     return plan

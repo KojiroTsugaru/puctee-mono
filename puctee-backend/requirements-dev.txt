@@ -21,3 +21,10 @@ cryptography==41.0.7
 uvicorn[standard]==0.24.0
 Pillow==10.1.0
 apscheduler==3.10.4
+
+pytest
+pytest-asyncio
+aiosqlite
+bcrypt==4.0.1
+psycopg2-binary==2.9.9
+better-profanity==0.7.0

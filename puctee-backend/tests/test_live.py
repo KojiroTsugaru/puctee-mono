@@ -165,3 +165,56 @@ def test_expiry_and_reschedule(group):
     asyncio.run(live.purge_once())
     cursor.execute("SELECT count(*) FROM location_shares WHERE plan_id=ANY(%s)", (plans,))
     assert cursor.fetchone() == (0,)
+
+
+def test_private_tables_reject_direct_clients():
+    tables = ("users", "plans", "plan_participants", "plan_invites",
+              "alembic_version", "location_shares", "revoked_live_sessions")
+    conn = psycopg2.connect(URL.replace("+asyncpg", ""))
+    try:
+        with conn.cursor() as cursor:
+            for table in tables:
+                cursor.execute("""
+                    SELECT relrowsecurity, NOT EXISTS (
+                        SELECT FROM pg_roles WHERE rolname IN ('anon','authenticated')
+                        AND (has_table_privilege(oid, %s, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                             OR has_any_column_privilege(oid, %s, 'SELECT,INSERT,UPDATE,REFERENCES'))
+                    ) FROM pg_class WHERE oid = %s::regclass
+                """, (table, table, table))
+                assert cursor.fetchone() == (True, True), table
+            cursor.execute("""
+                SELECT pubname FROM pg_publication_tables
+                WHERE schemaname='public' AND tablename='location_shares'
+            """)
+            assert not cursor.fetchall()
+    finally:
+        conn.close()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_burst(group, capsys):
+    """Exercise a synchronized tick with the production pool limits on local PG."""
+    import asyncio
+    from time import perf_counter
+
+    client, _, users, plans, headers = group
+    path = f"/api/plans/{plans[0]}/live"
+    response = client.put(path, headers=headers[1], json=sample())
+    assert response.is_success, response.text
+    engine = create_async_engine(
+        URL, pool_size=3, max_overflow=5, pool_pre_ping=True,
+        connect_args={"prepared_statement_cache_size": 0, "statement_cache_size": 0},
+    )
+
+    async def read():
+        async with AsyncSession(engine) as db:
+            rows = await db.scalar(live.READ, dict(plan=plans[0], uid=users[0], sid="viewer"))
+            assert [row["user_id"] for row in rows] == [users[1]]
+
+    try:
+        start = perf_counter()
+        await asyncio.gather(*(read() for _ in range(100)))
+        with capsys.disabled():
+            print(f"100 concurrent snapshot reads in {perf_counter() - start:.3f}s")
+    finally:
+        await engine.dispose()
