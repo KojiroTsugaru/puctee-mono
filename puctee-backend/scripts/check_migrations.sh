@@ -39,8 +39,10 @@ pg_ctl -D "$work/data" -l "$work/log" -o "-k $work -h ''" -w start
 export SECRET_KEY=ci-only APNS_AUTH_KEY_ID=test APNS_TEAM_ID=test
 export APNS_BUNDLE_ID=test APNS_USE_SANDBOX=true APNS_AUTH_KEY=""
 export SUPABASE_URL="" SUPABASE_SECRET_KEY="" SUPABASE_SERVICE_ROLE_KEY=""
+psql -X -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated;"
 for db in clean upgrade; do
     createdb "$db"
+    psql -X -d "$db" -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;"
     export DATABASE_URL="postgresql:///$db?host=$work"
     if [[ "$db" == upgrade ]]; then
         python -m alembic upgrade "$baseline"

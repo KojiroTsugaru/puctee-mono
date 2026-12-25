@@ -56,3 +56,30 @@ async def test_delete_plan(client, registered):
     path = f"/api/plans/{plan['id']}"
     assert (await client.delete(path)).status_code == 204
     assert (await client.get(path)).status_code == 404
+
+
+async def test_membership_requires_invitation_and_cannot_be_replayed(client, registered):
+    plan = await create_plan(client, "Lunch")
+    owner = plan["participants"][0]["id"]
+    path = f"/api/plans/{plan['id']}"
+    signup = await client.post("/api/auth/signup", json={
+        "username": "guest", "display_name": "Guest",
+        "email": "guest@example.com", "password": "testpassword",
+    })
+    guest = {"Authorization": "Bearer " + signup.json()["access_token"]}
+    guest_id = (await client.get("/api/users/me", headers=guest)).json()["id"]
+    edit = {
+        "title": "Lunch", "start_time": plan["start_time"],
+        "location": {"name": "Park", "latitude": 0, "longitude": 0},
+        "participants": [owner, guest_id],
+    }
+    assert (await client.put(path, headers=guest, json=edit)).status_code == 404
+    invited = (await client.put(path, json=edit)).json()
+    assert [p["id"] for p in invited["participants"]] == [owner]
+    accept = f"/api/plans/invites/{invited['invites'][0]['id']}?status=accepted"
+    assert (await client.put(accept, headers=guest)).status_code == 200
+    assert (await client.get(path, headers=guest)).status_code == 200
+    edit["participants"] = [owner]
+    assert (await client.put(path, json=edit)).status_code == 200
+    assert (await client.put(accept, headers=guest)).status_code == 200
+    assert (await client.get(path, headers=guest)).status_code == 404
