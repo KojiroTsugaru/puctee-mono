@@ -8,7 +8,7 @@ struct UnconfirmedArrivals {
   let defaults: UserDefaults
   let userId: Int
 
-  private var key: String { "unconfirmedArrivals-\(userId)" }
+  private var key: String { Env.name + ".unconfirmedArrivals-\(userId)" }
 
   var reminders: [ArrivalReminder] {
     guard let data = defaults.data(forKey: key) else { return [] }
@@ -127,7 +127,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
     if [.upcoming, .ongoing].contains(plan.status), plan.participants.contains(where: { $0.id == id }) {
       scheduler.replace(ArrivalReminder(planId: plan.id, userId: id, title: plan.title, startTime: plan.startTime))
     } else {
-      scheduler.cancel("arrival-\(id)-\(plan.id)")
+      scheduler.cancel(Env.name + ".arrival-\(id)-\(plan.id)")
     }
     refresh()
   }
@@ -135,7 +135,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
   func deleted(_ planId: Int, account: Int?) {
     guard let id = userId, account == id else { return }
     unconfirmed?.remove(planId)
-    scheduler.cancel("arrival-\(id)-\(planId)")
+    scheduler.cancel(Env.name + ".arrival-\(id)-\(planId)")
     refresh()
   }
 

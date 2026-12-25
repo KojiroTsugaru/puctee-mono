@@ -15,7 +15,10 @@ class WebsocketClient {
   
   private let supabase = SupabaseClient(
     supabaseURL: Env.Supabase.supabaseUrl,
-    supabaseKey: Env.Supabase.supabaseKey
+    supabaseKey: Env.Supabase.supabaseKey,
+    options: .init(auth: .init(storage: KeychainLocalStorage(
+      service: "com.ktsugaru.puctee." + Env.name, accessGroup: nil
+    )))
   )
   
   // Supabaseクライアントへのアクセス

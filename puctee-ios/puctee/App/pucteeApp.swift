@@ -18,6 +18,14 @@ struct pucteeApp: App {
   @State private var friendManager = FriendManager()
   
   init() {
+    let defaults = UserDefaults.standard
+    if defaults.string(forKey: "lastEnvironment") != Env.name {
+      let center = UNUserNotificationCenter.current()
+      center.removeAllPendingNotificationRequests()
+      center.removeAllDeliveredNotifications()
+      URLCache.shared.removeAllCachedResponses()
+      defaults.set(Env.name, forKey: "lastEnvironment")
+    }
     let accountManager = AccountManager()
     self._accountManager = State(initialValue: accountManager)
     self._planManager = State(initialValue: PlanManager(accountManager: accountManager))
@@ -41,6 +49,12 @@ struct pucteeApp: App {
                   .environmentObject(modal)
                   .environmentObject(deepLink)
               }
+              #if DEBUG
+              .overlay(alignment: .topTrailing) {
+                Text("STAGING").font(.caption2.bold()).padding(4)
+                  .background(.orange, in: Capsule()).allowsHitTesting(false)
+              }
+              #endif
               .onChange(of: modal.current) { _, route in
                 if case .arrival = route {
                   Task { await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled]) }
@@ -48,6 +62,7 @@ struct pucteeApp: App {
               }
               .onChange(of: accountManager.currentUser?.id, initial: true) { _, id in
                 arrivals.accountChanged(id)
+                if id != nil { NotificationManager.shared.registerForAPNs() }
               }
               .alert("Arrival check-in", isPresented: Binding(
                 get: { arrivals.message != nil },

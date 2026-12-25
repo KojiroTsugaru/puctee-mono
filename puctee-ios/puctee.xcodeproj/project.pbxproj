@@ -101,7 +101,7 @@
 		2BB2F0A82DCF675200E50585 /* PlanEditorTimeSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0A72DCF674800E50585 /* PlanEditorTimeSection.swift */; };
 		2BB2F0AB2DCF69D200E50585 /* ParticipantsStackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */; };
 		2BB2F0B22DCF6ECF00E50585 /* PlanEditorParticipantSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B12DCF6EC000E50585 /* PlanEditorParticipantSearchView.swift */; };
-		2BB2F0B52DD199AF00E50585 /* Env.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B42DD199A900E50585 /* Env.swift */; };
+		2BB2F0B52DD199AF00E50585 /* BuildEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */; };
 		2BB2F0B72DD19AF400E50585 /* UserService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B62DD19AF000E50585 /* UserService.swift */; };
 		2BB2F0BF2DD19E9600E50585 /* AuthDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0BE2DD19E9400E50585 /* AuthDTO.swift */; };
 		2BB2F0C22DD1A00F00E50585 /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0C12DD1A00500E50585 /* KeychainHelper.swift */; };
@@ -248,7 +248,7 @@
 		2BB2F0A72DCF674800E50585 /* PlanEditorTimeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorTimeSection.swift; sourceTree = "<group>"; };
 		2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantsStackView.swift; sourceTree = "<group>"; };
 		2BB2F0B12DCF6EC000E50585 /* PlanEditorParticipantSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorParticipantSearchView.swift; sourceTree = "<group>"; };
-		2BB2F0B42DD199A900E50585 /* Env.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Env.swift; sourceTree = "<group>"; };
+		2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildEnvironment.swift; sourceTree = "<group>"; };
 		2BB2F0B62DD19AF000E50585 /* UserService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserService.swift; sourceTree = "<group>"; };
 		2BB2F0BE2DD19E9400E50585 /* AuthDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthDTO.swift; sourceTree = "<group>"; };
 		2BB2F0C12DD1A00500E50585 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
@@ -782,7 +782,7 @@
 		2BB2F0B32DD1998D00E50585 /* Environment */ = {
 			isa = PBXGroup;
 			children = (
-				2BB2F0B42DD199A900E50585 /* Env.swift */,
+				2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */,
 			);
 			path = Environment;
 			sourceTree = "<group>";
@@ -1089,7 +1089,7 @@
 				2B38528D2E6128B200D5C57F /* PlanDetailActionButtonSection.swift in Sources */,
 				2B1E5C5D2DEC49E100E0E3FC /* TrustStatsManager.swift in Sources */,
 				2B0C2FD52E5109C10085D002 /* DeepLinkHandler.swift in Sources */,
-				2BB2F0B52DD199AF00E50585 /* Env.swift in Sources */,
+				2BB2F0B52DD199AF00E50585 /* BuildEnvironment.swift in Sources */,
 				2B3852942E6E48F800D5C57F /* LocationShareWSManager.swift in Sources */,
 				2B4F5A912E17CEC40052FF8F /* UserProfileFriendListView.swift in Sources */,
 				2BD1E0F32DDE14FD00FBA4EE /* CustomTimePicker.swift in Sources */,
@@ -1313,6 +1313,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = puctee/puctee.entitlements;
+				PUCTEE_APNS = development;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PUCTEE_STAGING";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 265P8798N4;
@@ -1356,6 +1358,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = puctee/puctee.entitlements;
+				PUCTEE_APNS = production;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PUCTEE_PRODUCTION";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 265P8798N4;

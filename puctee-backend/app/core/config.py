@@ -1,4 +1,9 @@
+import os
+
 from pydantic_settings import BaseSettings
+
+from app.core.staging import check_staging
+
 
 class Settings(BaseSettings):
     # Database (Neon/Supabase PostgreSQL)
@@ -44,5 +49,8 @@ class Settings(BaseSettings):
         # Deployment environments can contain platform-provided variables that
         # are unrelated to this service. They should not prevent startup.
         extra = "ignore"
+        hide_input_in_errors = True
 
 settings = Settings()
+
+check_staging(settings, os.environ)

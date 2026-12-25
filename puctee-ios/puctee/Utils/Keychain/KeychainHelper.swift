@@ -18,7 +18,7 @@ final class KeychainHelper {
     // 1. Delete existing item (for overwriting)
     let queryDelete: [String: Any] = [
       kSecClass as String       : kSecClassGenericPassword,
-      kSecAttrService as String : service,
+      kSecAttrService as String : Env.name + "." + service,
       kSecAttrAccount as String : account
     ]
     SecItemDelete(queryDelete as CFDictionary)
@@ -26,7 +26,7 @@ final class KeychainHelper {
     // 2. Save new
     let queryAdd: [String: Any] = [
       kSecClass as String       : kSecClassGenericPassword,
-      kSecAttrService as String : service,
+      kSecAttrService as String : Env.name + "." + service,
       kSecAttrAccount as String : account,
       kSecValueData as String   : data
     ]
@@ -41,7 +41,7 @@ final class KeychainHelper {
   func read(service: String, account: String) -> Data? {
     let query: [String: Any] = [
       kSecClass as String         : kSecClassGenericPassword,
-      kSecAttrService as String   : service,
+      kSecAttrService as String   : Env.name + "." + service,
       kSecAttrAccount as String   : account,
       kSecReturnData as String    : true,
       kSecMatchLimit as String    : kSecMatchLimitOne
@@ -59,7 +59,7 @@ final class KeychainHelper {
   func delete(service: String, account: String) {
     let query: [String: Any] = [
       kSecClass as String       : kSecClassGenericPassword,
-      kSecAttrService as String : service,
+      kSecAttrService as String : Env.name + "." + service,
       kSecAttrAccount as String : account
     ]
     let status = SecItemDelete(query as CFDictionary)

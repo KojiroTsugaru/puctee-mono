@@ -18,10 +18,13 @@ struct ArrivalReminderTests {
   @Test func notificationRoundTrip() throws {
     let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
     let request = try plan.request()
-    #expect(request.identifier == "arrival-2-10")
+    #expect(request.identifier == Env.name + ".arrival-2-10")
     #expect(request.content.categoryIdentifier == ArrivalReminder.category)
     #expect(request.content.sound != nil)
     #expect(ArrivalReminder.decode(request) == plan)
+    let stale = UNNotificationRequest(identifier: "other.arrival-2-10",
+                                      content: request.content, trigger: request.trigger)
+    #expect(ArrivalReminder.decode(stale) == nil)
     let trigger = try #require(request.trigger as? UNCalendarNotificationTrigger)
     #expect(!trigger.repeats)
     #expect(trigger.nextTriggerDate() == start)

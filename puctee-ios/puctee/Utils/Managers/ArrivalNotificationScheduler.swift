@@ -8,7 +8,7 @@ struct ArrivalReminder: Codable, Equatable {
   let startTime: Date
 
   static let category = "ARRIVAL_REMINDER"
-  var identifier: String { "arrival-\(userId)-\(planId)" }
+  var identifier: String { Env.name + ".arrival-\(userId)-\(planId)" }
   var deadline: Date { startTime.addingTimeInterval(60) }
 
   func contains(_ date: Date) -> Bool {
@@ -31,7 +31,8 @@ struct ArrivalReminder: Codable, Equatable {
   }
 
   static func decode(_ request: UNNotificationRequest) -> Self? {
-    guard let data = request.content.userInfo["reminder"] as? Data else { return nil }
+    guard request.identifier.hasPrefix(Env.name + ".arrival-"),
+          let data = request.content.userInfo["reminder"] as? Data else { return nil }
     return try? JSONDecoder().decode(Self.self, from: data)
   }
 }

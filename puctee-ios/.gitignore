@@ -62,3 +62,4 @@ playground.xcworkspace
 
 # Environment
 puctee/Environment/
+__pycache__/

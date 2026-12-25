@@ -153,3 +153,26 @@ The app schedules a local notification at the confirmed plan start. Sound and vi
 - Run `python -m pytest tests/test_arrival.py` with the development dependencies. Set `ARRIVAL_TEST_DB` to an isolated PostgreSQL asyncpg URL to include concurrency tests. Tests use a temporary schema per case.
 
 Before release, verify alert presentation, haptics, cold launch, dismissal, denied location access, overlapping plans, logout and background location sharing on an iPhone. Confirm that an ignored reminder results in one required penalty without reopening the app.
+
+## Railway staging
+
+Keep the staging service stopped and its deployment trigger disconnected until
+the database, Storage and authentication settings are isolated. Configure only
+`staging-1` with `ENVIRONMENT=staging`. Set `STAGING_SUPABASE_PROJECT_REF` from
+the new project dashboard independently of the connection string.
+
+- Use the direct PostgreSQL host or Supabase **session** pooler on port 5432
+  with database `postgres`, no query parameters and a URL-encoded password.
+- Set `SUPABASE_URL` to the project origin and `SUPABASE_JWKS_URL` to that origin
+  plus `/auth/v1/.well-known/jwks.json`. Use a staging server secret, no inherited
+  service-role key, a unique JWT secret and an isolated or empty Redis URL.
+- Use the public `images` bucket with anonymous writes denied. Verify synthetic
+  uploads and confirm the database is empty before the first migration.
+- Use sandbox APNs for `com.ktsugaru.puctee`. Keep the signing key on Railway.
+
+Alembic and the app import the same settings guard before connecting. Recreating
+the Railway environment requires reviewing its ID in `app/core/staging.py`.
+After isolation and CI checks, deploy the reviewed `develop` SHA with root
+`/puctee-backend`. Restore the staging trigger for `develop` and verify
+`/health`, the migration revision and worker logs. Record the SHA before
+device testing. Stop staging immediately if production data appears.
