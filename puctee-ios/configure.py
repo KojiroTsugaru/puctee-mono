@@ -6,6 +6,7 @@ import re
 import sys
 
 PRODUCTION = "tfpaghmrfsmdllfajdfu"
+LEGACY_LOCATION = "qxgzeceqwpffzzpuygtm"
 HOSTS = {"staging": "puctee-mono-staging-1", "production": "puctee-backend-production"}
 
 
@@ -13,7 +14,7 @@ def render(name, values):
     if not values:
         return f'#error("Missing {name} settings. Run configure.py")'
     ref, key = values["project"], values["key"]
-    if not re.fullmatch("[a-z]{20}", ref) or (ref == PRODUCTION) != (name == "production"):
+    if ref == LEGACY_LOCATION or not re.fullmatch("[a-z]{20}", ref) or (ref == PRODUCTION) != (name == "production"):
         raise ValueError("Unexpected project")
     if not re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{20,}", key):
         if not re.fullmatch(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", key, re.ASCII):

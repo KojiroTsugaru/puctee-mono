@@ -51,6 +51,7 @@ if is_production:
     engine = create_async_engine(
         url,
         echo=False,
+        hide_parameters=True,
         future=True,
         connect_args=connect_args,
         pool_pre_ping=True,  # CRITICAL: Detect stale connections before use
@@ -65,6 +66,7 @@ else:
     engine = create_async_engine(
         url,
         echo=False,
+        hide_parameters=True,
         future=True,
         connect_args=connect_args,
         pool_size=2,

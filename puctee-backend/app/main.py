@@ -5,14 +5,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.services.arrival import missed_arrival_worker
-from app.api.routers import auth, users, friends, notifications, invite, moderation
+from app.api.routers import auth, users, friends, notifications, invite, moderation, live
 from app.api.routers.plans import router as plans_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     worker = asyncio.create_task(missed_arrival_worker.run())
     try:
-        yield
+        async with live.live_cleanup():
+            yield
     finally:
         worker.cancel()
         with suppress(asyncio.CancelledError):
@@ -35,6 +36,7 @@ app.add_middleware(
 )
 
 # Register routers
+app.include_router(live.router, tags=["live"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(friends.router, prefix="/api/friends", tags=["friends"])

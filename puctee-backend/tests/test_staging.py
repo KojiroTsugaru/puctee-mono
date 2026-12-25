@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.staging import check_staging, PRODUCTION_REF, STAGING_ID
+from app.core.staging import check_staging, LEGACY_LOCATION_REF, PRODUCTION_REF, STAGING_ID
 
 REF = "abcdefghijklmnopqrst"
 API = f"https://{REF}.supabase.co"
@@ -47,3 +47,12 @@ def test_rejects_mixed_settings(changes):
 def test_requires_independent_identity(env):
     with pytest.raises(RuntimeError):
         check_staging(config(), env)
+
+
+def test_legacy_project_cannot_be_used_as_staging():
+    legacy = API.replace(REF, LEGACY_LOCATION_REF)
+    with pytest.raises(RuntimeError, match="expected project"):
+        check_staging(config(DATABASE_URL=DIRECT.replace(REF, LEGACY_LOCATION_REF),
+                             SUPABASE_URL=legacy,
+                             SUPABASE_JWKS_URL=legacy + "/auth/v1/.well-known/jwks.json"),
+                      ENV | {"STAGING_SUPABASE_PROJECT_REF": LEGACY_LOCATION_REF})

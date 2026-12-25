@@ -15,7 +15,7 @@ Puctee Backend is a comprehensive social planning API that helps friends coordin
 - **Authentication**: JWT tokens with bcrypt password hashing
 - **Notifications**: Apple Push Notification service (APNs)
 - **Server**: Railway
-- **Cache**: Supabase Realtime (or Redis if needed)
+- **Live location** using authenticated FastAPI WebSockets
 - **Storage**: Supabase Storage
 - **Testing**: pytest with FastAPI TestClient
 - **Documentation**: Auto-generated OpenAPI/Swagger docs
@@ -35,7 +35,6 @@ flowchart LR
     
     subgraph Database ["Database"]
         Supabase["Supabase PostgreSQL"]
-        Realtime["Supabase Realtime"]
     end
     
     subgraph Storage ["Storage"]
@@ -47,7 +46,7 @@ flowchart LR
     %% Request flow
     user -- "HTTPS / JSON" --> API
     API -- "SQL (Async)" --> Supabase
-    API -- "WebSocket" --> Realtime
+    API -- "Authorized live snapshots (WSS)" --> user
     API -- "Object Operations" --> ObjectStorage
     API -- "Read Secrets" --> Env
     user -- "Download public images" --> ObjectStorage
@@ -153,6 +152,27 @@ The app schedules a local notification at the confirmed plan start. Sound and vi
 - Run `python -m pytest tests/test_arrival.py` with the development dependencies. Set `ARRIVAL_TEST_DB` to an isolated PostgreSQL asyncpg URL to include concurrency tests. Tests use a temporary schema per case.
 
 Before release, verify alert presentation, haptics, cold launch, dismissal, denied location access, overlapping plans, logout and background location sharing on an iPhone. Confirm that an ignored reminder results in one required penalty without reopening the app.
+
+## Live location sharing
+
+The staging migration head `9bc7150ae421` joins the arrival and live location revisions.
+Apply migrations as the backend table owner. Verify that the runtime database role
+can read and write the protected tables before enabling the service. Keep
+`location_shares` out of the Realtime publication. The app uses its Puctee
+access token in the Authorization header for all three operations at
+`/api/plans/{plan_id}/live`.
+
+- A WebSocket receives the current peer snapshot on connection and every three
+  seconds. Each snapshot rechecks token expiry, logout, membership, participant
+  count, plan status and the 15-minute window. Budget one database query per
+  connection per tick. Test expected concurrency before release.
+- PUT requires explicit consent and a recent timestamped device fix. DELETE
+  withdraws the caller's marker. Positions expire within 45 seconds or at plan
+  start, whichever comes first. The cleanup worker runs every 30 seconds.
+- Older tokens acquire session claims at the next refresh or sign-in. Coordinate
+  the client version switch between sharing windows. Legacy clients cannot see
+  relay updates. Do not pause the legacy project until the retirement checks
+  and approval are complete.
 
 ## Railway staging
 

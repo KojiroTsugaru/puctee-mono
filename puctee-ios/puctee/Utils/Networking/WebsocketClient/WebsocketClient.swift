@@ -1,38 +1,34 @@
-//
-//  WebsocketClient.swift
-//  puctee
-//
-//  Created by kj on 9/7/25.
-//
+import Foundation
 
-import Supabase
-import Realtime
+/// The same Puctee bearer session authenticates the HTTP and WebSocket paths.
+@MainActor
+enum WebsocketClient {
+  private static var authorizing: Task<String, Error>?
 
-class WebsocketClient {
-  static let shared = WebsocketClient()
-  
-  private init() { }
-  
-  private let supabase = SupabaseClient(
-    supabaseURL: Env.Supabase.supabaseUrl,
-    supabaseKey: Env.Supabase.supabaseKey,
-    options: .init(auth: .init(storage: KeychainLocalStorage(
-      service: "com.ktsugaru.puctee." + Env.name, accessGroup: nil
-    )))
-  )
-  
-  // Supabaseクライアントへのアクセス
-  var client: SupabaseClient {
-    return supabase
-  }
-  
-  // チャンネルを取得
-  func getChannel(channelId: String) async -> RealtimeChannelV2 {
-    return await supabase.realtimeV2.channel(channelId)
-  }
-  
-  // データベースアクセス
-  var database: PostgrestClient {
-    return supabase.database
+  static func request(plan: Int, method: String) async throws -> URLRequest {
+    guard var components = URLComponents(string: Env.API.baseURL + "plans/\(plan)/live"),
+          let scheme = components.scheme, ["https", "http"].contains(scheme) else {
+      throw URLError(.badURL)
+    }
+    if method == "GET" { components.scheme = scheme == "https" ? "wss" : "ws" }
+    guard let url = components.url else { throw URLError(.badURL) }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+    request.httpMethod = method
+    // Concurrent plans must not rotate the same refresh token twice.
+    if authorizing == nil {
+      authorizing = Task {
+        defer { authorizing = nil }
+        var authorized = URLRequest(url: url)
+        try await AuthService.shared.authorizedRequest(&authorized)
+        guard let bearer = authorized.value(forHTTPHeaderField: "Authorization") else {
+          throw URLError(.userAuthenticationRequired)
+        }
+        return bearer
+      }
+    }
+    let bearer = try await authorizing!.value
+    try Task.checkCancellation()
+    request.setValue(bearer, forHTTPHeaderField: "Authorization")
+    return request
   }
 }
