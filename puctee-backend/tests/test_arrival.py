@@ -358,3 +358,59 @@ async def test_A03_F04_G08_races(sessions):
         assert set(await db.scalars(select(plan_participants.c.user_id).where(
             plan_participants.c.plan_id == pid))) == {1, 2}
         assert any(row["title"] == "Dinner" for row in await reminders("2", db))
+
+
+async def test_R05_R10_result_across_delayed_worker_and_historical_records(sessions, monkeypatch):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routers.plans import arrival
+    from app.core.auth import get_current_username
+    from app.db.session import get_db
+
+    async def session():
+        async with sessions() as db:
+            yield db
+
+    class Clock:
+        instant = START - timedelta(seconds=1)
+
+        @classmethod
+        def now(cls, tz):
+            return cls.instant.astimezone(tz)
+
+    monkeypatch.setattr(arrival, "datetime", Clock)
+    app = FastAPI()
+    app.include_router(arrival.router, prefix="/api/plans")
+    app.dependency_overrides[get_db] = session
+    app.dependency_overrides[get_current_username] = lambda: "1"
+    path = "/api/plans/1/me/arrival-result"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        assert (await http.get(path)).status_code == 404
+        Clock.instant = END + timedelta(days=1)
+        for _ in range(2):
+            assert (await http.get(path)).status_code == 202
+        async with sessions() as db:
+            assert not any(await db.scalars(select(UserTrustStats.total_plans)))
+            assert not any(await db.scalars(select(plan_participants.c.checked_at)))
+        await sweep(END, sessions)
+        result = await http.get(path)
+        assert result.status_code == 200
+        assert result.json()["distance"] is None and not result.json()["is_arrived"]
+        assert result.json()["prev_trust_level"] == 60
+        await sweep(END, sessions)
+        assert (await http.get(path)).json() == result.json()
+        async with sessions.begin() as db:
+            stats = (await db.scalars(select(UserTrustStats))).all()
+            assert [(s.total_plans, s.late_plans) for s in stats] == [(1, 1), (1, 1)]
+            assert list(await db.scalars(select(plan_participants.c.penalty_status))) == ["required"] * 2
+            user = await db.get(User, 1)
+            for enabled, status in [(False, "upcoming"), (True, "completed"), (True, "cancelled")]:
+                db.add(Plan(title="Historic", arrival_enabled=enabled, status=status, participants=[user],
+                            start_time=START, locations=[Location(name="Cafe", user_id=1, latitude=0, longitude=0)]))
+            db.add(Plan(title="No pin", participants=[user], start_time=START))
+            db.add(Plan(title="No access", participants=[user], start_time=START,
+                        locations=[Location(name="Cafe", user_id=1, latitude=0, longitude=0)]))
+            await db.flush()
+            db.add(PlanInvite(plan_id=6, user_id=1, status="rejected"))
+        for pid in range(2, 7):
+            assert (await http.get(f"/api/plans/{pid}/me/arrival-result")).status_code == 404

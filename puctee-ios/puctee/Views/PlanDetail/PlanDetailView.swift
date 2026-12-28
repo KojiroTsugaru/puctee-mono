@@ -195,6 +195,17 @@ struct PlanDetailView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         PlanDetailLocationCard(plan: plan) { roster = true }
+        if let owner = account.currentUser?.id, plan.status != .cancelled,
+           plan.startTime <= max(.now, plans.scheduleTime),
+           (plan.arrivalEnabled ?? plans.myPlans.first { $0.id == plan.id }?.arrivalEnabled) != false {
+          Button("View my check-in result") {
+            ArrivalCheckCoordinator.shared.openResult(ArrivalReminder(
+              planId: plan.id, userId: owner, title: plan.title, startTime: plan.startTime
+            ))
+          }
+          .buttonStyle(PassageButtonStyle(.secondary))
+          .accessibilityIdentifier("plan.arrivalResult")
+        }
         PlanDetailPenaltySection(plan: plan, penaltyStatus: penalty)
       }
       .padding(20)

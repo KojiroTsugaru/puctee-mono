@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from tempfile import TemporaryDirectory
 
 import uvicorn
-from fastapi import FastAPI, Request, Depends, Response
+from fastapi import FastAPI, HTTPException, Request, Depends, Response
 from sqlalchemy import update
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
@@ -50,6 +50,9 @@ async def lifespan(app):
             counts = profile_reads.get(username)
             if counts is not None and request.url.path in counts:
                 counts[request.url.path] += 1
+                if (username, request.url.path) in fail_once:
+                    fail_once.remove((username, request.url.path))
+                    raise HTTPException(503, "Fixture unavailable")
             return username
 
         app.dependency_overrides[get_current_username] = counted_user
@@ -77,6 +80,7 @@ async def ready():
 fail_once = set()
 lost_creates = set()
 arrivals = {}
+result_reads = {}
 profile_reads = {}
 
 
@@ -89,6 +93,9 @@ async def count_submissions(request: Request, call_next):
     if request.method == "POST" and request.url.path.endswith("/arrival"):
         path = request.url.path.removesuffix("/arrival")
         arrivals[path] = arrivals.get(path, 0) + 1
+    if request.method == "GET" and request.url.path.endswith("/me/arrival-result"):
+        plan = request.url.path.removesuffix("/me/arrival-result")
+        result_reads[plan] = result_reads.get(plan, 0) + 1
     response = await call_next(request)
     if getattr(request.state, "drop_ack", False) and response.status_code == 200:
         # The first create committed, but the client never received its result.
@@ -103,7 +110,7 @@ async def count_submissions(request: Request, call_next):
 async def fail_plan_action(plan_id: int, action: str):
     path = f"/api/plans/{plan_id}"
     fail_once.add({"delete": ("DELETE", path), "leave": ("DELETE", path + "/leave"),
-                   "read": ("GET", path)}[action])
+                   "read": ("GET", path), "result": ("GET", path + "/me/arrival-result")}[action])
     return {"scheduled": True}
 
 
@@ -118,6 +125,28 @@ async def member_fixture():
     return data
 
 
+@app.get("/fixture/arrival")
+async def arrival_fixture():
+    data = await member_fixture()
+    profile_reads[data["email"].split("@")[0]] = {"/api/users/me/trust-stats": 0, "/api/friends/list": 0}
+    return data
+
+
+@app.post("/fixture/fail-trust")
+async def fail_trust(username: str = Depends(get_current_username)):
+    fail_once.add((username, "/api/users/me/trust-stats"))
+    return {"scheduled": True}
+
+
+@app.post("/fixture/{plan_id}/pending")
+async def pending_result(plan_id: int, db=Depends(get_db)):
+    # The window is over. Keep the participant rows untouched until a real sweep.
+    start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(seconds=61)
+    await db.execute(update(Plan).where(Plan.id == plan_id).values(start_time=start))
+    await db.commit()
+    return {"pending": True}
+
+
 @app.post("/fixture/{plan_id}/schedule")
 async def schedule(plan_id: int, db=Depends(get_db)):
     # Simulate a short foreground wait without requiring location permission.
@@ -130,7 +159,10 @@ async def schedule(plan_id: int, db=Depends(get_db)):
 @app.post("/fixture/{plan_id}/expire")
 async def expire(plan_id: int, db=Depends(get_db)):
     now = datetime.now(timezone.utc)
-    await db.execute(update(Plan).where(Plan.id == plan_id).values(start_time=now-timedelta(seconds=61)))
+    # Respect a pending fixture's existing start time during delayed settlement.
+    cutoff = now - timedelta(seconds=61)
+    await db.execute(update(Plan).where(Plan.id == plan_id, Plan.start_time > cutoff)
+                     .values(start_time=cutoff.replace(microsecond=0)))
     await db.commit()
     await sweep(now, app.state.sessions)
     return {"settled": True}
@@ -138,7 +170,8 @@ async def expire(plan_id: int, db=Depends(get_db)):
 
 @app.get("/fixture/{plan_id}/submissions")
 async def submissions(plan_id: int):
-    return {"count": arrivals.get(f"/api/plans/{plan_id}", 0)}
+    path = f"/api/plans/{plan_id}"
+    return {"count": arrivals.get(path, 0), "reads": result_reads.get(path, 0)}
 
 
 @app.get("/fixture/profile")

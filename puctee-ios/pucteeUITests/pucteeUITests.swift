@@ -1009,6 +1009,132 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    func testArrivalOverEditorAndInvitationRetainsDraft() async throws {
+        try await waitForServer()
+        for editor in [true, false] {
+            let response = try await get("fixture/member")
+            let fixture = try XCTUnwrap(response as? [String: String])
+            let clock = "fixture/" + fixture["id"]!
+            let app = XCUIApplication()
+            defer { app.terminate() }
+            try signIn(app, fixture: fixture)
+            try tapReachable(app.buttons[editor ? "plans.create" : "plans.enterCode"], in: app)
+            let field = app.textFields[editor ? "editor.title" : "plan.code"]
+            try tapReachable(field, in: app)
+            let draft = editor ? "Dinner" : "DRAFT"
+            field.typeText(draft)
+            XCUIDevice.shared.press(.home)
+            try await mutate(clock + "/schedule")
+            app.activate()
+            let confirm = app.buttons["arrival.confirm"]
+            try requireVisible(confirm, timeout: 25)
+            XCTAssertTrue(confirm.isHittable)
+            XCTAssertTrue(app.buttons["arrival.decline"].isHittable)
+            XCTAssertFalse(app.buttons[editor ? "editor.submit" : "plan.preview"].isHittable)
+            try requireVisible(app.descendants(matching: .any)["arrival.remaining"])
+            XCTAssertGreaterThanOrEqual(confirm.frame.height, 44)
+            capture(app, editor ? "prompt-editor" : "prompt-invitation")
+            app.buttons["arrival.decline"].tap()
+            XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+            try requireVisible(field)
+            XCTAssertEqual(field.value as? String, draft)
+            XCTAssertTrue(field.isHittable)
+            let counts = try await get(clock + "/submissions") as? [String: Int]
+            XCTAssertEqual(counts?["count"], 0)
+            XCTAssertEqual(counts?["reads"], 0)
+        }
+    }
+
+    @MainActor
+    func testMissedResultBeforeAndAfterSettlementAndRelaunch() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/arrival")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let clock = "fixture/" + fixture["id"]!
+        let path = "api/plans/" + fixture["id"]!
+        let guest = fixture["guest"]
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try await mutate(clock + "/pending")
+        try signIn(app, fixture: fixture)
+        let row = app.buttons["schedule.row." + fixture["id"]!]
+        try tapReachable(row, in: app)
+        let open = app.buttons["plan.arrivalResult"]
+        try tapReachable(open, in: app)
+        let all = app.descendants(matching: .any)
+        try requireVisible(all["arrival.pending"])
+        capture(app, "arrival-pending")
+        XCTAssertFalse(app.buttons["arrival.confirm"].exists)
+        var counts = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(counts?["count"], 0)
+        XCTAssertEqual(counts?["reads"], 1)
+        let retry = app.buttons["arrival.retryResult"]
+        try await mutate(clock + "/fail/result")
+        retry.tap()
+        try requireVisible(all["arrival.readFailed"])
+        try await mutate(clock + "/expire")
+        try await mutate("fixture/fail-trust", as: guest)
+        retry.tap()
+        let next = app.buttons["arrival.next"]
+        try requireVisible(next)
+        XCTAssertTrue(all["arrival.missed"].exists)
+        XCTAssertFalse(all["arrival.distance"].exists)
+        try requireVisible(all["arrival.penalty"])
+        XCTAssertTrue(all["arrival.penalty"].label.contains("Coffee"))
+        try requireVisible(all["arrival.place"])
+        XCTAssertTrue(all["arrival.place"].label.contains("Park"))
+        capture(app, "arrival-missed")
+        next.tap()
+        try requireVisible(all["arrival.trust"])
+        let trust = app.buttons["trust.retry"]
+        try tapReachable(trust, in: app)
+        XCTAssertTrue(trust.waitForNonExistence(timeout: 8))
+        let displayed = all["arrival.trust"].label
+        XCTAssertTrue(all["arrival.previous"].label.contains("60%"))
+        capture(app, "arrival-trust")
+        app.buttons["arrival.back"].tap()
+        try requireVisible(next)
+        next.tap()
+        let done = app.buttons["arrival.done"]
+        try tapReachable(done, in: app)
+        try requireVisible(app.buttons["penalty.proof"])
+        app.navigationBars.buttons.firstMatch.tap()
+        let summary = app.buttons["home.summary"]
+        try requireVisible(summary)
+        // The API verification below also increments this account’s read count.
+        let reads = try await get("fixture/profile/reads", as: guest) as? [String: Int]
+        XCTAssertEqual(reads?["/api/users/me/trust-stats"], 3)
+        let after = try await get("api/users/me/trust-stats", as: guest) as? [String: Any]
+        let newTrust = try XCTUnwrap(after?["trust_level"] as? Double)
+        XCTAssertEqual(after?["total_plans"] as? Int, 1)
+        XCTAssertEqual(after?["late_plans"] as? Int, 1)
+        XCTAssertTrue(displayed.contains("\(Int(newTrust.rounded()))%"))
+        XCTAssertTrue(summary.label.contains("\(Int(newTrust.rounded()))%"))
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        try tapReachable(app.buttons["schedule.past"], in: app)
+        try tapReachable(row, in: app)
+        try tapReachable(open, in: app)
+        try requireVisible(next)
+        XCTAssertTrue(all["arrival.missed"].exists)
+        XCTAssertFalse(all["arrival.distance"].exists || app.buttons["arrival.confirm"].exists)
+        capture(app, "arrival-missed-ja")
+        try tapReachable(next, in: app)
+        try requireVisible(done)
+        XCTAssertTrue(all["arrival.trust"].label.contains("\(Int(newTrust.rounded()))%"))
+        capture(app, "arrival-trust-ja")
+        try tapReachable(done, in: app)
+        counts = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(counts?["count"], 0)
+        XCTAssertEqual(counts?["reads"], 3)
+        let status = try await get(path + "/me/penalty-status", as: guest)
+        XCTAssertEqual((status as? [String: Any])?["penalty_status"] as? String, "required")
+        let current = try await get("api/users/me/trust-stats", as: guest) as? [String: Any]
+        XCTAssertEqual(current?["total_plans"] as? Int, 1)
+        XCTAssertEqual(current?["trust_level"] as? Double, newTrust)
+    }
+
+    @MainActor
     func testHostDetailsAndDeletionRecovery() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")

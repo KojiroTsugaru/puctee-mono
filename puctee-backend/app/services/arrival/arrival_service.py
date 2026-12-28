@@ -13,15 +13,18 @@ WINDOW = timedelta(seconds=60)
 ACTIVE = ("upcoming", "ongoing")
 
 
-def pending():
+def accepted_member():
     # Creators have no invite. Never charge a pending or rejected invitee.
-    unaccepted = exists().where(
+    return ~exists().where(
         PlanInvite.plan_id == members.c.plan_id,
         PlanInvite.user_id == members.c.user_id,
         PlanInvite.status != "accepted",
     ).correlate(members)
+
+
+def pending():
     return select(members.c.plan_id, members.c.user_id).where(
-        members.c.checked_at.is_(None), members.c.arrival_status.is_(None), ~unaccepted
+        members.c.checked_at.is_(None), members.c.arrival_status.is_(None), accepted_member()
     )
 
 
@@ -38,6 +41,12 @@ def calculate_distance(lat1, lon1, lat2, lon2):
     return 6371 * 2 * atan2(sqrt(a), sqrt(max(0, 1 - a)))
 
 
+def stored_result(row) -> LocationCheckResponse:
+    return LocationCheckResponse(is_arrived=row.arrival_status == "on_time",
+                                 distance=row.distance, prev_trust_level=row.prev_trust_level,
+                                 new_trust_level=row.new_trust_level)
+
+
 async def finalize(db: AsyncSession, plan_id: int, user_id: int, now: datetime,
                    location: LocationCheck | None = None) -> LocationCheckResponse:
     # Lock order is identical for the API and worker. Serialize plan completion,
@@ -51,9 +60,7 @@ async def finalize(db: AsyncSession, plan_id: int, user_id: int, now: datetime,
     if not row:
         raise HTTPException(403, "Not a participant")
     if row.new_trust_level is not None:
-        return LocationCheckResponse(is_arrived=row.arrival_status == "on_time",
-                                     distance=row.distance, prev_trust_level=row.prev_trust_level,
-                                     new_trust_level=row.new_trust_level)
+        return stored_result(row)
     if not await db.scalar(eligible().where(*key)):
         raise HTTPException(409, "Plan is not eligible for check-in")
     start = plan.start_time

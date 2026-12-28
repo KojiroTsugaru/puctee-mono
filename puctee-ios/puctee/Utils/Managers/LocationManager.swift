@@ -133,17 +133,17 @@ final class CheckInLocation: NSObject, @preconcurrency CLLocationManagerDelegate
     var guidance: String {
       switch self {
       case .reducedAccuracy:
-        return "Puctee has approximate location access. Enable Precise Location in Settings → Apps → Puctee → Location, then retry."
+        return String(localized: "Puctee has approximate location access. Enable Precise Location in Settings → Apps → Puctee → Location, then retry.")
       case .noUpdates:
-        return "Your phone hasn’t provided a location yet. Move to an open area and retry."
+        return String(localized: "Your phone hasn’t provided a location yet. Move to an open area and retry.")
       case .stale:
-        return "Your phone only provided an older location. Move to an open area and retry."
+        return String(localized: "Your phone only provided an older location. Move to an open area and retry.")
       case .inaccurate(let meters):
-        return "Best location accuracy was ±\(meters) m. Check-in needs ±100 m or better. Move to an open area and retry."
+        return String(localized: "Best location accuracy was ±\(meters) m. Check-in needs ±100 m or better. Move to an open area and retry.")
       case .network:
-        return "Location services couldn’t reach the network. Check your connection and retry."
+        return String(localized: "Location services couldn’t reach the network. Check your connection and retry.")
       case .unavailable(let code):
-        return "Your phone couldn’t determine your location (error \(code)). Please retry."
+        return String(localized: "Your phone couldn’t determine your location (error \(code)). Please retry.")
       }
     }
   }

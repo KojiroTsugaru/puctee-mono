@@ -274,6 +274,17 @@ struct CheckInConsentTests {
     #expect(point.latitude == 37 && manager.stopped)
   }
 
+  @Test(arguments: [true, false])
+  func deadlineDistinguishesStaleFromMissingSamples(stale: Bool) async throws {
+    let plan = ArrivalReminder(planId: 330, userId: 890, title: "Station", startTime: Date() - 59.2)
+    let manager = StationaryLocationManager()
+    let read = Task { try await CheckInLocation(manager: manager).read(for: plan) }
+    for _ in 0..<50 where manager.starts == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    if stale { manager.send(age: 15, accuracy: 5) }
+    await #expect(throws: stale ? CheckInLocation.Failure.stale : .noUpdates) { try await read.value }
+    #expect(manager.stopped && manager.starts == 1)
+  }
+
   @Test func reportsBestAccuracyWhenNoReadingQualifies() async throws {
     let plan = ArrivalReminder(planId: 326, userId: 885, title: "Lunch",
                                startTime: Date().addingTimeInterval(-59.5))

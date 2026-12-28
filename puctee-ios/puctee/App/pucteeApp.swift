@@ -105,19 +105,24 @@ struct pucteeApp: App {
               .environment(\.friendManager, friendManager)
               .environmentObject(deepLink)
               .environmentObject(modal)
-              .overlay {
-                GlobalModalHost()
-                  .environment(\.accountManager, accountManager)
-                  .environment(\.planManager, planManager)
-                  .environmentObject(modal)
-                  .environmentObject(deepLink)
+              .background {
+                ModalWindow(visible: accountManager.currentUser != nil && (arrivals.presenting || modal.current != nil)) {
+                  GlobalModalHost()
+                    .environment(\.accountManager, accountManager)
+                    .environment(\.planManager, planManager)
+                    .environment(\.trustStatsManager, trustStatsManager)
+                    .environmentObject(arrivals)
+                    .environmentObject(modal)
+                    .environmentObject(deepLink)
+                }
               }
-              .onChange(of: modal.current) { _, route in
-                if case .arrival = route {
-                  Task {
-                    await planManager.fetchPlans()
-                    await trustStatsManager.fetchTrustStats(for: accountManager, refresh: true)
-                  }
+              .onChange(of: arrivals.resultRevision) { _, _ in
+                guard let owner = accountManager.currentUser?.id else { return }
+                Task {
+                  guard accountManager.currentUser?.id == owner else { return }
+                  async let plans: Void = planManager.fetchPlans()
+                  await trustStatsManager.fetchTrustStats(for: accountManager, refresh: true)
+                  await plans
                 }
               }
               .onChange(of: accountManager.currentUser?.id, initial: true) { old, id in
@@ -131,48 +136,6 @@ struct pucteeApp: App {
                 arrivals.accountChanged(id)
                 NotificationManager.shared.accountChanged(id)
                 if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }
-              }
-              .overlay {
-                if let reminder = arrivals.prompts.first {
-                  let reason = arrivals.retryReasons[reminder.planId]
-                  ZStack {
-                    Color.black.opacity(0.4).ignoresSafeArea()
-                    VStack(spacing: 16) {
-                      Text(reason == nil ? "Check in now?" : "Try checking in again?").font(.headline)
-                      Text(reminder.title)
-                      Text(reason ?? "Confirm to use your current location for this check-in.").font(.subheadline)
-                      if reason != nil {
-                        Text(timerInterval: reminder.startTime...reminder.deadline, countsDown: true)
-                          .monospacedDigit().accessibilityLabel("Time left to check in")
-                      }
-                      Button(reason == nil ? "Check in" : "Retry") { arrivals.respond(to: reminder, confirm: true) }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("arrival.confirm")
-                      Button("Decline", role: .cancel) { arrivals.respond(to: reminder, confirm: false) }
-                        .accessibilityIdentifier("arrival.decline")
-                    }
-                    .multilineTextAlignment(.center).padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    .padding().accessibilityAddTraits(.isModal)
-                  }
-                } else if let active = arrivals.checking.values.min(by: { $0.deadline < $1.deadline }) {
-                  VStack(spacing: 10) {
-                    ProgressView("Checking in…")
-                    Text(active.title).font(.subheadline)
-                  }
-                  .padding(24)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                  .accessibilityIdentifier("arrival.progress")
-                }
-              }
-              .alert("Arrival check-in", isPresented: Binding(
-                get: { arrivals.notice != nil },
-                set: { [id = arrivals.notice?.id] presented in
-                  if !presented, let id { arrivals.dismissNotice(id) }
-                }
-              ), presenting: arrivals.notice) { _ in
-                Button("OK", role: .cancel) {}
-              } message: { notice in
-                Text(notice.text)
               }
               .task(id: boundary) {
                 if let boundary { await planManager.refreshAtBoundary(boundary) }

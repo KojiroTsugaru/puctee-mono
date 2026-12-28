@@ -80,6 +80,19 @@ actor PlanService {
     return try SnakeCaseJSONDecoder().decode([ArrivalReminder].self, from: data)
   }
 
+  /// Nil is the explicit 202 response while the server is still settling.
+  func arrivalResult(planId: Int) async throws -> LocationCheckResponse? {
+    guard let url = URL(string: Env.API.baseURL + "plans/\(planId)/me/arrival-result") else {
+      throw AuthError.badURL
+    }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+    request.httpMethod = "GET"
+    let (data, response) = try await APIClient.shared.request(for: request)
+    if response.statusCode == 202 { return nil }
+    guard response.statusCode == 200 else { throw AuthError.invalidResponse }
+    return try SnakeCaseJSONDecoder().decode(LocationCheckResponse.self, from: data)
+  }
+
   func checkArrival(planId: Int, location: LocationCheckRequest?) async throws -> LocationCheckResponse {
     let url = URL(string: "\(Env.API.baseURL)plans/\(planId)/arrival")!
     let body = try location.map { try encoder.encode($0) }

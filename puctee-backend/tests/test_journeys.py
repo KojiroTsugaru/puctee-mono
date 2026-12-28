@@ -725,3 +725,62 @@ async def test_J01_private_preview_is_read_only_and_join_revalidates(client, pai
     await call(client, guest, "POST", preview, 403, json=updated)
     await call(client, guest, "POST", path + "/join", 403, json=updated)
     assert await listed(client, guest) == []
+
+
+async def test_R05_R10_stored_result_is_read_only_and_owner_only(client, pair, monkeypatch):
+    from sqlalchemy import update, delete
+    from app.models import Plan, plan_participants
+    from app.services.arrival.arrival_service import finalize, WINDOW
+
+    (host, hid), (guest, gid) = pair
+    path = await meetup(client, pair, monkeypatch)
+    plan_id = int(path.split("/")[-1])
+    result = path + "/me/arrival-result"
+    stats = "/api/users/me/trust-stats"
+    before = await call(client, guest, "GET", stats)
+    assert await call(client, guest, "GET", result, 202) is None
+    await call(client, {}, "GET", result, 401)
+    await call(client, guest, "GET", f"{PLANS}/999999/me/arrival-result", 404)
+    on_time = await call(client, host, "POST", path + "/arrival", json={"latitude": 0, "longitude": 0})
+    assert await call(client, host, "GET", result) == on_time
+    assert on_time["is_arrived"] and on_time["distance"] == 0
+    deadline = arrival.datetime.now(timezone.utc) + WINDOW
+
+    class AfterDeadline:
+        @staticmethod
+        def now(tz):
+            return (deadline + timedelta(minutes=1)).astimezone(tz)
+
+    monkeypatch.setattr(arrival, "datetime", AfterDeadline)
+    monkeypatch.setattr(arrival, "finalize", lambda *_: pytest.fail("A read cannot settle an arrival"))
+    for _ in range(2):
+        response = await client.get(result, headers=guest, params={"user_id": hid})
+        assert response.status_code == 202 and not response.content
+        assert response.headers["cache-control"] == "private, no-store"
+        assert await call(client, guest, "GET", stats) == before
+        assert await penalty(client, guest, path) == "none"
+    async with journey_session() as db:
+        missed = await finalize(db, plan_id, gid, deadline)
+        await db.commit()
+    after = await call(client, guest, "GET", stats)
+    assert after["total_plans"] == before["total_plans"] + 1
+    assert after["late_plans"] == before["late_plans"] + 1
+    for _ in range(2):
+        response = await client.get(result, headers=guest, params={"user_id": hid})
+        assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+        assert response.json() == missed.model_dump()
+        assert not response.json()["is_arrived"] and response.json()["distance"] is None
+        assert response.json()["prev_trust_level"] == before["trust_level"]
+        assert response.json()["new_trust_level"] == after["trust_level"]
+        assert await call(client, host, "GET", result, params={"user_id": gid}) == on_time
+        assert await call(client, guest, "GET", stats) == after
+        assert await penalty(client, guest, path) == "required"
+    async with journey_session() as db:
+        await db.execute(delete(plan_participants).where(plan_participants.c.plan_id == plan_id,
+                                                         plan_participants.c.user_id == gid))
+        await db.commit()
+    await call(client, guest, "GET", result, 404)
+    async with journey_session() as db:
+        await db.execute(update(Plan).where(Plan.id == plan_id).values(status="cancelled"))
+        await db.commit()
+    await call(client, host, "GET", result, 404)

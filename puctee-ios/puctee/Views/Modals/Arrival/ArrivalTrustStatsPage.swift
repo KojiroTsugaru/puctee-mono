@@ -1,100 +1,42 @@
-//
-//  TrustStatsPage.swift
-//  puctee
-//
-//  Created by kj on 8/19/25.
-//
-
 import SwiftUI
 
-public struct ArrivalTrustStatsPage: View {
-  var onBack: () -> Void
-  var onDone: () -> Void
-  let prevLevel: Double
-  let newLevel: Double
-  
-  @State private var currentLevel: Double
-  @State private var delta: Double? = nil
-  
-  @EnvironmentObject private var deepLink: DeepLinkHandler
-  
-  public init(prevLevel: Double,
-              newLevel: Double,
-              onBack: @escaping () -> Void,
-              onDone: @escaping () -> Void) {
-    self.onBack = onBack
-    self.onDone = onDone
-    self.prevLevel = prevLevel
-    self.newLevel = newLevel
-    self._currentLevel = State(initialValue: prevLevel)
-  }
-  
-  public var body: some View {
+struct ArrivalTrustStatsPage: View {
+  let result: LocationCheckResponse
+  let onBack: () -> Void
+  let onDone: () -> Void
+  @Environment(\.trustStatsManager) private var manager
+  @Environment(\.accountManager) private var account
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let previous = Int(result.prevTrustLevel.rounded())
+    let delta = Int(result.newTrustLevel.rounded()) - previous
+    let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
     VStack(spacing: 16) {
-      Text("Trust Progress").font(.headline)
-      
-      // リング（前値→新値にアニメ）
-      TrustLevelRingView(trustLevel: currentLevel)
-        .frame(width: 120, height: 120)
-        .padding(.top, 4)
-      
-      // 差分チップ
-      if let d = delta {
-        HStack(spacing: 8) {
-          let up = d >= 0
-          Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
-          Text("\(up ? "+" : "−")\(String(format: "%.0f", abs(d))) pts")
-        }
-        .font(.subheadline.bold())
-        .foregroundStyle(d >= 0 ? .green : .red)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background((d >= 0 ? Color.green.opacity(0.12) : Color.red.opacity(0.12)),
-                    in: Capsule())
-        .transition(.opacity.combined(with: .scale))
+      Text("Trust progress").font(.title.bold()).accessibilityAddTraits(.isHeader)
+      TrustLevelRingView(previous: result.prevTrustLevel, current: result.newTrustLevel)
+      let change = delta.formatted(.number.sign(strategy: .always(includingZero: false)))
+      if abs(delta) == 1 {
+        Text("\(change) point").font(.title3.bold())
+      } else {
+        Text("\(change) points").font(.title3.bold())
       }
-      
-      Spacer(minLength: 0)
-      
-      // フッターボタン（ArrivalResultと統一のカプセル＋グラデ）
-      HStack(spacing: 12) {
-        Button {
-          onBack()
-        } label: {
-          Text("Back")
-        }
-        .buttonStyle(CapsuleFillButtonStyle(.gray))
-        
-        Button {
-          onDone()
-          deepLink.consume()
-        } label: {
-          Text("Done")
-        }
-        .buttonStyle(CapsuleFillButtonStyle(.green))
+      Text("Previous trust score · \(previous)%")
+        .foregroundStyle(Color.passageSecondary)
+        .accessibilityIdentifier("arrival.previous")
+      switch manager.state(for: account.currentUser?.id) {
+      case .loading: ProgressView("Updating your record…")
+      case .failed: RetryTrustStats()
+      case .idle, .loaded: EmptyView()
       }
-      .padding(.top, 8)
-    }
-    .padding(.horizontal)
-    .padding(.top, 12)
-    .onAppear { animateResult() }
-  }
-  
-  // This is the outcome from the check-in response. The session owner
-  // refreshes the current account summary once when it presents the result.
-  private func animateResult() {
-    // Calculate delta immediately since we have both values
-    delta = newLevel - prevLevel
-    
-    // Animate to new level
-    withAnimation(.spring(response: 0.6, dampingFraction: 0.9)) {
-      currentLevel = newLevel
-    }
-    
-    // Haptic feedback for positive changes
-    if (delta ?? 0) > 0 {
-      let gen = UINotificationFeedbackGenerator()
-      gen.notificationOccurred(.success)
+      layout {
+        Button("Back", action: onBack)
+          .buttonStyle(PassageButtonStyle(.secondary))
+          .accessibilityIdentifier("arrival.back")
+        Button("Done", action: onDone)
+          .buttonStyle(PassageButtonStyle())
+          .accessibilityIdentifier("arrival.done")
+      }
     }
   }
 }

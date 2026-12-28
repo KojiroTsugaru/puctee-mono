@@ -83,15 +83,26 @@ final class ArrivalCheckCoordinator: ObservableObject {
   static let shared = ArrivalCheckCoordinator()
   private let loadReminders: () async throws -> [ArrivalReminder]
   private let locate: @MainActor (ArrivalReminder) async throws -> LocationCheckRequest
+  private let modal: ModalCoordinator
+  private let defaults: UserDefaults
+  private let loadResult: (Int) async throws -> LocationCheckResponse?
   private let submit: (Int, LocationCheckRequest?) async throws -> LocationCheckResponse
 
   init(loadReminders: @escaping () async throws -> [ArrivalReminder] = {
     try await PlanService.shared.arrivalReminders()
   }, locate: @escaping @MainActor (ArrivalReminder) async throws -> LocationCheckRequest = { reminder in
-    try await CheckInLocation().read(for: reminder)
+    let probe = CheckInLocation()
+    // Core Location holds its delegate weakly while the async stream waits.
+    defer { withExtendedLifetime(probe) {} }
+    return try await probe.read(for: reminder)
   }, submit: @escaping (Int, LocationCheckRequest?) async throws -> LocationCheckResponse = { id, location in
     try await PlanService.shared.checkArrival(planId: id, location: location)
-  }) {
+  }, loadResult: @escaping (Int) async throws -> LocationCheckResponse? = { id in
+    try await PlanService.shared.arrivalResult(planId: id)
+  }, modal: ModalCoordinator = .shared, defaults: UserDefaults = .standard) {
+    self.loadResult = loadResult
+    self.modal = modal
+    self.defaults = defaults
     self.loadReminders = loadReminders
     self.locate = locate
     self.submit = submit
@@ -106,14 +117,15 @@ final class ArrivalCheckCoordinator: ObservableObject {
   struct Notice: Identifiable {
     let id = UUID()
     let text: String
+    let settings: Bool
   }
   @Published private(set) var notice: Notice?
-  private func showNotice(_ text: String) {
-    notice = Notice(text: text)
+  private func showNotice(_ text: String.LocalizationValue, settings: Bool = false) {
+    notice = Notice(text: String(localized: text), settings: settings)
   }
 
   func dismissNotice(_ id: UUID) {
-    // SwiftUI may reset the alert binding during reconciliation.
+    // A late dismissal must never clear a newer notice.
     DispatchQueue.main.async { [weak self] in
       guard self?.notice?.id == id else { return }
       self?.notice = nil
@@ -123,12 +135,70 @@ final class ArrivalCheckCoordinator: ObservableObject {
   private let scheduler = ArrivalNotificationScheduler()
   private var userId: Int?
   private var unconfirmed: UnconfirmedArrivals? {
-    userId.map { UnconfirmedArrivals(defaults: .standard, userId: $0) }
+    userId.map { UnconfirmedArrivals(defaults: defaults, userId: $0) }
   }
   private var events = ArrivalEvents()
   private var checks: [Int: Task<Void, Never>] = [:]
   private var finished = Set<Int>()
   private var refreshTask: Task<Void, Never>?
+
+  struct Reading: Equatable {
+    enum Status { case loading, pending, failed, unavailable }
+    let reminder: ArrivalReminder
+    let status: Status
+  }
+
+  @Published private(set) var reading: Reading?
+  @Published private(set) var resultRevision = UUID()
+  private var resultTask: Task<Void, Never>?
+
+  var presenting: Bool {
+    !prompts.isEmpty || !checking.isEmpty || notice != nil || reading != nil
+  }
+
+  /// A detail action or an expired notification is always read-only.
+  func openResult(_ reminder: ArrivalReminder) {
+    guard userId == reminder.userId, !events.background, reminder.startTime <= Date(),
+          checks[reminder.planId] == nil, !modal.containsArrival(reminder),
+          reading != Reading(reminder: reminder, status: .loading) else { return }
+    resultTask?.cancel()
+    reading = Reading(reminder: reminder, status: .loading)
+    resultTask = Task {
+      let status: Reading.Status
+      do {
+        let result = try await loadResult(reminder.planId)
+        guard !Task.isCancelled, userId == reminder.userId else { return }
+        if let result {
+          show(result, for: reminder)
+          return
+        }
+        status = .pending
+      } catch AuthError.serverError(let code) where [403, 404, 409].contains(code) {
+        status = .unavailable
+      } catch {
+        status = .failed
+      }
+      guard !Task.isCancelled, userId == reminder.userId else { return }
+      reading = Reading(reminder: reminder, status: status)
+    }
+  }
+
+  func closeResult() {
+    resultTask?.cancel()
+    resultTask = nil
+    reading = nil
+  }
+
+  private func show(_ result: LocationCheckResponse, for reminder: ArrivalReminder) {
+    let key = reminder.planId
+    if reading?.reminder.planId == key { closeResult() }
+    unconfirmed?.remove(key)
+    finished.insert(key)
+    prompts.removeAll { $0.planId == key }
+    retryReasons[key] = nil
+    scheduler.cancel(reminder.identifier)
+    if modal.enqueue(.arrival(reminder, result)) { resultRevision = UUID() }
+  }
 
   func accountChanged(_ id: Int?) {
     guard userId != id else { return }
@@ -147,7 +217,8 @@ final class ArrivalCheckCoordinator: ObservableObject {
       nextStart?.cancel()
       notice = nil
       scheduler.reconcile([])
-      ModalCoordinator.shared.clearArrivals()
+      closeResult()
+      modal.clearArrivals()
     }
     userId = id
     refresh()
@@ -190,6 +261,9 @@ final class ArrivalCheckCoordinator: ObservableObject {
 
   func deleted(_ planId: Int, account: Int?) {
     guard let id = userId, account == id else { return }
+    if reading?.reminder.planId == planId { closeResult() }
+    events.taps.removeAll { $0.planId == planId }
+    modal.clearArrivals(planId: planId)
     checks.removeValue(forKey: planId)?.cancel()
     checking[planId] = nil
     retryReasons[planId] = nil
@@ -223,14 +297,23 @@ final class ArrivalCheckCoordinator: ObservableObject {
               refresh()
             }
           }
-          for action in events.consume(snapshot, userId: id, now: Date(),
-                                       unconfirmed: unconfirmed?.reminders ?? []) {
+          // Ignore stale reminders for a plan moved into a new window.
+          let expired = events.taps.last { tap in
+            tap.userId == id && tap.deadline <= now && !scheduled.contains(tap.planId)
+          }
+          // Returning from the background to a pending read must not
+          // resume a POST for the same plan behind the result screen.
+          let interrupted = unconfirmed?.reminders.filter {
+            $0.planId != expired?.planId && $0.planId != reading?.reminder.planId
+          } ?? []
+          for action in events.consume(snapshot, userId: id, now: now, unconfirmed: interrupted) {
             if action.replayOnly {
               start(action.reminder, replayOnly: true)
             } else if checks[action.reminder.planId] == nil && !finished.contains(action.reminder.planId) {
               prompts.append(action.reminder)
             }
           }
+          if let expired { openResult(expired) }
           scheduleExpiry()
           return
         } catch {
@@ -292,7 +375,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
             showNotice("The check-in window closed before we could get your location.")
           } else if case LocationManager.LocationError.notAuthorized = error {
             events.retry(reminder)
-            showNotice("To check in, enable Location Services and allow Puctee to use your location while using the app in Settings. Return within one minute of the start.")
+            showNotice("To check in, enable Location Services and allow Puctee to use your location while using the app in Settings. Return within one minute of the start.", settings: true)
           } else {
             let failure = error as? CheckInLocation.Failure ?? .noUpdates
             offerRetry(reminder, failure.guidance)
@@ -313,11 +396,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           unconfirmed?.record(reminder)
           let result = try await submit(key, coordinates)
           guard !Task.isCancelled, userId == reminder.userId else { return }
-          unconfirmed?.remove(key)
-          finished.insert(key)
-          scheduler.cancel(reminder.identifier)
-          ModalCoordinator.shared.enqueue(.arrival(planId: key, title: reminder.title, isArrived: result.isArrived,
-            prevTrustLevel: result.prevTrustLevel, newTrustLevel: result.newTrustLevel))
+          show(result, for: reminder)
           return
         } catch AuthError.serverError(let code) where [403, 404, 409].contains(code) {
           guard !Task.isCancelled, userId == reminder.userId else { return }
@@ -328,7 +407,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           guard !Task.isCancelled else { return }
           if attempt == 3 {
             if !replayOnly && reminder.contains(Date()) {
-              offerRetry(reminder, "Couldn’t confirm your check-in. Check your connection and try again.")
+              offerRetry(reminder, String(localized: "Couldn’t confirm your check-in. Check your connection and try again."))
             } else {
               showNotice("Couldn’t confirm your check-in for \(reminder.title). Check your connection and reopen Puctee.")
             }

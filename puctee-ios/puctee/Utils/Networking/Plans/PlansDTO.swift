@@ -84,7 +84,7 @@ struct LocationCheckRequest: Codable {
   let longitude: Double
 }
 
-struct LocationCheckResponse: Codable {
+struct LocationCheckResponse: Codable, Equatable {
   let isArrived: Bool
   let distance: Double?
   let prevTrustLevel: Double
