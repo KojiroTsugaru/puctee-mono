@@ -7,11 +7,33 @@
 import SwiftUI
 import Observation
 import Kingfisher
+import AuthenticationServices
 
 @Observable class AccountManager {
   var currentUser: User? = nil
   var isAuthenticated: Bool = false
   var didRestoreSession = false
+  var manualRevocation: AccountProvider?
+
+  func saveProviderSession(_ token: AuthToken, identity: ProviderIdentity) async {
+    await AuthService.shared.saveTokens(token, identity: identity)
+  }
+
+  @MainActor
+  func checkAppleCredential() async {
+    guard let id = currentUser?.id, let identity = AuthService.providerIdentity,
+          identity.provider == .apple else { return }
+    guard let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: identity.subject),
+          state == .revoked || state == .notFound,
+          currentUser?.id == id, AuthService.providerIdentity == identity else { return }
+    // A revoked Apple credential must also end this device's Puctee session when offline.
+    await logout()
+    if currentUser?.id == id, AuthService.providerIdentity == identity {
+      AuthService.clearSession()
+      currentUser = nil
+      isAuthenticated = false
+    }
+  }
   
   func signup(username: String,
               displayName: String,
@@ -118,19 +140,15 @@ import Kingfisher
     // If refresh token is valid, go to home view.
     await fetchCurrentUser()
     await MainActor.run { self.didRestoreSession = true }
+    await checkAppleCredential()
   }
   
   /// delete account
   func deleteAccount() async throws {
-    try await UserService.shared.deleteAccount()
-    
-    // Clear tokens from keychain
-    KeychainHelper.standard.delete(service: "accessToken", account: "com.puctee")
-    KeychainHelper.standard.delete(service: "accessExp", account: "com.puctee")
-    KeychainHelper.standard.delete(service: "refreshToken", account: "com.puctee")
-    
-    // Clear user state
+    let manual = try await UserService.shared.deleteAccount()
+    AuthService.clearSession()
     await MainActor.run {
+      self.manualRevocation = manual
       self.currentUser = nil
       self.isAuthenticated = false
     }

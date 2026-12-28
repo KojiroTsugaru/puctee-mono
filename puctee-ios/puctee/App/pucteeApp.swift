@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UserNotifications
+import AuthenticationServices
 
 @main
 struct pucteeApp: App {
@@ -20,9 +21,7 @@ struct pucteeApp: App {
   init() {
     #if DEBUG && targetEnvironment(simulator)
     if Env.localJourney && ProcessInfo.processInfo.arguments.contains("-freshJourney") {
-      for service in ["accessToken", "refreshToken", "accessExp"] {
-        KeychainHelper.standard.delete(service: service, account: "com.puctee")
-      }
+      AuthService.clearSession()
     }
     #endif
     let defaults = UserDefaults.standard
@@ -63,6 +62,11 @@ struct pucteeApp: App {
               .sheet(isPresented: $invitation.presenting, onDismiss: { invitation.credential = nil }) {
                 JoinPlan(token: invitation.credential).id(invitation.credential)
               }
+              .onReceive(NotificationCenter.default.publisher(
+                for: ASAuthorizationAppleIDProvider.credentialRevokedNotification
+              )) { _ in
+                Task { await accountManager.checkAppleCredential() }
+              }
               .onOpenURL { url in
                 guard let token = Invitation.token(from: url) else { return }
                 invitation.credential = token
@@ -90,15 +94,13 @@ struct pucteeApp: App {
                 }
               }
               .onChange(of: accountManager.currentUser?.id, initial: true) { old, id in
+                invitation.accountChanged(from: old, to: id)
                 if old != nil && old != id {
-                  invitation.presenting = false
-                  invitation.credential = nil
                   planManager.myPlans = []
                   friendManager = FriendManager()
                   trustStatsManager = TrustStatsManager()
                   modal.clearSession()
                 }
-                if id != nil && invitation.credential != nil { invitation.presenting = true }
                 arrivals.accountChanged(id)
                 NotificationManager.shared.accountChanged(id)
                 if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }

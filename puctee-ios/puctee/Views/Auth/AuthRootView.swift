@@ -29,7 +29,16 @@ struct AuthRootView: View {
             .padding(.top, 6)
             .accessibilityHidden(true)
           Spacer(minLength: 8)
+          if let message = vm.error {
+            Text(message).font(.subheadline).foregroundStyle(Color.accentColor)
+              .accessibilityIdentifier("auth.error")
+          }
+          if let work = vm.work {
+            ProgressView { Text(work.label) }.frame(maxWidth: .infinity)
+          }
+          ProviderButtons(vm: vm, context: .continue)
           Button("Sign up with email") { vm.path.append(.signupName) }
+            .disabled(vm.busy || vm.pendingAccount != nil)
             .buttonStyle(PassageButtonStyle())
             .accessibilityIdentifier("auth.signup")
           Button { vm.path.append(.login) } label: {
@@ -43,6 +52,7 @@ struct AuthRootView: View {
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          .disabled(vm.busy || vm.pendingAccount != nil)
           .accessibilityIdentifier("auth.login")
           AuthLegalNotice()
         }

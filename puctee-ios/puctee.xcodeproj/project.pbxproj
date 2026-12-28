@@ -32,9 +32,13 @@
 		2B16B0B72DCC9364003AC5F7 /* pucteeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B32DCC9364003AC5F7 /* pucteeApp.swift */; };
 		2B16B0BA2DCC936B003AC5F7 /* pucteeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */; };
 		3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */; };
+		D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */; };
+		98236C2A1C8647928AAF0F6B /* PassageScreenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C67F8D60AC64E62823D8636 /* PassageScreenshots.swift */; };
 		2B16B0BE2DCC936E003AC5F7 /* pucteeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0BB2DCC936E003AC5F7 /* pucteeUITests.swift */; };
 		2B16B0BF2DCC936E003AC5F7 /* pucteeUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0BC2DCC936E003AC5F7 /* pucteeUITestsLaunchTests.swift */; };
 		2B16B0C92DCC9A13003AC5F7 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0C82DCC9A0A003AC5F7 /* AuthView.swift */; };
+		A9E74DD8657E40B2A715033C /* ProviderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47797BAA1DF9419194DAA295 /* ProviderViews.swift */; };
+		020EEC2C61F64D6BAA84EF89 /* AppleAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE7BC3BE0F14068AB5D7AEE /* AppleAuthorization.swift */; };
 		2B1B6CA72DD76907008E530A /* FriendService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CA62DD768FF008E530A /* FriendService.swift */; };
 		2B1B6CA92DD769ED008E530A /* FriendDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CA82DD769E5008E530A /* FriendDTO.swift */; };
 		2B1B6CAD2DD8B7ED008E530A /* Invitation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CAC2DD8B7E9008E530A /* Invitation.swift */; };
@@ -178,9 +182,13 @@
 		2B16B0B32DCC9364003AC5F7 /* pucteeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeApp.swift; sourceTree = "<group>"; };
 		2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeTests.swift; sourceTree = "<group>"; };
 		62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailOnboardingTests.swift; sourceTree = "<group>"; };
+		6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSignInTests.swift; sourceTree = "<group>"; };
+		3C67F8D60AC64E62823D8636 /* PassageScreenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageScreenshots.swift; sourceTree = "<group>"; };
 		2B16B0BB2DCC936E003AC5F7 /* pucteeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeUITests.swift; sourceTree = "<group>"; };
 		2B16B0BC2DCC936E003AC5F7 /* pucteeUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeUITestsLaunchTests.swift; sourceTree = "<group>"; };
 		2B16B0C82DCC9A0A003AC5F7 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
+		47797BAA1DF9419194DAA295 /* ProviderViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderViews.swift; sourceTree = "<group>"; };
+		7EE7BC3BE0F14068AB5D7AEE /* AppleAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAuthorization.swift; sourceTree = "<group>"; };
 		2B1B6CA62DD768FF008E530A /* FriendService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendService.swift; sourceTree = "<group>"; };
 		2B1B6CA82DD769E5008E530A /* FriendDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendDTO.swift; sourceTree = "<group>"; };
 		2B1B6CAC2DD8B7E9008E530A /* Invitation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Invitation.swift; sourceTree = "<group>"; };
@@ -393,6 +401,8 @@
 			children = (
 				2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */,
 				62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */,
+				6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */,
+				3C67F8D60AC64E62823D8636 /* PassageScreenshots.swift */,
 			);
 			path = pucteeTests;
 			sourceTree = "<group>";
@@ -455,6 +465,8 @@
 			isa = PBXGroup;
 			children = (
 				2B16B0C82DCC9A0A003AC5F7 /* AuthView.swift */,
+				47797BAA1DF9419194DAA295 /* ProviderViews.swift */,
+				7EE7BC3BE0F14068AB5D7AEE /* AppleAuthorization.swift */,
 				2BB2F0C92DD2E66300E50585 /* AuthViewModel.swift */,
 				2B1E5C9E2DF449CF00E0E3FC /* AuthRootView.swift */,
 				2BB2F0562DCCA5C900E50585 /* Signup */,
@@ -964,6 +976,9 @@
 				TargetAttributes = {
 					2B16B0842DCC933D003AC5F7 = {
 						CreatedOnToolsVersion = 16.3;
+						SystemCapabilities = {
+							com.apple.SignInWithApple = { enabled = 1; };
+						};
 					};
 					2B16B0922DCC933E003AC5F7 = {
 						CreatedOnToolsVersion = 16.3;
@@ -1117,6 +1132,8 @@
 				2B0C2FEB2E5806330085D002 /* ModalCoordinator.swift in Sources */,
 				2BB2F09B2DCF3BE800E50585 /* PlanEditorHeaderView.swift in Sources */,
 				2B16B0C92DCC9A13003AC5F7 /* AuthView.swift in Sources */,
+				A9E74DD8657E40B2A715033C /* ProviderViews.swift in Sources */,
+				020EEC2C61F64D6BAA84EF89 /* AppleAuthorization.swift in Sources */,
 				2BB2F06B2DCCABEE00E50585 /* SignupProfileIconView.swift in Sources */,
 				2BB2F0EB2DD7142200E50585 /* PlanEditorTitleTextfield.swift in Sources */,
 				2BB2F0772DCDF45E00E50585 /* HomeTrustStatsCard.swift in Sources */,
@@ -1153,6 +1170,8 @@
 			files = (
 				2B16B0BA2DCC936B003AC5F7 /* pucteeTests.swift in Sources */,
 				3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */,
+				D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */,
+				98236C2A1C8647928AAF0F6B /* PassageScreenshots.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

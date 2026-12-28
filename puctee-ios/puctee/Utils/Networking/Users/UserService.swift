@@ -129,13 +129,15 @@ class UserService {
   }
   
   /// delete current user account
-  func deleteAccount() async throws {
+  func deleteAccount() async throws -> AccountProvider? {
     let urlString = Env.API.baseURL + "users/me"
     guard let url = URL(string: urlString) else {
       throw URLError(.badURL)
     }
     
-    let (_, _) = try await APIClient.shared.request(url: url, method: "DELETE")
+    let (data, _) = try await APIClient.shared.request(url: url, method: "DELETE")
+    struct Receipt: Decodable { let manualRevocation: AccountProvider? }
+    return try? SnakeCaseJSONDecoder().decode(Receipt.self, from: data).manualRevocation
   }
 }
 

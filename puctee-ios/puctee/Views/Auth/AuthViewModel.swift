@@ -2,16 +2,39 @@ import PhotosUI
 import SwiftUI
 
 @Observable @MainActor
+final class ProviderDraft {
+  let identity: ProviderIdentity
+  let verified: ProviderEnrollment
+  var displayName: String
+  var username = ""
+
+  init(identity: ProviderIdentity, verified: ProviderEnrollment, name: String?) {
+    self.identity = identity
+    self.verified = verified
+    self.displayName = name?.trimmed ?? ""
+  }
+
+  var valid: Bool { !displayName.trimmed.isEmpty && !username.trimmed.isEmpty }
+}
+
+struct ProviderIssue: Identifiable {
+  let id = UUID()
+  let provider: AccountProvider
+  let failure: ProviderFailure
+}
+
+@Observable @MainActor
 final class AuthViewModel {
   enum Step: Hashable {
-    case signupName, signupUserId, signupEmail, signupPassword, signupProfileIcon, login
+    case signupName, signupUserId, signupEmail, signupPassword, signupProfileIcon, login, providerProfile
   }
 
   enum Work {
-    case checking, login, signup, photo, uploading, loadingAccount
+    case checking, login, signup, photo, uploading, loadingAccount, authorizing
 
     var label: LocalizedStringKey {
       switch self {
+      case .authorizing: "Signing in…"
       case .checking: "Checking…"
       case .login: "Logging in…"
       case .signup: "Creating your account…"
@@ -28,8 +51,20 @@ final class AuthViewModel {
       // An availability check can finish after the user has gone back.
       validationID = nil
       if work == .checking { work = nil }
+      if oldValue.last == .providerProfile, path.last != .providerProfile {
+        providerDraft = nil
+        selectedPhotoItem = nil
+        profileImageData = nil
+      }
     }
   }
+  private let service: AuthService
+  private(set) var providerDraft: ProviderDraft?
+  private(set) var pendingAccount: AccountProvider?
+  var providerIssue: ProviderIssue?
+
+  init(service: AuthService = .shared) { self.service = service }
+
   var displayName = ""
   var username = ""
   var email = ""
@@ -56,6 +91,73 @@ final class AuthViewModel {
   }
 
   func clearError() { error = nil }
+
+  func signIn(_ provider: AccountProvider, using account: AccountManager,
+              authorize: ((String) async throws -> ProviderCredential)? = nil) async {
+    guard !busy, !account.isAuthenticated, !didRegister else { return }
+    if pendingAccount == provider {
+      await openSavedSession(using: account)
+      return
+    }
+    if path.last == .providerProfile { path.removeLast() }
+    let origin = path
+    error = nil
+    providerIssue = nil
+    work = .authorizing
+    defer { work = nil }
+    do {
+      let challenge = try await service.challenge(provider)
+      guard path == origin, !Task.isCancelled else { return }
+      let credential: ProviderCredential
+      if let authorize {
+        credential = try await authorize(challenge.nonce)
+      } else {
+        credential = try await provider.authorize(nonce: challenge.nonce)
+      }
+      guard path == origin, !Task.isCancelled, !account.isAuthenticated else { return }
+      let result = try await service.exchange(provider, challenge: challenge.challenge, credential: credential)
+      guard path == origin, !Task.isCancelled, !account.isAuthenticated else { return }
+      let identity = ProviderIdentity(provider: provider, subject: credential.subject)
+      switch result {
+      case .session(let token):
+        await account.saveProviderSession(token, identity: identity)
+        pendingAccount = provider
+        await openSavedSession(using: account)
+      case .profile(let verified):
+        providerDraft = ProviderDraft(identity: identity, verified: verified, name: credential.name)
+        path.append(.providerProfile)
+      }
+    } catch ProviderFailure.cancelled {
+      return
+    } catch {
+      guard path == origin, !Task.isCancelled else { return }
+      providerIssue = ProviderIssue(provider: provider, failure: error as? ProviderFailure ?? .failed)
+    }
+  }
+
+  private func openSavedSession(using account: AccountManager) async {
+    work = .loadingAccount
+    error = nil
+    defer { work = nil }
+    await account.fetchCurrentUser()
+    if account.currentUser == nil {
+      error = Self.networkError
+    } else {
+      pendingAccount = nil
+    }
+  }
+
+  func discardPendingSession() {
+    guard pendingAccount != nil, !busy else { return }
+    AuthService.clearSession()
+    pendingAccount = nil
+    error = nil
+  }
+
+  func chooseEmail(login: Bool) {
+    let step: Step = login ? .login : .signupName
+    if path != [step] { path = [step] }
+  }
 
   func advanceName() {
     guard path.last == .signupName, !busy, !displayName.trimmed.isEmpty else { return }
@@ -133,15 +235,33 @@ final class AuthViewModel {
     error = nil
     defer { work = nil }
     if !didRegister {
-      guard !displayName.trimmed.isEmpty, !username.trimmed.isEmpty, !email.trimmed.isEmpty,
-            validPassword, matches else { return }
       work = .signup
       do {
-        try await account.signup(username: username.trimmed, displayName: displayName.trimmed,
-                                 email: email.trimmed, password: password)
+        if let profile = providerDraft {
+          guard profile.valid else { return }
+          let token = try await service.enroll(profile.verified.enrollment, name: profile.displayName.trimmed,
+                                               username: profile.username.trimmed)
+          await account.saveProviderSession(token, identity: profile.identity)
+        } else {
+          guard !displayName.trimmed.isEmpty, !username.trimmed.isEmpty, !email.trimmed.isEmpty,
+                validPassword, matches else { return }
+          try await account.signup(username: username.trimmed, displayName: displayName.trimmed,
+                                   email: email.trimmed, password: password)
+        }
         didRegister = true
         password = ""
         confirmation = ""
+      } catch ProviderFailure.usernameInUse {
+        error = String(localized: "That username is taken. Try another.")
+        return
+      } catch ProviderFailure.invalidProfile {
+        error = String(localized: "Check your name and username.")
+        return
+      } catch let failure as ProviderFailure {
+        if let provider = providerDraft?.identity.provider {
+          providerIssue = ProviderIssue(provider: provider, failure: failure)
+        }
+        return
       } catch AuthError.serverError(400) {
         error = String(localized: "That email or username is taken. Go back to change it.")
         return

@@ -13,10 +13,43 @@ enum AuthError: Error {
 actor AuthService {
   private var refreshing: (token: String, task: Task<AuthToken, Error>)?
   static let shared = AuthService()
-  private init() {}
+  private let session: URLSession
+  init(session: URLSession = .shared) { self.session = session }
   
   private let baseUrl = Env.API.baseURL + "auth"
   
+  func challenge(_ provider: AccountProvider) async throws -> ProviderChallenge {
+    try await providerRequest("challenge", ["provider": provider.rawValue])
+  }
+
+  func exchange(_ provider: AccountProvider, challenge: String,
+                credential: ProviderCredential) async throws -> ProviderResponse {
+    var fields = ["provider": provider.rawValue, "challenge": challenge,
+                  "identity_token": credential.identityToken]
+    fields["authorization_code"] = credential.authorizationCode
+    return try await providerRequest("exchange", fields)
+  }
+
+  func enroll(_ enrollment: String, name: String, username: String) async throws -> AuthToken {
+    try await providerRequest("enroll", ["enrollment": enrollment, "username": username, "display_name": name])
+  }
+
+  private func providerRequest<Response: Decodable>(
+    _ action: String, _ fields: [String: String]
+  ) async throws -> Response {
+    guard let url = URL(string: baseUrl + "/provider/" + action) else { throw AuthError.badURL }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(fields)
+    let (data, response) = try await session.data(for: request)
+    guard let http = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
+    guard (200..<300).contains(http.statusCode) else {
+      throw ProviderFailure(response: data, status: http.statusCode)
+    }
+    return try SnakeCaseJSONDecoder().decode(Response.self, from: data)
+  }
+
   /// Call /auth/signup to get a token
   func signup(
     email: String,
@@ -40,7 +73,7 @@ actor AuthService {
     req.httpBody = try JSONEncoder().encode(body)
     
     // 4) Execute the request
-    let (data, resp) = try await URLSession.shared.data(for: req)
+    let (data, resp) = try await session.data(for: req)
     
     // 5) Check the HTTP response
     guard let http = resp as? HTTPURLResponse else {
@@ -79,7 +112,7 @@ actor AuthService {
     request.httpBody = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
     
     // Request
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await session.data(for: request)
     
     guard let http = response as? HTTPURLResponse, (200...300).contains(http.statusCode) else {
       throw URLError(.badServerResponse)
@@ -112,7 +145,7 @@ actor AuthService {
     request.httpBody = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
     
     // Request
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await session.data(for: request)
     
     guard let http = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
     guard (200..<300).contains(http.statusCode) else { throw AuthError.serverError(http.statusCode) }
@@ -149,9 +182,7 @@ actor AuthService {
     let (_, _) = try await APIClient.shared.request(for: request)
     
     // 5) Delete the token stored in KeyChain
-    KeychainHelper.standard.delete(service: "accessToken", account: "com.puctee")
-    KeychainHelper.standard.delete(service: "accessExp", account: "com.puctee")
-    KeychainHelper.standard.delete(service: "refreshToken", account: "com.puctee")
+    Self.clearSession()
   }
   
   /// Send the refresh token in the JSON body to get a new token
@@ -172,7 +203,7 @@ actor AuthService {
     request.httpBody = try JSONEncoder().encode(body)
     
     // 4) Execute the request
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse else {
       throw AuthError.invalidResponse
     }
@@ -202,7 +233,7 @@ actor AuthService {
           let token = try await refresh(refreshToken: refreshToken)
           guard KeychainHelper.standard.readStr(service: "refreshToken", account: "com.puctee") == refreshToken
             else { throw AuthError.invalidResponse }
-          saveTokens(token)
+          saveTokens(token, identity: Self.providerIdentity)
           return token
         }
         refreshing = (refreshToken, task)
@@ -228,7 +259,7 @@ actor AuthService {
     guard let base = URL(string: baseUrl) else { throw AuthError.badURL }
     let url = base.appending(component: endpoint).appending(component: input)
     let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
     if endpoint == "validate-email", http.statusCode == 400 { throw AuthError.invalidEmailFormat }
     guard http.statusCode == 200 else { throw AuthError.serverError(http.statusCode) }
@@ -237,8 +268,25 @@ actor AuthService {
 }
 
 extension AuthService {
-  /// Save tokens in keychain
-  func saveTokens(_ token: AuthToken) {
+  nonisolated static var providerIdentity: ProviderIdentity? {
+    guard let data = KeychainHelper.standard.read(service: "providerIdentity", account: "com.puctee")
+    else { return nil }
+    return try? JSONDecoder().decode(ProviderIdentity.self, from: data)
+  }
+
+  nonisolated static func clearSession() {
+    for service in ["accessToken", "accessExp", "refreshToken", "providerIdentity"] {
+      KeychainHelper.standard.delete(service: service, account: "com.puctee")
+    }
+  }
+
+  /// Save only Puctee tokens. The native subject is for credential state and revocation.
+  func saveTokens(_ token: AuthToken, identity: ProviderIdentity? = nil) {
+    if let identity, let data = try? JSONEncoder().encode(identity) {
+      KeychainHelper.standard.save(data, service: "providerIdentity", account: "com.puctee")
+    } else {
+      KeychainHelper.standard.delete(service: "providerIdentity", account: "com.puctee")
+    }
     // save access token
     KeychainHelper.standard.saveStr(token.accessToken,
                                     service: "accessToken", account: "com.puctee")

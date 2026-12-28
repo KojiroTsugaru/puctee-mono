@@ -162,6 +162,48 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    func testAppleEntryPointsAndUnavailableService() throws {
+        let app = XCUIApplication()
+        app.launchJourney(fresh: true)
+        defer { app.terminate() }
+        let apple = app.buttons["auth.apple"]
+        try requireVisible(apple, timeout: 6)
+        XCTAssertTrue(apple.isHittable)
+        XCTAssertGreaterThanOrEqual(apple.frame.height, 44)
+        capture(app, "apple-welcome")
+        apple.tap()
+        let retry = app.buttons["provider.retry"]
+        try requireVisible(retry)
+        capture(app, "apple-error")
+        retry.tap()
+        try requireVisible(app.buttons["provider.email"])
+        app.buttons["provider.email"].tap()
+        try requireVisible(app.textFields["signup.name"])
+        XCTAssertTrue(apple.isHittable)
+        capture(app, "apple-signup")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["auth.login"].tap()
+        try requireVisible(app.textFields["login.email"])
+        XCTAssertTrue(apple.isHittable)
+        capture(app, "apple-login")
+        apple.tap()
+        try requireVisible(app.buttons["provider.cancel"])
+        app.buttons["provider.cancel"].tap()
+        try requireVisible(app.textFields["login.email"])
+        XCTAssertFalse(app.buttons["plans.enterCode"].exists)
+
+        app.terminate()
+        app.launchJourney(fresh: true, language: "ja", contentSize: .accessibilityMedium)
+        try requireVisible(apple)
+        for _ in 0..<3 where !apple.isHittable { app.swipeUp() }
+        XCTAssertTrue(apple.isHittable)
+        apple.tap()
+        try requireVisible(retry)
+        XCTAssertEqual(retry.label, "再試行")
+        capture(app, "apple-error-ja")
+    }
+
+    @MainActor
     func testSignupAvailabilityAndFailedLogin() async throws {
         try await waitForServer()
         let response = try await get("fixture")

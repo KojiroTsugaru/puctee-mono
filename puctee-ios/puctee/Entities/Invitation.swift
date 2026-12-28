@@ -13,6 +13,14 @@ final class Invitation: ObservableObject {
     return token
   }
 
+  func accountChanged(from previous: Int?, to current: Int?) {
+    if previous != nil && previous != current {
+      presenting = false
+      credential = nil
+    }
+    if current != nil && credential != nil { presenting = true }
+  }
+
   func enterCode() {
     credential = nil
     presenting = true
