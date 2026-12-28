@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.models import User
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db, AsyncSessionLocal
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
@@ -36,7 +36,7 @@ def create_refresh_token(data: dict) -> str:
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return encoded_jwt
 
-async def get_current_username(token: str = Depends(oauth2_scheme)):
+async def get_current_username(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_db)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -45,7 +45,12 @@ async def get_current_username(token: str = Depends(oauth2_scheme)):
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         username: str = payload.get("sub")
-        if username is None:
+        if username is None or payload.get("kind") != "access" or not payload.get("sid"):
+            raise credentials_exception
+        if await db.scalar(text("SELECT 1 FROM revoked_live_sessions WHERE sid=:sid"), {"sid": payload["sid"]}):
+            raise credentials_exception
+        if not await db.scalar(select(User.id).where(User.username == username,
+                                                     User.id == payload.get("uid"), User.is_active)):
             raise credentials_exception
     except JWTError:
         raise credentials_exception

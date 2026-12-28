@@ -5,7 +5,7 @@ from .create import router as create_router
 from .read import router as read_router
 from .update import router as update_router
 from .delete import router as delete_router
-from .invites import router as invites_router
+from .participation import router as participation_router
 from .penalty import router as penalties_router
 from .locations import router as locations_router
 
@@ -17,6 +17,6 @@ router.include_router(create_router, prefix="")
 router.include_router(read_router, prefix="")
 router.include_router(update_router, prefix="")
 router.include_router(delete_router, prefix="")
-router.include_router(invites_router, prefix="")
+router.include_router(participation_router, prefix="")
 router.include_router(penalties_router, prefix="")
 router.include_router(locations_router, prefix="")

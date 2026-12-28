@@ -11,7 +11,6 @@ import UIKit
 // MARK: - Categories / Keys
 
 enum NotificationCategory {
-  static let planInvite  = "PLAN_INVITE"
   static let penaltyApprovalRequest = "PENALTY_APPROVAL_REQUEST"
   static let penaltyApprovedOrDeclined = "PENALTY_APPROVED_OR_DECLINED"
 }
@@ -52,9 +51,6 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                               withCompletionHandler completionHandler: @escaping () -> Void) {
     let content = response.notification.request.content
     
-    #if DEBUG
-    logPayload(content, place: "didReceive")
-    #endif
     
     switch content.categoryIdentifier {
       case ArrivalReminder.category:
@@ -64,10 +60,8 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         }
         completionHandler()
       case NotificationCategory.penaltyApprovalRequest:
-        if let payload = extractPenaltyApprovalPayload(from: content) {
-          Task { @MainActor in
-            DeepLinkHandler.shared.handlePenaltyApprovalRequest(requestId: payload)
-          }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+          handleReview(content)
         }
         completionHandler()
       default:
@@ -81,19 +75,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                               withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
     let content = notification.request.content
     
-    #if DEBUG
-    logPayload(content, place: "willPresent")
-    #endif
     
     switch content.categoryIdentifier {
       case ArrivalReminder.category:
-        completionHandler([.banner, .list, .sound])
+        Task { @MainActor in ArrivalCheckCoordinator.shared.refresh() }
+        completionHandler([])
       case NotificationCategory.penaltyApprovalRequest:
-        if let payload = extractPenaltyApprovalPayload(from: content) {
-          Task { @MainActor in
-            DeepLinkHandler.shared.handlePenaltyApprovalRequest(requestId: payload)
-          }
-        }
+        handleReview(content)
         completionHandler([.banner, .sound, .badge])
       default:
         completionHandler([.banner, .sound, .badge])
@@ -146,13 +134,6 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
       options: []
     )
     
-    let invite = UNNotificationCategory(
-      identifier: NotificationCategory.planInvite,
-      actions: [], // 例: 承認/拒否アクションを今後追加する余地
-      intentIdentifiers: [],
-      options: []
-    )
-    
     let penaltyApprovalRequest = UNNotificationCategory(
       identifier: NotificationCategory.penaltyApprovalRequest,
       actions: [],
@@ -160,86 +141,58 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
       options: [.customDismissAction]
     )
     
-    return [arrival, invite, penaltyApprovalRequest]
+    return [arrival, penaltyApprovalRequest]
   }
   
-  private func extractPenaltyApprovalPayload(from content: UNNotificationContent)
-  -> Int? {
-    let info = content.userInfo
-    
-    let requestId: Int? = {
-      if let n = info[NotificationPayloadKey.requestId] as? Int { return n }
-      if let s = info[NotificationPayloadKey.requestId] as? String { return Int(s) }
-      return nil
-    }()
-    
-    guard let rid = requestId else { return nil }
-    return rid
-  }
-  
-  // NotificationManager.swift （末尾あたりに追加）
-#if DEBUG
-  private func prettyJSONString(_ dict: [AnyHashable: Any]) -> String {
-    guard JSONSerialization.isValidJSONObject(dict) else {
-      return String(describing: dict)
-    }
-    do {
-      let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
-      return String(data: data, encoding: .utf8) ?? String(describing: dict)
-    } catch {
-      return String(describing: dict)
-    }
-  }
-  
-  nonisolated private func logPayload(_ content: UNNotificationContent, place: String) {
-    let info = content.userInfo
-    print("🔔 [APNs payload @ \(place)] category=\(content.categoryIdentifier)")
-    print(prettyJSONString(info))
-  }
-#endif
-}
+  @MainActor private var account: Int?
+  @MainActor private var pending: [Int: Int] = [:]
+  @MainActor private var handled = Set<Int>()
 
-extension NotificationManager {
-  /// アプリが foreground になった時に、通知センターに残っている通知を回収して
-  /// ModalCoordinator のキューに流し込み、重複防止のため通知を消す。
+  @MainActor func accountChanged(_ id: Int?) {
+    if account != nil && account != id {
+      pending.removeAll()
+      handled.removeAll()
+      UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+    account = id
+    if let id {
+      let waiting = pending
+      pending.removeAll()
+      for (request, recipient) in waiting where recipient == id {
+        openReview(request, recipient: recipient)
+      }
+    }
+  }
+
+  private func handleReview(_ content: UNNotificationContent) {
+    guard let request = content.userInfo[NotificationPayloadKey.requestId] as? Int, request > 0,
+          let recipient = content.userInfo["recipient_id"] as? Int else { return }
+    Task { @MainActor in self.openReview(request, recipient: recipient) }
+  }
+
+  @MainActor private func openReview(_ id: Int, recipient: Int) {
+    guard let account else { pending[id] = recipient; return }
+    guard account == recipient, handled.insert(id).inserted else { return }
+    Task {
+      do {
+        let request = try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: id)
+        guard self.account == recipient, request.status == .pending,
+              request.penaltyUserId != recipient else { return }
+        DeepLinkHandler.shared.handlePenaltyApprovalRequest(requestId: id)
+      } catch {
+        if self.account == recipient { handled.remove(id) }
+      }
+    }
+  }
+
   func recoverDeliveredPushes() {
     let center = UNUserNotificationCenter.current()
-    center.getDeliveredNotifications { [weak self] notes in
-      guard let self else { return }
-      
-      // 対象カテゴリだけ抽出し、古い順（date昇順）にする
-      let targets = notes
-        .filter { note in
-          let cat = note.request.content.categoryIdentifier
-          return cat == NotificationCategory.penaltyApprovalRequest
-        }
-        .sorted(by: { $0.date < $1.date })
-      
-      var consumedIDs: [String] = []
-      
-      for note in targets {
-        let content = note.request.content
-        let cat = content.categoryIdentifier
-        
-        switch cat {
-          case NotificationCategory.penaltyApprovalRequest:
-            if let requestId = self.extractPenaltyApprovalPayload(from: content) {
-              DispatchQueue.main.async {
-                ModalCoordinator.shared.enqueue(.penaltyApprovalRequest(requestId: requestId))
-              }
-              consumedIDs.append(note.request.identifier)
-            }
-            
-          default:
-            break
-        }
+    center.getDeliveredNotifications { notes in
+      let reviews = notes.filter {
+        $0.request.content.categoryIdentifier == NotificationCategory.penaltyApprovalRequest
       }
-      
-      // キュー投入済みの通知を通知センターから除去（重複防止）
-      if !consumedIDs.isEmpty {
-        center.removeDeliveredNotifications(withIdentifiers: consumedIDs)
-      }
+      for note in reviews { self.handleReview(note.request.content) }
+      center.removeDeliveredNotifications(withIdentifiers: reviews.map { $0.request.identifier })
     }
   }
 }
-

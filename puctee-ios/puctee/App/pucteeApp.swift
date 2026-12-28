@@ -18,6 +18,13 @@ struct pucteeApp: App {
   @State private var friendManager = FriendManager()
   
   init() {
+    #if DEBUG && targetEnvironment(simulator)
+    if Env.localJourney && ProcessInfo.processInfo.arguments.contains("-freshJourney") {
+      for service in ["accessToken", "refreshToken", "accessExp"] {
+        KeychainHelper.standard.delete(service: service, account: "com.puctee")
+      }
+    }
+    #endif
     let defaults = UserDefaults.standard
     if defaults.string(forKey: "lastEnvironment") != Env.name {
       let center = UNUserNotificationCenter.current()
@@ -30,6 +37,7 @@ struct pucteeApp: App {
     self._accountManager = State(initialValue: accountManager)
     self._planManager = State(initialValue: PlanManager(accountManager: accountManager))
   }
+  @StateObject private var invitation = Invitation.shared
   @StateObject private var arrivals = ArrivalCheckCoordinator.shared
   @StateObject private var deepLink = DeepLinkHandler.shared
   @StateObject private var modal = ModalCoordinator.shared
@@ -38,6 +46,14 @@ struct pucteeApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+              .sheet(isPresented: $invitation.presenting, onDismiss: { invitation.credential = nil }) {
+                JoinPlan(token: invitation.credential).id(invitation.credential)
+              }
+              .onOpenURL { url in
+                guard let token = Invitation.token(from: url) else { return }
+                invitation.credential = token
+                invitation.presenting = accountManager.currentUser != nil
+              }
               .environment(\.accountManager, accountManager)
               .environment(\.planManager, planManager)
               .environment(\.trustStatsManager, trustStatsManager)
@@ -46,6 +62,8 @@ struct pucteeApp: App {
               .environmentObject(modal)
               .overlay {
                 GlobalModalHost()
+                  .environment(\.accountManager, accountManager)
+                  .environment(\.planManager, planManager)
                   .environmentObject(modal)
                   .environmentObject(deepLink)
               }
@@ -57,24 +75,70 @@ struct pucteeApp: App {
               #endif
               .onChange(of: modal.current) { _, route in
                 if case .arrival = route {
-                  Task { await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled]) }
+                  Task {
+                    await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
+                    await trustStatsManager.fetchTrustStats()
+                  }
                 }
               }
-              .onChange(of: accountManager.currentUser?.id, initial: true) { _, id in
+              .onChange(of: accountManager.currentUser?.id, initial: true) { old, id in
+                if old != nil && old != id {
+                  invitation.presenting = false
+                  invitation.credential = nil
+                  planManager.myPlans = []
+                  friendManager = FriendManager()
+                  trustStatsManager = TrustStatsManager()
+                  modal.clearSession()
+                }
+                if id != nil && invitation.credential != nil { invitation.presenting = true }
                 arrivals.accountChanged(id)
-                if id != nil { NotificationManager.shared.registerForAPNs() }
+                NotificationManager.shared.accountChanged(id)
+                if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }
+              }
+              .overlay {
+                if let reminder = arrivals.prompts.first {
+                  let reason = arrivals.retryReasons[reminder.planId]
+                  ZStack {
+                    Color.black.opacity(0.4).ignoresSafeArea()
+                    VStack(spacing: 16) {
+                      Text(reason == nil ? "Check in now?" : "Try checking in again?").font(.headline)
+                      Text(reminder.title)
+                      Text(reason ?? "Confirm to use your current location for this check-in.").font(.subheadline)
+                      if reason != nil {
+                        Text(timerInterval: reminder.startTime...reminder.deadline, countsDown: true)
+                          .monospacedDigit().accessibilityLabel("Time left to check in")
+                      }
+                      Button(reason == nil ? "Check in" : "Retry") { arrivals.respond(to: reminder, confirm: true) }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("arrival.confirm")
+                      Button("Decline", role: .cancel) { arrivals.respond(to: reminder, confirm: false) }
+                    }
+                    .multilineTextAlignment(.center).padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    .padding().accessibilityAddTraits(.isModal)
+                  }
+                } else if let active = arrivals.checking.values.min(by: { $0.deadline < $1.deadline }) {
+                  VStack(spacing: 10) {
+                    ProgressView("Checking in…")
+                    Text(active.title).font(.subheadline)
+                  }
+                  .padding(24)
+                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                  .accessibilityIdentifier("arrival.progress")
+                }
               }
               .alert("Arrival check-in", isPresented: Binding(
-                get: { arrivals.message != nil },
-                set: { if !$0 { arrivals.message = nil } }
-              )) {
+                get: { arrivals.notice != nil },
+                set: { [id = arrivals.notice?.id] presented in
+                  if !presented, let id { arrivals.dismissNotice(id) }
+                }
+              ), presenting: arrivals.notice) { _ in
                 Button("OK", role: .cancel) {}
-              } message: {
-                Text(arrivals.message ?? "")
+              } message: { notice in
+                Text(notice.text)
               }
               .onChange(of: scenePhase, initial: true) { _, phase in
                 arrivals.sceneChanged(phase)
-                if phase == .active {
+                if phase == .active && !Env.localJourney {
                   NotificationManager.shared.recoverDeliveredPushes()
                 }
               }
@@ -89,6 +153,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
   /// configure notification & location
   func application(_ application: UIApplication,
                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    if Env.localJourney { return true }
     NotificationManager.shared.configure()
     LocationManager.shared.requestAuthorization()
     

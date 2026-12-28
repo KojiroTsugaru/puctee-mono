@@ -1,0 +1,131 @@
+"""Local simulator fixture. Run with python -m scripts.journey_server."""
+import os
+import secrets
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from tempfile import TemporaryDirectory
+
+import uvicorn
+from fastapi import FastAPI, Request, Depends
+from sqlalchemy import update
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+
+# Never import app settings with a shared DB, signing key or object store.
+os.environ.update(DATABASE_URL="postgresql://localhost/unused", SECRET_KEY=secrets.token_hex(),
+                  SUPABASE_URL="", SUPABASE_SECRET_KEY="", SUPABASE_SERVICE_ROLE_KEY="",
+                  APNS_AUTH_KEY="", APNS_TEAM_ID="test", APNS_AUTH_KEY_ID="test",
+                  APNS_BUNDLE_ID="test", APNS_USE_SANDBOX="true")
+
+from app.api.routers import auth, users, friends
+from app.api.routers.plans import router as plans
+from app.db.base import Base
+from app.models import Plan
+from app.services.arrival.missed_arrival_worker import sweep
+from app.db.session import get_db
+
+
+@asynccontextmanager
+async def lifespan(app):
+    with TemporaryDirectory() as directory:
+        db = create_async_engine(f"sqlite+aiosqlite:///{directory}/fixture.db")
+        sessions = async_sessionmaker(db, expire_on_commit=False)
+        async with db.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.exec_driver_sql("CREATE TABLE revoked_live_sessions (sid TEXT PRIMARY KEY)")
+            await conn.exec_driver_sql("CREATE TABLE location_shares (user_id INTEGER NOT NULL)")
+
+        async def session():
+            async with sessions() as connection:
+                yield connection
+
+        app.dependency_overrides[get_db] = session
+        app.state.sessions = sessions
+        try:
+            # Exercise signup and plan creation before Uvicorn accepts /ready.
+            app.state.first_fixture = await create_fixture()
+            yield
+        finally:
+            await db.dispose()
+
+
+app = FastAPI(lifespan=lifespan)
+for path, router in [("auth", auth.router), ("users", users.router), ("friends", friends.router), ("plans", plans)]:
+    app.include_router(router, prefix=f"/api/{path}")
+
+
+@app.get("/ready")
+async def ready():
+    return {"ready": True}
+
+
+arrivals = {}
+
+
+@app.middleware("http")
+async def count_submissions(request: Request, call_next):
+    if request.method == "POST" and request.url.path.endswith("/arrival"):
+        path = request.url.path.removesuffix("/arrival")
+        arrivals[path] = arrivals.get(path, 0) + 1
+    response = await call_next(request)
+    # UI interactions can finish just as Uvicorn expires an idle connection.
+    # Tell URLSession to reconnect instead of racing that close on the next POST.
+    response.headers["Connection"] = "close"
+    return response
+
+
+@app.post("/fixture/{plan_id}/schedule")
+async def schedule(plan_id: int, db=Depends(get_db)):
+    # Simulate a short foreground wait without requiring location permission.
+    start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=12)
+    await db.execute(update(Plan).where(Plan.id == plan_id).values(start_time=start))
+    await db.commit()
+    return {"scheduled": True}
+
+
+@app.post("/fixture/{plan_id}/expire")
+async def expire(plan_id: int, db=Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    await db.execute(update(Plan).where(Plan.id == plan_id).values(start_time=now-timedelta(seconds=61)))
+    await db.commit()
+    await sweep(now, app.state.sessions)
+    return {"settled": True}
+
+
+@app.get("/fixture/{plan_id}/submissions")
+async def submissions(plan_id: int):
+    return {"count": arrivals.get(f"/api/plans/{plan_id}", 0)}
+
+
+@app.get("/fixture")
+async def fixture():
+    prepared, app.state.first_fixture = app.state.first_fixture, None
+    return prepared if prepared is not None else await create_fixture()
+
+
+async def create_fixture():
+    suffix = secrets.token_hex(4)
+    password = "Fixture1" + suffix
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        async def register(name):
+            username = name + suffix
+            result = await http.post("/api/auth/signup", json=dict(
+                username=username, display_name=name, email=username+"@example.com", password=password))
+            return {"Authorization": "Bearer " + result.raise_for_status().json()["access_token"]}
+
+        host = await register("alex")
+        guest = await register("blair")
+        guest_id = (await http.get("/api/users/me", headers=guest)).raise_for_status().json()["id"]
+        title = "Lunch " + suffix
+        plan = (await http.post("/api/plans/create", headers=host, json=dict(
+            title=title, start_time=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),
+            location=dict(name="Park", latitude=0, longitude=0),
+            penalty=dict(content="Coffee")))).raise_for_status().json()
+        path = f"/api/plans/{plan['id']}"
+        invite = (await http.get(path+"/share", headers=host)).raise_for_status().json()
+        return dict(guestId=str(guest_id), title=title, email="blair"+suffix+"@example.com", password=password,
+                    id=str(plan["id"]), code=invite["code"], path=path, host=host["Authorization"], guest=guest["Authorization"])
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=18765, access_log=False)

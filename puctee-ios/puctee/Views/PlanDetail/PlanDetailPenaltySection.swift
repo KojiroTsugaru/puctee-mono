@@ -61,7 +61,11 @@ struct PlanDetailPenaltySection: View {
         self.penaltyApprovalRequests = await planManager.fetchAllPenaltyApprovalRequests(planId: id)
       }
     }
-    .sheet(item: $selectedRequest) { req in
+    .sheet(item: $selectedRequest, onDismiss: {
+      if let id = plan?.id {
+        Task { penaltyApprovalRequests = await planManager.fetchAllPenaltyApprovalRequests(planId: id) }
+      }
+    }) { req in
       PlanPenaltyApprovalView(approvalRequestId: req.id)
         .presentationDetents([.medium, .large])
     }

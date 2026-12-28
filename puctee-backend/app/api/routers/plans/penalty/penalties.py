@@ -73,7 +73,7 @@ async def create_penalty(
     result = await db.execute(
         select(Plan).where(
             Plan.id == plan_id,
-            Plan.participants.contains(user)
+            Plan.host_id == user.id, Plan.status == "upcoming", Plan.participants.contains(user)
         )
     )
     plan = result.scalar_one_or_none()

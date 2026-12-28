@@ -1,6 +1,10 @@
+from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List, Dict, Any, Literal
-from datetime import datetime
+from datetime import datetime, timezone
+from pydantic import field_validator, AwareDatetime
+import re
+from app.core.content_filter import filter_user_input
 # Base schemas
 class UserBase(BaseModel):
     email: EmailStr
@@ -9,9 +13,28 @@ class UserBase(BaseModel):
     profile_image_url: Optional[str] = None
 
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def password_rules(cls, value):
+        if not all(re.search(pattern, value) for pattern in ("[A-Z]", "[a-z]", "[0-9]")):
+            raise ValueError("Include uppercase and lowercase letters and a digit")
+        return value
+
+    @field_validator("username", "display_name")
+    @classmethod
+    def nonempty(cls, value):
+        if not value.strip():
+            raise ValueError("Name is required")
+        return checked_text(value, 100)
 
 class UserUpdate(BaseModel):
+    @field_validator("username", "display_name")
+    @classmethod
+    def validate_name(cls, value):
+        return checked_text(value or "", 100)
+
     email: Optional[EmailStr] = None
     display_name: Optional[str] = None
     username: Optional[str] = None
@@ -62,6 +85,12 @@ class FriendInviteCreate(FriendInviteBase):
     pass
 
 class FriendInvite(FriendInviteBase):
+    @field_validator("created_at")
+    @classmethod
+    def utc_timestamp(cls, value):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
     id: int
     sender_id: int
     status: str
@@ -76,7 +105,10 @@ class PenaltyBase(BaseModel):
     content: str
 
 class PenaltyCreate(PenaltyBase):
-    pass
+    @field_validator("content")
+    @classmethod
+    def valid_content(cls, value):
+        return checked_text(value, 500)
 
 class Penalty(PenaltyBase):
     id: int
@@ -95,7 +127,9 @@ class LocationBase(BaseModel):
     longitude: float
 
 class LocationCreate(LocationBase):
-    pass
+    name: str = Field(pattern=r"\S")
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 class Location(LocationBase):
     id: int
@@ -133,16 +167,39 @@ class PlanBase(BaseModel):
     title: str
     start_time: datetime
 
-class PlanCreate(PlanBase):
-    penalty: Optional[PenaltyCreate] = None
-    location: LocationCreate
-    participants: Optional[List[int]] = None # user id of participants
+class PlanInput(PlanBase):
+    start_time: AwareDatetime
 
-class PlanUpdate(PlanBase):
-    status: Optional[str] = None
+    @field_validator("start_time")
+    @classmethod
+    def future(cls, value):
+        value = value.astimezone(timezone.utc).replace(microsecond=0)
+        if value <= datetime.now(timezone.utc):
+            raise ValueError("Choose a future start time")
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value):
+        return checked_text(value, 200)
+
+
+def checked_text(value, limit):
+    valid, text, error = filter_user_input(value.strip(), max_length=limit)
+    if not valid or not text.strip():
+        raise ValueError(error or "Text required")
+    return text
+
+
+class PlanCreate(PlanInput):
+    request_id: UUID | None = None
     penalty: Optional[PenaltyCreate] = None
     location: LocationCreate
-    participants: Optional[List[int]] = None # user id of participants
+
+class PlanUpdate(PlanInput):
+    status: Optional[Literal["upcoming", "cancelled"]] = None
+    penalty: Optional[PenaltyCreate] = None
+    location: LocationCreate
 
 class Plan(PlanBase):
     id: int
@@ -151,7 +208,7 @@ class Plan(PlanBase):
     updated_at: Optional[datetime] = None
     participants: List[User] = []
     locations: List[Location] = []
-    invites: List['PlanInvite'] = []
+    host_id: Optional[int] = None
     penalties: List[Penalty] = []
 
     class Config: 
@@ -160,29 +217,6 @@ class Plan(PlanBase):
         json_encoders = {
             datetime: lambda v: v.strftime("%Y-%m-%dT%H:%M:%SZ")
         }
-        
-class PlanInvite(BaseModel):
-    id: int
-    plan_id: int
-    user_id: int
-    status: str
-
-    class Config:
-        from_attributes = True
-        
-class PlanInviteCreate(BaseModel):
-    plan_id: int
-    user_id: int
-
-class PlanInviteResponse(BaseModel):
-    id: int
-    plan_id: int
-    user_id: int
-    status: str
-    plan: Plan
-
-    class Config:
-        from_attributes = True
         
 class NotificationBase(BaseModel):
     title: str
@@ -218,7 +252,7 @@ class PenaltyStatusResponse(BaseModel):
 # Penalty Approval Request Schemas
 class PenaltyApprovalRequestCreate(BaseModel):
     comment: Optional[str] = None
-    proof_image_data: Optional[bytes] = None
+    proof_image_data: Optional[str] = Field(default=None, max_length=14_000_000)
 
 class PenaltyApprovalRequestResponse(BaseModel):
     id: int

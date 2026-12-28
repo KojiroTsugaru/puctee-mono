@@ -29,6 +29,10 @@ struct HomeHeader: View {
         .frame(width: 30, height: 30)
         .clipShape(Circle())
         .overlay(Circle().stroke(.gray, lineWidth: 1))
+        .accessibilityElement()
+        .accessibilityLabel("Account menu")
+        .accessibilityIdentifier("home.account")
+        .accessibilityAddTraits(.isButton)
         .onTapGesture {
           withAnimation(.easeInOut) {
             showSidebar.toggle()
@@ -47,6 +51,8 @@ struct HomeHeader: View {
         HomeNotificationIcon()
           .padding(.trailing)
       }
+      .accessibilityLabel("Friend requests")
+      .accessibilityIdentifier("home.requests")
     }
     .padding(.horizontal)
   }

@@ -9,12 +9,10 @@ import SwiftUI
 
 struct HomeNotificationIcon: View {
   @Environment(\.friendManager) private var friendManager
-  @Environment(\.planManager) private var planManager
   @Environment(\.colorScheme) private var colorScheme
   
-  // TODO: Add logic to check if invite or unread notification are in inbox
   private var isNotificationUnread: Bool {
-    !friendManager.receivedRequsts.isEmpty || !planManager.planInvites.isEmpty
+    !friendManager.receivedRequsts.isEmpty
   }
   
   public var body: some View {

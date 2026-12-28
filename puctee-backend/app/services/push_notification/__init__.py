@@ -26,33 +26,7 @@ async def send_friend_invite_notification(device_token: str, sender_username: st
         }
     )
 
-# Send plan invite notification
-async def send_plan_invite_notification(device_token: str, title: str, body: str, plan_id: int = None) -> bool:
-    """
-    Send plan invite notification
-    
-    Args:
-        device_token (str): Device token
-        title (str): Notification title
-        body (str): Notification body
-        plan_id (int, optional): Plan ID
-        
-    Returns:
-        bool: True on successful send, False on failure
-    """
-    data = {"category": "PLAN_INVITE"}
-    if plan_id:
-        data["plan_id"] = plan_id
-        
-    return await push_notification_client.send_notification(
-        device_token=device_token,
-        title=title,       
-        body=body,
-        data=data
-    )
-    
-# Send penalty approval request notification
-async def send_penalty_approval_request_notification(device_token: str, requesting_user_name: str, request_id: int, plan_title: str) -> bool:
+async def send_penalty_approval_request_notification(device_token: str, requesting_user_name: str, request_id: int, plan_title: str, recipient_id: int) -> bool:
     """
     Send penalty approval request notification
     
@@ -71,6 +45,6 @@ async def send_penalty_approval_request_notification(device_token: str, requesti
         body=f"{requesting_user_name} is asking for penalty approval for {plan_title}!",
         category="PENALTY_APPROVAL_REQUEST",
         data={
-            "request_id": request_id
+            "request_id": request_id, "recipient_id": recipient_id
         }
     )

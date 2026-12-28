@@ -13,6 +13,8 @@ struct PlanDetailView: View {
   private let plan: Plan?
   private let planId: Int?
   
+  @Environment(\.accountManager) private var account
+  @State private var sharing = false
   @State private var loadedPlan: Plan?
   @State private var isLoading: Bool = false
   @State private var loadError: String?
@@ -46,6 +48,12 @@ struct PlanDetailView: View {
       .navigationTitle(loadedPlan?.title ?? plan?.title ?? "Plan Details")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { toolbarContent }
+      .task { await loadPlan() }
+      .sheet(isPresented: $sharing, onDismiss: { Task { await loadPlan() } }) {
+        if let current = loadedPlan ?? plan {
+          ManageInvitation(plan: current)
+        }
+      }
       .alert(
         "Delete this plan?",
         isPresented: $isPresentingDeleteConfirmation
@@ -57,13 +65,13 @@ struct PlanDetailView: View {
       } message: {
         Text("Once deleted, it cannot be recovered.")
       }
-      .fullScreenCover(isPresented: $isPresentingEdit) {
-        if let planData = loadedPlan {
+      .fullScreenCover(isPresented: $isPresentingEdit, onDismiss: { Task { await loadPlan() } }) {
+        if let planData = loadedPlan ?? plan {
           PlanEditorView(plan: planData)
         }
       }
-      .sheet(isPresented: $showPenaltyApprovalSheet) {
-        PlanPenaltyApprovalRequestView(plan: plan, isPresented: $showPenaltyApprovalSheet)
+      .sheet(isPresented: $showPenaltyApprovalSheet, onDismiss: { Task { await loadPlan() } }) {
+        PlanPenaltyApprovalRequestView(plan: loadedPlan ?? plan, isPresented: $showPenaltyApprovalSheet)
           .interactiveDismissDisabled()
       }
       .sheet(isPresented: $showReportSheet) {
@@ -80,54 +88,50 @@ struct PlanDetailView: View {
   @ViewBuilder
   private var contentView: some View {
     Group {
-      if let planData = loadedPlan {
+      if let planData = loadedPlan ?? plan, loadError == nil {
         detailContent(for: planData)
-      } else if let planData = plan {
-        detailContent(for: planData)
-          .task {
-            self.penaltyStatus = await planManager.fetchCurrentUserPenaltyStatus(planId: planData.id)
-          }
       } else if isLoading {
         loadingView
       } else if let err = loadError {
         errorView(error: err)
       } else {
-        Color.clear
-          .task { await loadPlan() }
+        ProgressView()
       }
     }
   }
   
   @ToolbarContentBuilder
   private var toolbarContent: some ToolbarContent {
-    if (plan ?? loadedPlan) != nil {
+    if let current = loadedPlan ?? plan, loadError == nil {
+      let host = current.hostId != nil && current.hostId == account.currentUser?.id
+      let upcoming = current.status == .upcoming && current.startTime > Date()
       ToolbarItemGroup(placement: .navigationBarTrailing) {
-        Button {
-          // share action
-        } label: {
-          Image(systemName: "square.and.arrow.up")
+        if host && upcoming {
+          Button("Share plan", systemImage: "square.and.arrow.up") { sharing = true }
+            .accessibilityIdentifier("plan.share")
         }
         Menu {
-          Button {
-            isPresentingEdit = true
-          } label: {
-            Label("Edit", systemImage: "pencil")
+          if host && upcoming {
+            Button("Edit", systemImage: "pencil") { isPresentingEdit = true }
+            Button("Delete", role: .destructive) { isPresentingDeleteConfirmation = true }
+          } else if !host && upcoming {
+            Button("Leave plan", role: .destructive) {
+              Task {
+                do {
+                  try await Invitation.send("\(current.id)/leave", method: "DELETE")
+                  ArrivalCheckCoordinator.shared.deleted(current.id, account: account.currentUser?.id)
+                  await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
+                  dismiss()
+                } catch { loadError = "Couldn’t leave this plan." }
+              }
+            }
           }
-          Button {
-            showReportSheet = true
-          } label: {
-            Label("Report Plan", systemImage: "exclamationmark.bubble")
-          }
-          Button("Delete", role: .destructive) {
-            isPresentingDeleteConfirmation = true
-          }
-        } label: {
-          Image(systemName: "ellipsis")
-        }
+          Button("Report Plan", systemImage: "exclamationmark.bubble") { showReportSheet = true }
+        } label: { Image(systemName: "ellipsis") }
       }
     }
   }
-  
+
   private var loadingView: some View {
     VStack {
       ProgressView("Loading...")
@@ -189,7 +193,7 @@ struct PlanDetailView: View {
           PlanDetailLocationCard(plan: plan)
           
           // Penalty
-          PlanDetailPenaltySection(plan: plan, penaltyStatus: $penaltyStatus)
+          PlanDetailPenaltySection(plan: plan, penaltyStatus: $penaltyStatus).id(penaltyStatus?.rawValue)
         }
         .padding(.top)
         .padding(.horizontal)
@@ -211,6 +215,7 @@ struct PlanDetailView: View {
     loadError = nil
     
     loadedPlan = await planManager.fetchPlan(id: id)
+    if loadedPlan == nil { loadError = "This plan is unavailable." }
     isLoading = false
     
     // load penalty status if plan was loaded

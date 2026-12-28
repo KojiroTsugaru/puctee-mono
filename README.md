@@ -103,11 +103,11 @@ flowchart TB
 
 - **User Authentication**: JWT-based secure authentication
 - **Friend System**: Send/accept friend requests with bidirectional relationships
-- **Plan Management**: Create events, invite participants, track attendance
+- **Plan Management**: Create events, share a link or code, track attendance
 - **Location Services**: GPS-based check-ins for plan verification
 - **Accountability System**: Penalty management with proof submission
 - **Trust Scoring**: Gamified reliability tracking based on punctuality
-- **Real-time Notifications**: Local arrival reminders and APNs for invitations and penalty requests
+- **Real-time Notifications**: Local arrival reminders and APNs for friend requests and penalty reviews
 - **Modern UI**: Built with SwiftUI for native iOS experience
 
 ## 🛠️ Tech Stack
@@ -128,6 +128,8 @@ flowchart TB
 - **Networking**: Custom API client with JWT handling
 
 ## 🧪 Testing
+
+See the [user journey test plan](TEST_PLAN.md) for scenarios, priorities, automation coverage and run instructions.
 
 ### Backend Tests
 ```bash

@@ -53,7 +53,7 @@ import PhotosUI
   // If profile picture upload fails, show an alert
   // with the message "Failed to upload profile picture. Please try again later." and navigate to the home screen.
   func signup(using accountManager: AccountManager) async {
-    // Start signup
+    guard loadingMessage == nil else { return }
     loadingMessage = .signup
     signUpError = nil
     defer { loadingMessage = nil } // Always cleared when exiting this function
@@ -80,7 +80,6 @@ import PhotosUI
     } catch {
       // Navigate to home even if only the image fails
       imageUploadError = "Failed to upload profile picture. Please try again later."
-      return
     }
     
     // Finally, fetch the currentUser

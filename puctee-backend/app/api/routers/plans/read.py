@@ -1,9 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import desc, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from typing import List
-from datetime import datetime, UTC
 from app.core.auth import get_current_username
 from app.db.session import get_db
 from app.models import User, Plan
@@ -36,13 +35,12 @@ async def read_plans(
             selectinload(Plan.participants),
             selectinload(Plan.locations),
             selectinload(Plan.penalties),
-            selectinload(Plan.invites)
         )
         .where(
-            Plan.participants.contains(user),
+            Plan.locations.any(), Plan.participants.contains(user),
             Plan.status.in_(params.plan_status)
         )
-        .order_by(Plan.start_time.desc())  # Sort by start_time in descending order
+        .order_by(Plan.start_time.desc(), Plan.id.desc())  # Sort by start_time in descending order
         .offset(params.skip)
         .limit(params.limit)
     )
@@ -70,10 +68,10 @@ async def read_plan(
     result = await db.execute(
         select(Plan).options(
             selectinload(Plan.participants), selectinload(Plan.locations),
-            selectinload(Plan.penalties), selectinload(Plan.invites)
+            selectinload(Plan.penalties)
         ).where(
             Plan.id == plan_id,
-            Plan.participants.contains(user)
+            Plan.locations.any(), Plan.participants.contains(user)
         )
     )
     plan = result.scalar_one_or_none()

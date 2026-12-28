@@ -44,7 +44,7 @@ struct PlanDetailActionButtonSection: View {
       case .required:
         "I Completed Penalty"
       case .pendingApproval:
-        "Wating for an Approval"
+        "Waiting for approval"
       default:
         ""
     }
@@ -55,7 +55,7 @@ struct PlanDetailActionButtonSection: View {
       case .required:
         "press the button below to ask for approval"
       case .pendingApproval:
-        "you have already sent an approval reqeust"
+        "Your request is awaiting review."
       default:
         ""
     }

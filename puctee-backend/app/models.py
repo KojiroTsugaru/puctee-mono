@@ -1,4 +1,5 @@
-from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, Float, Table, JSON, Text
+from datetime import timezone
+from sqlalchemy import UniqueConstraint, Boolean, Column, Integer, String, DateTime, ForeignKey, Float, Table, JSON, Text
 from sqlalchemy.orm import relationship
 from sqlalchemy.types import TypeDecorator
 from sqlalchemy.sql import func
@@ -97,12 +98,29 @@ class FriendInvite(Base):
     sender = relationship("User", back_populates="sent_invites", foreign_keys=[sender_id])
     receiver = relationship("User", back_populates="received_invites", foreign_keys=[receiver_id])
 
+class PlanTime(TypeDecorator):
+    """Normalize offset-less UTC timestamps returned by SQLite."""
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+
 class Plan(Base):
     __tablename__ = "plans"
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
-    start_time = Column(DateTime(timezone=True))
+    start_time = Column(PlanTime)
+    __table_args__ = (UniqueConstraint("host_id", "request_id", name="uq_host_request"),)
+    request_id = Column(String)
+    host_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    friends_only = Column(Boolean, nullable=False, default=True, server_default="true")
+    share_code = Column(String, unique=True)
+    share_token = Column(String, unique=True)
     arrival_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     status = Column(String, default="upcoming")  # upcoming, ongoing, completed, cancelled
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -155,7 +173,12 @@ class PenaltyApprovalRequest(Base):
 
     # Relationships
     plan = relationship("Plan")
-    penalty = relationship("Penalty", back_populates="approval_requests")
+    penalty = relationship("Penalty", back_populates="approval_requests", lazy="selectin")
+
+    @property
+    def penalty_name(self):
+        return self.penalty.content if self.penalty else None
+
     penalty_user = relationship("User", foreign_keys=[penalty_user_id])
     approver_user = relationship("User", foreign_keys=[approver_user_id])
 
@@ -219,3 +242,18 @@ class BlockedUser(Base):
     # Relationships
     blocker = relationship("User", foreign_keys=[blocker_user_id])
     blocked = relationship("User", foreign_keys=[blocked_user_id])
+
+
+plan_removals = Table(
+    "plan_removals", Base.metadata,
+    Column("plan_id", Integer, ForeignKey("plans.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+def blocked(a, b):
+    from sqlalchemy import exists
+    return exists().where(
+        ((BlockedUser.blocker_user_id == a) & (BlockedUser.blocked_user_id == b)) |
+        ((BlockedUser.blocker_user_id == b) & (BlockedUser.blocked_user_id == a))
+    )

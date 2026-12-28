@@ -22,9 +22,14 @@ def render(name, values):
         claims = json.loads(base64.urlsafe_b64decode(key.split(".")[1] + "==="))
         if claims.get("role") != "anon" or claims.get("ref") != ref:
             raise ValueError("Wrong client role or project")
-    return f'''  static let name = "{name}"
+    return f'''  #if DEBUG && targetEnvironment(simulator)
+  static let localJourney = ProcessInfo.processInfo.arguments.contains("-localJourney")
+  #else
+  static let localJourney = false
+  #endif
+  static let name = localJourney ? "journey" : "{name}"
   enum API {{
-    static let baseURL = "https://{HOSTS[name]}.up.railway.app/api/"
+    static let baseURL = localJourney ? "http://127.0.0.1:18765/api/" : "https://{HOSTS[name]}.up.railway.app/api/"
   }}
   enum Supabase {{
     static let supabaseUrl = URL(string: "https://{ref}.supabase.co")!

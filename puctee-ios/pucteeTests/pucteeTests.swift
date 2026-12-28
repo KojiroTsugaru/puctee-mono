@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 import Testing
 import SwiftUI
 import UserNotifications
@@ -41,17 +42,17 @@ struct ArrivalReminderTests {
     #expect(plan.identifier != overlap.identifier)
   }
 
-  @Test func foregroundRequiresTap() {
+  @Test func foregroundOffersConfirmation() {
     var events = ArrivalEvents()
     let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
     _ = events.changed(.active, at: start.addingTimeInterval(-5))
     _ = events.changed(.inactive, at: start)
     _ = events.changed(.active, at: start.addingTimeInterval(1))
     let foreground = events.consume([plan], userId: 2, now: start.addingTimeInterval(2))
-    #expect(foreground.isEmpty)
+    #expect(foreground.count == 1)
     events.taps = [plan]
     let tapped = events.consume([plan], userId: 2, now: start.addingTimeInterval(3))
-    #expect(tapped.count == 1 && !tapped[0].replayOnly)
+    #expect(tapped.isEmpty)
   }
 
   @Test func openingAndTapCoalesceAcrossOverlaps() {
@@ -68,7 +69,7 @@ struct ArrivalReminderTests {
     _ = events.changed(.background, at: start)
     _ = events.changed(.active, at: start.addingTimeInterval(2))
     let reopened = events.consume([second], userId: 2, now: start.addingTimeInterval(3))
-    #expect(reopened.count == 1)
+    #expect(reopened.isEmpty)
   }
 
   @Test func expiredAndRescheduledTapsDoNotRequestGPS() {
@@ -80,7 +81,7 @@ struct ArrivalReminderTests {
     #expect(stale.isEmpty)
     events.taps = [plan]
     let expired = events.consume([], userId: 2, now: plan.deadline)
-    #expect(expired.count == 1 && expired[0].replayOnly)
+    #expect(expired.isEmpty)
   }
 
   @Test func interruptedSubmissionSurvivesRelaunchAndReplaysWithoutGPS() throws {
@@ -123,5 +124,253 @@ struct LiveMapTests {
     #expect(LocationShareWSManager.markers(rows, plan: 2, viewer: 3, now: now).isEmpty)
     #expect(LocationShareWSManager.markers(rows, plan: 1, viewer: 2, now: now).isEmpty)
     #expect(LocationShareWSManager.markers(rows, plan: 1, viewer: 3, now: now.addingTimeInterval(6)).isEmpty)
+  }
+}
+
+struct SharedInvitationTests {
+  @Test func onlyCredentialLinksOpenPreview() {
+    let token = String(repeating: "a", count: 32)
+    #expect(Invitation.token(from: URL(string: "puctee://invite#\(token)")!) == token)
+    for link in ["puctee://plan/10/invite", "puctee://invite#123", "other://invite#\(token)"] {
+      #expect(Invitation.token(from: URL(string: link)!) == nil)
+    }
+  }
+}
+
+private final class StationaryLocationManager: CLLocationManager {
+  override var authorizationStatus: CLAuthorizationStatus { .authorizedWhenInUse }
+  var precision: CLAccuracyAuthorization = .fullAccuracy
+  override var accuracyAuthorization: CLAccuracyAuthorization { precision }
+  var purpose: String?
+  override func requestTemporaryFullAccuracyAuthorization(withPurposeKey purposeKey: String,
+                                                          completion: ((Error?) -> Void)? = nil) {
+    purpose = purposeKey
+    completion?(nil)
+  }
+  var starts = 0
+  var stopped = false
+  override func startUpdatingLocation() { starts += 1 }
+  override func stopUpdatingLocation() { stopped = true }
+
+  func send(age: TimeInterval, accuracy: Double) {
+    let fix = CLLocation(coordinate: .init(latitude: 37, longitude: -122), altitude: 0,
+                         horizontalAccuracy: accuracy, verticalAccuracy: 1,
+                         timestamp: Date().addingTimeInterval(-age))
+    delegate?.locationManager?(self, didUpdateLocations: [fix])
+  }
+}
+
+@MainActor
+struct CheckInConsentTests {
+  #if targetEnvironment(simulator) && CHECK_IN_GPS_TEST
+  // Enable CHECK_IN_GPS_TEST only on a simulator with location permission and a GPS feed.
+  @Test
+  func systemLocationCallbackAfterConfirmation() async throws {
+    let plan = ArrivalReminder(planId: 328, userId: 887, title: "Location probe",
+                               startTime: Date().addingTimeInterval(-10))
+    var submitted = 0
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, submit: { _, point in
+      _ = try #require(point)
+      submitted += 1
+      return LocationCheckResponse(isArrived: true, distance: 0, prevTrustLevel: 60, newTrustLevel: 68)
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    checks.sceneChanged(.active)
+    for _ in 0..<100 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(checks.prompts == [plan])
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<170 where !checks.checking.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(checks.retryReasons[plan.planId] == nil)
+    #expect(checks.notice == nil)
+    #expect(submitted == 1)
+  }
+  #endif
+
+  @Test func backgroundCancelsCheckWithoutPublishingDuringSceneUpdate() async throws {
+    let plan = ArrivalReminder(planId: 327, userId: 886, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-5))
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+      try await Task.sleep(for: .seconds(5))
+      return LocationCheckRequest(latitude: 0, longitude: 0)
+    }, submit: { _, _ in
+      Issue.record("Cancelled check-in was submitted")
+      throw CancellationError()
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    checks.respond(to: plan, confirm: true)
+    try #require(checks.checking[plan.planId] == plan)
+    var publications = 0
+    let observer = checks.objectWillChange.sink { publications += 1 }
+    checks.sceneChanged(.background)
+    #expect(publications == 0)
+    observer.cancel()
+    for _ in 0..<50 where !checks.checking.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.checking.isEmpty)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.prompts == [plan])
+  }
+
+  @Test func approximateAccessRequestsPrecisionBeforeReading() async throws {
+    let plan = ArrivalReminder(planId: 324, userId: 883, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-5))
+    let manager = StationaryLocationManager()
+    manager.precision = .reducedAccuracy
+    await #expect(throws: CheckInLocation.Failure.reducedAccuracy) {
+      try await CheckInLocation(manager: manager).read(for: plan)
+    }
+    #expect(manager.purpose == "ArrivalCheckIn" && manager.starts == 0)
+  }
+
+  @Test func rejectsPreStartReadingAndAcceptsRecentInWindowReading() async throws {
+    let plan = ArrivalReminder(planId: 325, userId: 884, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-2))
+    let manager = StationaryLocationManager()
+    let read = Task { try await CheckInLocation(manager: manager).read(for: plan) }
+    for _ in 0..<50 where manager.starts == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    manager.send(age: 3, accuracy: 10)
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(!manager.stopped)
+    manager.send(age: 1, accuracy: 10)
+    let point = try await read.value
+    #expect(point.latitude == 37 && manager.stopped)
+  }
+
+  @Test func reportsBestAccuracyWhenNoReadingQualifies() async throws {
+    let plan = ArrivalReminder(planId: 326, userId: 885, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-59.5))
+    let manager = StationaryLocationManager()
+    let read = Task { try await CheckInLocation(manager: manager).read(for: plan) }
+    for _ in 0..<50 where manager.starts == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    manager.send(age: 0, accuracy: 140)
+    manager.send(age: 0, accuracy: 300)
+    await #expect(throws: CheckInLocation.Failure.inaccurate(140)) { try await read.value }
+  }
+
+  @Test func stationaryDeviceWaitsForFreshFixAndSubmitsBeforeExpiry() async throws {
+    let plan = ArrivalReminder(planId: 321, userId: 880, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-5))
+    let manager = StationaryLocationManager()
+    var submissions = 0
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { reminder in
+      try await CheckInLocation(manager: manager).read(for: reminder)
+    }, submit: { id, point in
+      #expect(plan.contains(Date()))
+      #expect(id == plan.planId && point?.latitude == 37 && point?.longitude == -122)
+      submissions += 1
+      return LocationCheckResponse(isArrived: true, distance: 0, prevTrustLevel: 60, newTrustLevel: 68)
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(manager.starts == 0)
+    checks.respond(to: plan, confirm: true)
+    #expect(checks.checking[plan.planId] == plan)
+    for _ in 0..<50 where manager.starts == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    manager.send(age: 30, accuracy: 5)
+    manager.send(age: 0, accuracy: 500)
+    manager.delegate?.locationManager?(manager, didFailWithError: CLError(.locationUnknown))
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(submissions == 0 && !manager.stopped)
+    manager.send(age: 0, accuracy: 10)
+    for _ in 0..<50 where !checks.checking.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(manager.stopped && submissions == 1)
+    #expect(checks.checking.isEmpty && checks.prompts.isEmpty)
+  }
+
+  @Test func timeoutOffersExplicitRetryWithoutEmptySubmission() async throws {
+    let plan = ArrivalReminder(planId: 322, userId: 881, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-5))
+    var attempts = 0
+    var submissions = 0
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+      attempts += 1
+      if attempts == 1 { throw LocationManager.LocationError.timeout }
+      return LocationCheckRequest(latitude: 0, longitude: 0)
+    }, submit: { _, point in
+      #expect(point != nil)
+      submissions += 1
+      return LocationCheckResponse(isArrived: true, distance: 0, prevTrustLevel: 60, newTrustLevel: 68)
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<50 where checks.retryReasons.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(checks.retryReasons[plan.planId] != nil)
+    #expect(submissions == 0 && attempts == 1 && checks.checking.isEmpty)
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<50 where submissions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(attempts == 2 && submissions == 1 && checks.retryReasons.isEmpty)
+  }
+
+  @Test func deniedLocationShowsSettingsGuidanceWithoutSubmitting() async throws {
+    let plan = ArrivalReminder(planId: 313, userId: 876, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-10))
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+      throw LocationManager.LocationError.notAuthorized
+    }, submit: { _, _ in
+      Issue.record("Check-in submitted without location permission")
+      throw CancellationError()
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(checks.prompts == [plan])
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<50 where checks.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let notice = try #require(checks.notice)
+    #expect(notice.text.contains("Settings"))
+    checks.dismissNotice(UUID())
+    await Task.yield()
+    #expect(checks.notice?.id == notice.id)
+    checks.dismissNotice(notice.id)
+    #expect(checks.notice?.id == notice.id)
+    for _ in 0..<50 where checks.notice != nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.notice == nil)
+  }
+
+  @Test(arguments: [true, false])
+  func directLaunchAndTapRequireConfirmation(tap: Bool) async throws {
+    let plan = ArrivalReminder(planId: 312, userId: 875, title: "Coffee",
+                               startTime: Date().addingTimeInterval(-10))
+    var calls: [String] = []
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+      calls.append("location")
+      return LocationCheckRequest(latitude: 0, longitude: 0)
+    }, submit: { id, location in
+      #expect(id == plan.planId)
+      #expect(location?.latitude == 0)
+      calls.append("post")
+      try await Task.sleep(for: .milliseconds(300))
+      return LocationCheckResponse(isArrived: true, distance: 0, prevTrustLevel: 60, newTrustLevel: 68)
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    if tap { checks.tapped(plan) }
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.prompts == [plan])
+    #expect(calls.isEmpty)
+    checks.respond(to: plan, confirm: true)
+    checks.respond(to: plan, confirm: true)
+    checks.tapped(plan)
+    for _ in 0..<50 where calls.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(calls == ["location", "post"])
+    #expect(checks.prompts.isEmpty)
+  }
+
+  @Test func editEncodesPenaltyRemoval() throws {
+    let update = PlanUpdateRequest(title: "Lunch", status: nil, start_time: nil, penalty: nil, location: nil)
+    let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)) as? [String: Any]
+    #expect(body?["penalty"] is NSNull)
+    #expect(body?["participants"] == nil)
   }
 }

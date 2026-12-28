@@ -64,7 +64,7 @@ async def test_membership_requires_invitation_and_cannot_be_replayed(client, reg
     path = f"/api/plans/{plan['id']}"
     signup = await client.post("/api/auth/signup", json={
         "username": "guest", "display_name": "Guest",
-        "email": "guest@example.com", "password": "testpassword",
+        "email": "guest@example.com", "password": "Testpass1",
     })
     guest = {"Authorization": "Bearer " + signup.json()["access_token"]}
     guest_id = (await client.get("/api/users/me", headers=guest)).json()["id"]
@@ -76,10 +76,11 @@ async def test_membership_requires_invitation_and_cannot_be_replayed(client, reg
     assert (await client.put(path, headers=guest, json=edit)).status_code == 404
     invited = (await client.put(path, json=edit)).json()
     assert [p["id"] for p in invited["participants"]] == [owner]
-    accept = f"/api/plans/invites/{invited['invites'][0]['id']}?status=accepted"
-    assert (await client.put(accept, headers=guest)).status_code == 200
-    assert (await client.get(path, headers=guest)).status_code == 200
-    edit["participants"] = [owner]
-    assert (await client.put(path, json=edit)).status_code == 200
-    assert (await client.put(accept, headers=guest)).status_code == 200
+    assert "invites" not in invited
+    await client.put(path + "/share", json={"friends_only": False})
+    data = {"token": (await client.get(path + "/share")).json()["token"]}
+    assert (await client.post(path + "/join", headers=guest, json=data)).status_code == 200
+    assert (await client.put(path, headers=guest, json=edit)).status_code == 403
+    assert (await client.delete(f"{path}/members/{guest_id}")).status_code == 204
+    assert (await client.post(path + "/join", headers=guest, json=data)).status_code == 403
     assert (await client.get(path, headers=guest)).status_code == 404

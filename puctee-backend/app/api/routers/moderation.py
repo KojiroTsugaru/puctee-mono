@@ -2,11 +2,12 @@
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, delete
 from datetime import datetime, timezone
 from app.core.auth import get_current_username
 from app.db.session import get_db
-from app.models import User, ContentReport, BlockedUser
+from app.models import (User, ContentReport, BlockedUser, user_friends, FriendInvite,
+                        PenaltyApprovalRequest, Plan)
 from app.schemas import (
     ContentReportCreate,
     ContentReportResponse,
@@ -45,6 +46,18 @@ async def create_content_report(
             detail="User not found"
         )
     
+    # Derive ownership from persisted content, even if the client omits the author.
+    if report_data.content_type == "plan":
+        owner = await db.scalar(select(Plan.host_id).where(
+            Plan.id == report_data.content_id, Plan.participants.contains(reporter)))
+    elif report_data.content_type == "penalty_request":
+        owner = await db.scalar(select(PenaltyApprovalRequest.penalty_user_id).join(Plan).where(
+            PenaltyApprovalRequest.id == report_data.content_id, Plan.participants.contains(reporter)))
+    else:
+        owner = await db.scalar(select(User.id).where(User.id == (report_data.content_id or report_data.reported_user_id)))
+    if owner is None:
+        raise HTTPException(404, "Content unavailable")
+    report_data.reported_user_id = owner
     # Validate that user is not reporting themselves
     if report_data.reported_user_id and report_data.reported_user_id == reporter.id:
         raise HTTPException(
@@ -168,6 +181,8 @@ async def block_user(
             detail="User to block not found"
         )
     
+    ids = [blocker.id, blocked_user.id]
+    await db.execute(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update())
     # Check if already blocked
     result = await db.execute(
         select(BlockedUser).where(
@@ -191,6 +206,9 @@ async def block_user(
         reason=block_data.reason
     )
     
+    await db.execute(delete(FriendInvite).where(FriendInvite.sender_id.in_(ids),
+        FriendInvite.receiver_id.in_(ids), FriendInvite.status == "pending"))
+    await db.execute(delete(user_friends).where(user_friends.c.user_id.in_(ids), user_friends.c.friend_id.in_(ids)))
     db.add(blocked_user_entry)
     await db.commit()
     await db.refresh(blocked_user_entry)

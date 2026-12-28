@@ -37,6 +37,7 @@ struct SettingView: View {
             }
           }
         }
+        .accessibilityIdentifier("settings.logout")
         .disabled(isLoggingOut)
         
         // Account deletion

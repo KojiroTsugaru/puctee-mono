@@ -7,12 +7,11 @@ from app.core.auth import get_current_username
 from app.db.session import get_db
 from app.models import User, Notification
 from app.schemas import NotificationResponse
-from app.schemas import NotificationBase as NotificationSchema
 from app.schemas import NotificationCreate
 
 router = APIRouter()
 
-@router.get("/notifications", response_model=List[NotificationSchema])
+@router.get("/notifications", response_model=List[NotificationResponse])
 async def read_notifications(
     skip: int = 0,
     limit: int = 100,
@@ -41,7 +40,7 @@ async def read_notifications(
     notifications = result.scalars().all()
     return notifications
 
-@router.post("/notifications", response_model=NotificationSchema)
+@router.post("/notifications", response_model=NotificationResponse)
 async def create_notification(
     notification: NotificationCreate,
     current_user: str = Depends(get_current_username),
@@ -58,9 +57,10 @@ async def create_notification(
             detail="User not found"
         )
 
-    # Create notification
+    if notification.user_id != user.id:
+        raise HTTPException(403, "Cannot create another user’s notification")
     db_notification = Notification(
-        **notification.model_dump(),
+        title=notification.title, content=notification.content,
         user_id=user.id
     )
     db.add(db_notification)

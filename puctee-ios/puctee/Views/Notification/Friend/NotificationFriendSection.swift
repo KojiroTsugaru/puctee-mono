@@ -11,7 +11,9 @@ struct NotificationFriendSection: View {
   @Environment(\.friendManager) private var friendManager
   
   var body: some View {
-    if friendManager.receivedRequsts.isEmpty {
+    if friendManager.inboxError {
+      Button("Reload requests") { Task { await friendManager.fetchReceivedInvites() } }
+    } else if friendManager.receivedRequsts.isEmpty {
       VStack {
         ContentUnavailableView("No friend invitations", systemImage: "person.2.fill")
           .padding(.top, 280)

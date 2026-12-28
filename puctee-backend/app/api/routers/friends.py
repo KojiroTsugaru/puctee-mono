@@ -7,7 +7,7 @@ from typing import List
 from app.core.auth import get_current_username
 from app.db.db_users import get_current_user
 from app.db.session import get_db
-from app.models import User, FriendInvite as FriendInviteModel
+from app.models import User, FriendInvite as FriendInviteModel, blocked, user_friends
 from app.schemas import FriendInvite, FriendInviteCreate, UserResponse
 from app.services.push_notification import send_friend_invite_notification
 
@@ -50,6 +50,15 @@ async def create_friend_invite(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Receiver not found"
         )
+
+    if sender.id == receiver.id:
+        raise HTTPException(400, "Cannot invite yourself")
+    await db.execute(select(User.id).where(User.id.in_([sender.id, receiver.id])).order_by(User.id).with_for_update())
+    if await db.scalar(select(blocked(sender.id, receiver.id))):
+        raise HTTPException(403, "Request unavailable")
+    if await db.scalar(select(user_friends.c.user_id).where(
+            user_friends.c.user_id == sender.id, user_friends.c.friend_id == receiver.id)):
+        raise HTTPException(400, "Already friends")
 
     # Check if invite already exists
     pending_invite_exists = await db.execute(
@@ -108,6 +117,7 @@ async def read_received_invites(
     invite_result = await db.execute(
         select(FriendInviteModel).where(
             FriendInviteModel.receiver_id == user.id,
+            ~blocked(user.id, FriendInviteModel.sender_id),
             FriendInviteModel.status == "pending"  # Filter only pending
         )
     )
@@ -138,6 +148,7 @@ async def read_sent_invites(
     invite_result = await db.execute(
         select(FriendInviteModel).where(
             FriendInviteModel.sender_id == user.id,
+            ~blocked(user.id, FriendInviteModel.receiver_id),
             FriendInviteModel.status == "pending"  # Filter only pending
         )
     )
@@ -165,9 +176,10 @@ async def accept_friend_invite(
 
     # Get the invite
     invite_result = await db.execute(
-        select(FriendInviteModel).where(
+        select(FriendInviteModel).with_for_update().where(
             FriendInviteModel.id == invite_id,
             FriendInviteModel.receiver_id == user.id,
+            ~blocked(user.id, FriendInviteModel.sender_id),
             FriendInviteModel.status == "pending"
         )
     )
@@ -223,9 +235,10 @@ async def decline_friend_invite(
 
     # Get the invite
     invite_result = await db.execute(
-        select(FriendInviteModel).where(
+        select(FriendInviteModel).with_for_update().where(
             FriendInviteModel.id == invite_id,
             FriendInviteModel.receiver_id == user.id,
+            ~blocked(user.id, FriendInviteModel.sender_id),
             FriendInviteModel.status == "pending"
         )
     )

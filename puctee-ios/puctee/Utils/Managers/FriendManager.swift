@@ -35,12 +35,20 @@ import SwiftUI
     }
   }
   
-  func fetchReceivedInvites() async {
+  private var inboxRevision = 0
+  var inboxError = false
+
+  @MainActor func fetchReceivedInvites() async {
+    inboxRevision += 1
+    let revision = inboxRevision
+    inboxError = false
     do {
-      receivedRequsts = try await FriendService.shared.fetchReceivedInvites()
+      let received = try await FriendService.shared.fetchReceivedInvites()
+      guard revision == inboxRevision, !Task.isCancelled else { return }
+      receivedRequsts = received
     } catch {
-      print("fetchReceivedInvites error: \(error)")
-      receivedRequsts = []
+      guard revision == inboxRevision, !Task.isCancelled else { return }
+      inboxError = true
     }
   }
   

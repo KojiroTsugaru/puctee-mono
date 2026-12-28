@@ -12,6 +12,7 @@ struct Plan: Codable, Equatable {
     lhs.id == rhs.id
   }
   
+  var hostId: Int? = nil
   let id: Int
   let title: String
   let startTime: Date
@@ -30,6 +31,7 @@ struct Plan: Codable, Equatable {
 extension Plan {
   init(from response: PlanResponse) {
     self.id = response.id
+    self.hostId = response.hostId
     self.title = response.title
     self.startTime = response.startTime
     // Map the response status. If mapping is not possible, fall back to .upcoming

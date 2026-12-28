@@ -39,6 +39,12 @@ struct HomeView: View {
           ScrollView(showsIndicators: false) {
             VStack(spacing: 24) {
               HomeTrustStatsCardView()
+              Button {
+                Invitation.shared.enterCode()
+              } label: {
+                Label("Join with a code", systemImage: "number")
+              }
+              .accessibilityIdentifier("plans.enterCode")
               HomePlanListTabView()
             }
             .padding(.vertical)
@@ -129,7 +135,7 @@ struct HomeView: View {
   
   private func load() async {
     await planManager.fetchPlans(by: [.upcoming, .cancelled, .completed, .ongoing])
-    await planManager.fetchInvites()
+
     await friendManager.fetchReceivedInvites()
     await trustStatsManager.fetchTrustStats()
   }

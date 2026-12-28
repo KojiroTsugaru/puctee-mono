@@ -13,7 +13,7 @@ struct PenaltyApprovalModal: View {
   
   var body: some View {
     ZStack {
-      Text("PenaltyApprovalModal")
+      Color.clear
     }
       .sheet(isPresented: $isPresented) {
         PlanPenaltyApprovalView(

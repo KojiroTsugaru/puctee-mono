@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, or_, and_
-from datetime import timedelta
+from sqlalchemy import delete, select, or_, and_
 import logging
 from typing import List
 from sqlalchemy.orm import selectinload
@@ -11,13 +10,11 @@ logger = logging.getLogger(__name__)
 
 from app.core.auth import (
     verify_password,
-    create_access_token,
     get_password_hash,
     get_current_username
 )
-from app.core.config import settings
 from app.db.session import get_db
-from app.models import User, UserTrustStats
+from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest
 from app.schemas import ProfileImageResponse, User as UserSchema, UserCreate, Token, UserUpdate, UserResponse, UserTrustStatsResponse
 from app.core.storage import upload_profile_image as store_profile_image
 from app.services.push_notification.notificationClient import notificationClient
@@ -42,11 +39,8 @@ async def login_for_access_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = create_access_token(
-        data={"sub": user.username}, expires_delta=access_token_expires
-    )
-    return {"access_token": access_token, "token_type": "bearer"}
+    from .auth import issue_tokens
+    return issue_tokens(user)
 
 @router.post("/", response_model=UserResponse)
 async def create_user(
@@ -71,7 +65,7 @@ async def create_user(
         email=user.email,
         username=user.username,
         display_name=user.display_name,
-        hashed_password=user.hashed_password
+        hashed_password=get_password_hash(user.password)
     )
     db.add(db_user)
     await db.flush()  # Flush to get ID
@@ -165,6 +159,7 @@ async def search_users(
                         User.username.ilike(search_query)
                     ),
                     User.id != current_user_obj.id,
+                    ~blocked(User.id, current_user_obj.id),
                     User.id.in_(friend_ids)
                 )
             )
@@ -182,6 +177,7 @@ async def search_users(
                         User.username.ilike(search_query)
                     ),
                     User.id != current_user_obj.id,
+                    ~blocked(User.id, current_user_obj.id),
                     ~User.id.in_(friend_ids),
                     ~User.id.in_([friend.id for friend in friends])
                 )
@@ -384,7 +380,14 @@ async def delete_account(
         )
     
     try:
-        # Delete user (cascade will handle related data)
+        # A departing host takes the meeting pin with them. Retire their
+        # upcoming plans before deleting the account so guests are never charged.
+        hosted = await db.scalars(select(Plan).where(
+            Plan.host_id == user.id, Plan.status == "upcoming").with_for_update())
+        for plan in hosted:
+            await db.execute(delete(PenaltyApprovalRequest).where(PenaltyApprovalRequest.plan_id == plan.id))
+            await db.delete(plan)
+        await db.flush()
         await db.delete(user)
         await db.commit()
         
