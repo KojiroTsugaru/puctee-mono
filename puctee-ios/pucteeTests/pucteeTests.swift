@@ -138,6 +138,25 @@ struct SharedInvitationTests {
 
 @MainActor
 struct CheckInConsentTests {
+  @Test func deniedLocationShowsSettingsGuidanceWithoutSubmitting() async throws {
+    let plan = ArrivalReminder(planId: 313, userId: 876, title: "Lunch",
+                               startTime: Date().addingTimeInterval(-10))
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+      throw LocationManager.LocationError.notAuthorized
+    }, submit: { _, _ in
+      Issue.record("Check-in submitted without location permission")
+      throw CancellationError()
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(checks.prompts == [plan])
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<50 where checks.message == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.message?.contains("Settings") == true)
+  }
+
   @Test(arguments: [true, false])
   func directLaunchAndTapRequireConfirmation(tap: Bool) async throws {
     let plan = ArrivalReminder(planId: 312, userId: 875, title: "Coffee",

@@ -57,7 +57,7 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
   }
   
   // 現在地を即時測位して返す（キャッシュが良好ならそれを返す）
-  enum LocationError: Error { case servicesDisabled, notAuthorized, timeout, noLocation }
+  enum LocationError: Error { case notAuthorized, timeout, noLocation }
   
   @MainActor
   func getUserCoordinate(timeout: TimeInterval = 12,
@@ -65,11 +65,8 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
                          fresh: Bool = false)
   async throws -> CLLocationCoordinate2D
   {
-    guard CLLocationManager.locationServicesEnabled() else {
-      throw LocationError.servicesDisabled
-    }
-    let status = manager.authorizationStatus
-    guard status == .authorizedAlways || status == .authorizedWhenInUse else {
+    // The delegate tracks permission changes, including system-wide location denial.
+    guard authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse else {
       throw LocationError.notAuthorized
     }
     
@@ -169,9 +166,11 @@ final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObje
     guard !pendingRequests.isEmpty else { return }
     let reqs = pendingRequests
     pendingRequests.removeAll()
+    // Permission can also be revoked while a fix is in flight.
+    let failure: Error = (error as? CLError)?.code == .denied ? LocationError.notAuthorized : error
     for (_, r) in reqs {
       r.timeoutWorkItem.cancel()
-      r.continuation.resume(throwing: error)
+      r.continuation.resume(throwing: failure)
     }
   }
 }

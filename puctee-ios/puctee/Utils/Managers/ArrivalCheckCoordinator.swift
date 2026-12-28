@@ -253,7 +253,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           ModalCoordinator.shared.enqueue(.arrival(planId: key, title: reminder.title, isArrived: result.isArrived,
             prevTrustLevel: result.prevTrustLevel, newTrustLevel: result.newTrustLevel))
           return
-        } catch LocationManager.LocationError.notAuthorized, LocationManager.LocationError.servicesDisabled {
+        } catch LocationManager.LocationError.notAuthorized {
           guard !Task.isCancelled else { return }
           events.retry(reminder)
           message = "To check in, enable Location Services and allow Puctee to use your location while using the app in Settings. Return within one minute of the start."
