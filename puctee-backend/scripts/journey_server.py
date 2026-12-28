@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from tempfile import TemporaryDirectory
 
 import uvicorn
-from fastapi import FastAPI, Request, Depends
+from fastapi import FastAPI, Request, Depends, Response
 from sqlalchemy import update
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
@@ -71,12 +71,17 @@ async def ready():
     return {"ready": True}
 
 
+fail_once = set()
 arrivals = {}
 profile_reads = {}
 
 
 @app.middleware("http")
 async def count_submissions(request: Request, call_next):
+    key = (request.method, request.url.path)
+    if key in fail_once:
+        fail_once.remove(key)
+        return Response(status_code=503)
     if request.method == "POST" and request.url.path.endswith("/arrival"):
         path = request.url.path.removesuffix("/arrival")
         arrivals[path] = arrivals.get(path, 0) + 1
@@ -85,6 +90,25 @@ async def count_submissions(request: Request, call_next):
     # Tell URLSession to reconnect instead of racing that close on the next POST.
     response.headers["Connection"] = "close"
     return response
+
+
+@app.post("/fixture/{plan_id}/fail/{action}")
+async def fail_plan_action(plan_id: int, action: str):
+    path = f"/api/plans/{plan_id}"
+    fail_once.add({"delete": ("DELETE", path), "leave": ("DELETE", path + "/leave"),
+                   "read": ("GET", path)}[action])
+    return {"scheduled": True}
+
+
+@app.get("/fixture/member")
+async def member_fixture():
+    data = await fixture()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        host, guest = ({"Authorization": data[key]} for key in ("host", "guest"))
+        data["hostId"] = str((await http.get("/api/users/me", headers=host)).raise_for_status().json()["id"])
+        (await http.put(data["path"] + "/share", headers=host, json={"friends_only": False})).raise_for_status()
+        (await http.post(data["path"] + "/join", headers=guest, json={"code": data["code"]})).raise_for_status()
+    return data
 
 
 @app.post("/fixture/{plan_id}/schedule")

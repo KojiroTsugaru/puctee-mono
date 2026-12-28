@@ -1,80 +1,37 @@
-//
-//  PlanDetailPenaltyCard.swift
-//  puctee
-//
-//  Created by kj on 5/22/25.
-//
-
 import SwiftUI
 
 struct PlanDetailPenaltySection: View {
   @Environment(\.planManager) private var planManager
-  
-  let plan: Plan?
-  @Binding var penaltyStatus: Penalty.Status?
-  @State private var penaltyApprovalRequests: [PenaltyApprovalRequestResponse] = []
-  @State private var selectedRequest: PenaltyApprovalRequestResponse?
-  
+  let plan: Plan
+  let penaltyStatus: Penalty.Status?
+  @State private var requests: [PenaltyApprovalRequestResponse] = []
+  @State private var selected: PenaltyApprovalRequestResponse?
+
   var body: some View {
-    VStack(alignment: .leading) {
-      // title
-      HStack {
-        Label("Penalty", systemImage: "tag.fill")
-        
+    VStack(alignment: .leading, spacing: 10) {
+      if let penalties = plan.penalties, !penalties.isEmpty {
+        Text("Late penalty").font(.subheadline.bold()).foregroundStyle(Color.passageSecondary)
+        ForEach(penalties) { penalty in
+          Text(penalty.content).font(.headline)
+        }
         if penaltyStatus == .required {
-          Text("Action Required")
-            .font(.caption)
-            .foregroundStyle(.red)
-            .padding(.leading, 4)
+          Text("Penalty due").font(.subheadline.bold()).foregroundStyle(Color(.accent))
         }
-        Spacer()
       }
-      .padding(.bottom, 4)
-      
-      // penalties capsule
-      if let pens = plan?.penalties {
-        ForEach(pens) { pen in
-          Text(pen.content)
-            .font(.subheadline)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 16)
-            .background(
-              Capsule()
-                .fill(Color(penaltyStatus == .required ? .systemRed : .accent).opacity(0.1))
-            )
-        }
-      } else {
-        ProgressView("Loading...")
-          .font(.subheadline)
-      }
-      
-      // approval requests
-      ForEach(penaltyApprovalRequests) { req in
-        ApprovalRequestRow(request: req) {
-          selectedRequest = req
-        }
+      ForEach(requests) { request in
+        ApprovalRequestRow(request: request) { selected = request }
       }
     }
-    .task {
-      // load penalty approval requests for a plan
-      if let id = plan?.id {
-        self.penaltyApprovalRequests = await planManager.fetchAllPenaltyApprovalRequests(planId: id)
-      }
-    }
-    .sheet(item: $selectedRequest, onDismiss: {
-      if let id = plan?.id {
-        Task { penaltyApprovalRequests = await planManager.fetchAllPenaltyApprovalRequests(planId: id) }
-      }
-    }) { req in
-      PlanPenaltyApprovalView(approvalRequestId: req.id)
+    .task(id: penaltyStatus?.rawValue) { await load() }
+    .sheet(item: $selected, onDismiss: { Task { await load() } }) { request in
+      PlanPenaltyApprovalView(approvalRequestId: request.id)
         .presentationDetents([.medium, .large])
     }
   }
-}
 
-#Preview {
-  VStack {
-    PlanDetailPenaltySection(plan: SampleData.planPicnic, penaltyStatus: Binding.constant(.required))
-      .padding()
+  private func load() async {
+    guard plan.status == .completed, penaltyStatus != nil else { return }
+    let results = await planManager.fetchAllPenaltyApprovalRequests(planId: plan.id)
+    if !Task.isCancelled { requests = results }
   }
 }

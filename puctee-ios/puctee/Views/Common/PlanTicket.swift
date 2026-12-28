@@ -54,14 +54,16 @@ struct MeetingPointPreview: View {
   }
 
   var body: some View {
-    Map(position: .constant(.region(region)), interactionModes: []) {
-      Annotation("", coordinate: coordinate, anchor: .bottom) { PassagePin() }
-    }
-    .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
-    .mapControlVisibility(.hidden)
-    .allowsHitTesting(false)
-    .accessibilityHidden(true)
-    .frame(height: 112)
+    // MapKit can suppress annotations at the origin. The fixed camera is
+    // always centered on the saved point, even before tiles are available.
+    Map(position: .constant(.region(region)), interactionModes: [])
+      .id([coordinate.latitude, coordinate.longitude])
+      .overlay { PassagePin().offset(y: -19) }
+      .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
+      .mapControlVisibility(.hidden)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+      .frame(height: 112)
   }
 }
 

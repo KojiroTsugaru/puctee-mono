@@ -1,68 +1,82 @@
-//
-//  PlanDetailLocationCard.swift
-//  puctee
-//
-//  Created by kj on 5/18/25.
-//
-
 import SwiftUI
 
-/// A static map that centers on the given coordinates and does not accept any user interaction.
 struct PlanDetailLocationCard: View {
   let plan: Plan
-  
-  @Environment(\.planManager) private var planManager
-  
-  private var isLocationShareDisabled: Bool {
-    planManager.getWebsocket(planId: plan.id) == nil
-  }
-  
-  var body: some View {
-    VStack(spacing: 16) {
-      HStack {
-        Label(plan.location.name, systemImage: "mappin.and.ellipse")
-          .font(.subheadline)
-          .foregroundColor(.secondary)
-        Spacer()
-      }
-      
-      MeetingPointPreview(coordinate: plan.location.coordinate)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+  let openRoster: () -> Void
+  @Environment(\.planManager) private var plans
+  @Environment(\.dynamicTypeSize) private var typeSize
 
-      actionButtons
-      
-      if isLocationShareDisabled {
-        Text("Location check is available 15 min before the plan starts")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
+  var body: some View {
+    VStack(spacing: 0) {
+      PlanTicket(plan: plan)
+      Button(action: openRoster) {
+        HStack(spacing: 12) {
+          let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                            : AnyLayout(HStackLayout(spacing: 12))
+          layout {
+            ParticipantsStackView(for: plan.participants, size: 36)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Participants").font(.subheadline).foregroundStyle(Color.passageSecondary)
+              Text(plan.participants.map(\.displayName).formatted(.list(type: .and)))
+                .font(.headline)
+                .multilineTextAlignment(.leading)
+            }
+          }
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.right").accessibilityHidden(true)
+        }
+        .padding(.vertical, 18)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("plan.participants")
+      Divider()
+      if plan.status == .upcoming && plan.startTime > max(.now, plans.scheduleTime) {
+        if plans.getWebsocket(planId: plan.id) != nil {
+          NavigationLink {
+            PlanDetailParticipantsMapView(plan: plan)
+          } label: {
+            HStack {
+              Label("Participant map", systemImage: "mappin.circle")
+              Spacer()
+              Text("View").font(.subheadline.bold()).foregroundStyle(Color(.accent))
+              Image(systemName: "chevron.right").accessibilityHidden(true)
+            }
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("plan.map")
+        } else {
+          Label(plan.participants.count == 1
+                ? "Invite someone to use the participant map."
+                : "The participant map opens 15 minutes before the meetup.", systemImage: "mappin.circle")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.subheadline)
+            .foregroundStyle(Color.passageSecondary)
+            .padding(.vertical, 16)
+            .accessibilityIdentifier("plan.mapInfo")
+        }
+        Divider()
       }
     }
-    .padding()
-    .background(.regularMaterial)
-    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 3)
   }
-  
-  private var actionButtons: some View {
-    HStack(spacing: 12) {
-      // Button to check everyone's location
-      NavigationLink {
-        PlanDetailParticipantsMapView(plan: plan)
-      } label: {
-        Label("Their Location", systemImage: "antenna.radiowaves.left.and.right")
-          .font(.subheadline.bold())
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 12)
-          .background(Color(.green).gradient)
-          .foregroundColor(.white)
-          .clipShape(Capsule())
+}
+
+struct PlanRoster: View {
+  let plan: Plan
+
+  var body: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(plan.participants) { user in
+          UserProfileFriendListCell(user: user, role: user.id == plan.hostId ? "Host" : "Participant")
+          Divider().padding(.leading, 20)
+        }
       }
-      .buttonStyle(PlainButtonStyle())
-      .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
-      .disabled(isLocationShareDisabled)
-      
-      if plan.canRoute { RouteButton(location: plan.location) }
     }
-    .padding(.top, 12)
+    .background(Color.passageCanvas)
+    .navigationTitle("Participants")
+    .navigationBarTitleDisplayMode(.inline)
   }
 }

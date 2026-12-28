@@ -408,6 +408,146 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertTrue(summary.label.contains("60%") && summary.label.contains("0%"))
     }
 
+    private func mutate(_ path: String, as actor: String? = nil, method: String = "POST",
+                        expected: Int = 200, body: [String: Any]? = nil) async throws {
+        var request = URLRequest(url: base.appendingPathComponent(path))
+        request.httpMethod = method
+        request.setValue(actor, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, expected)
+    }
+
+    @MainActor
+    private func confirmDeparture(_ app: XCUIApplication, host: Bool, cancel: Bool = false) throws {
+        let options = app.buttons["plan.options"]
+        try requireVisible(options)
+        options.tap()
+        let action = app.buttons[host ? "plan.delete" : "plan.leave"]
+        try requireVisible(action)
+        XCTAssertTrue(app.buttons["plan.report"].exists)
+        XCTAssertFalse(app.buttons[host ? "plan.leave" : "plan.delete"].exists)
+        action.tap()
+        let confirm = app.alerts.buttons[cancel ? "Cancel" : host ? "Delete plan" : "Leave plan"]
+        try requireVisible(confirm)
+        confirm.tap()
+    }
+
+    @MainActor
+    func testHostDetailsAndDeletionRecovery() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/schedule")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let row = app.buttons["schedule.row." + fixture["day2"]!]
+        try requireVisible(row)
+        row.tap()
+        let share = app.buttons["plan.share"], edit = app.buttons["plan.edit"]
+        try requireVisible(share)
+        XCTAssertTrue(edit.isHittable && share.isHittable)
+        XCTAssertFalse(share.frame.intersects(edit.frame))
+        XCTAssertTrue(app.buttons["plan.route"].isHittable)
+        capture(app, "detail-host")
+        try confirmDeparture(app, host: true, cancel: true)
+        XCTAssertTrue(share.exists)
+        try await mutate("fixture/\(fixture["day2"]!)/fail/delete")
+        try confirmDeparture(app, host: true)
+        let ok = app.alerts.buttons["OK"]
+        try requireVisible(ok)
+        capture(app, "delete-failure")
+        ok.tap()
+        try requireVisible(share)
+        let plan = try await get("api/plans/" + fixture["day2"]!, as: fixture["guest"]) as? [String: Any]
+        XCTAssertEqual(plan?["id"] as? Int, Int(fixture["day2"]!))
+        try confirmDeparture(app, host: true)
+        try requireVisible(app.buttons["plans.create"])
+        XCTAssertFalse(row.exists)
+        let reminders = try await get("api/plans/arrival-reminders", as: fixture["guest"]) as? [[String: Any]]
+        XCTAssertEqual(reminders?.count, 3)
+        XCTAssertFalse(try XCTUnwrap(reminders).contains { $0["plan_id"] as? Int == Int(fixture["day2"]!) })
+    }
+
+    @MainActor
+    func testGuestRosterReloadAndLeaveRecovery() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/member")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let ticket = app.buttons["schedule.ticket"]
+        try requireVisible(ticket)
+        try await mutate("fixture/\(fixture["id"]!)/fail/read")
+        ticket.tap()
+        let reload = app.buttons["detail.reload"]
+        try requireVisible(reload)
+        XCTAssertFalse(app.buttons["plan.route"].exists)
+        capture(app, "detail-failure")
+        reload.tap()
+        let participants = app.buttons["plan.participants"]
+        try requireVisible(participants)
+        XCTAssertFalse(app.buttons["plan.edit"].exists)
+        XCTAssertFalse(app.buttons["plan.share"].exists)
+        XCTAssertTrue(participants.label.contains("alex") && participants.label.contains("blair"))
+        XCTAssertTrue(app.buttons["plan.route"].exists)
+        capture(app, "detail-guest")
+        participants.tap()
+        let peer = app.buttons["friend.profile." + fixture["hostId"]!]
+        try requireVisible(peer)
+        XCTAssertTrue(peer.label.contains("Host"))
+        assertNoPrivateProfileData(app)
+        capture(app, "detail-roster")
+        app.navigationBars.buttons.firstMatch.tap()
+        try confirmDeparture(app, host: false, cancel: true)
+        XCTAssertTrue(participants.exists)
+        try await mutate("fixture/\(fixture["id"]!)/fail/leave")
+        try confirmDeparture(app, host: false)
+        let ok = app.alerts.buttons["OK"]
+        try requireVisible(ok)
+        ok.tap()
+        try requireVisible(participants)
+        try confirmDeparture(app, host: false)
+        try requireVisible(app.staticTexts["schedule.empty"])
+        let reminders = try await get("api/plans/arrival-reminders", as: fixture["guest"]) as? [Any]
+        XCTAssertEqual(reminders?.count, 0)
+        let plan = try await get(fixture["path"]!, as: fixture["host"]) as? [String: Any]
+        XCTAssertEqual((plan?["participants"] as? [Any])?.count, 1)
+    }
+
+    @MainActor
+    func testLosingMembershipRemovesPrivateDetails() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/member")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        let ticket = app.buttons["schedule.ticket"]
+        try requireVisible(ticket)
+        ticket.tap()
+        try requireVisible(app.buttons["plan.participants"])
+        capture(app, "detail-guest-ja")
+        try await mutate(fixture["path"]! + "/members/" + fixture["guestId"]!,
+                         as: fixture["host"], method: "DELETE", expected: 204)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["plan.route"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["plan.participants"].exists)
+        XCTAssertFalse(app.buttons["plan.options"].exists)
+        XCTAssertFalse(ticket.exists)
+        try requireVisible(app.buttons["detail.reload"])
+        capture(app, "detail-revoked-ja")
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(app.staticTexts["schedule.empty"])
+    }
+
     @MainActor
     func testNearestTicketOpensMapsSeparatelyFromDetails() async throws {
         try await waitForServer()

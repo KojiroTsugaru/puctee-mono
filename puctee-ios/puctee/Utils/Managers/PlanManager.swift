@@ -160,21 +160,27 @@ struct PlanSchedule {
     loading = false
   }
 
-  /// read by id
-  @MainActor func fetchPlan(id: Int) async -> Plan? {
-    guard let owner = account.currentUser?.id else { return nil }
+  @MainActor func fetchPlan(id: Int) async throws -> Plan {
+    guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
     let session = generation
     do {
       let plan = try await PlanService.shared.fetchPlan(id: id)
-      guard owner == account.currentUser?.id, generation == session, !Task.isCancelled else { return nil }
+      guard owner == account.currentUser?.id, session == generation, !Task.isCancelled else {
+        throw CancellationError()
+      }
+      guard plan.id == id, plan.access(for: owner, at: .now) != .unavailable else {
+        throw AuthError.serverError(404)
+      }
       ArrivalCheckCoordinator.shared.refresh()
       return plan
-    } catch {
-      print("error fetching plans: \(error)")
-      return nil
+    } catch AuthError.serverError(let code) where [403, 404].contains(code) {
+      if session == generation, owner == account.currentUser?.id, !Task.isCancelled {
+        forget(id, owner: owner)
+      }
+      throw AuthError.serverError(code)
     }
   }
-  
+
   /// update
   @MainActor func updatePlan(
     id: Int,
@@ -211,20 +217,28 @@ struct PlanSchedule {
     ArrivalCheckCoordinator.shared.planChanged(updatedPlan, account: owner)
   }
   
-  @MainActor func deletePlan(id: Int) async {
-    do {
-      let session = generation
-      guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
-      try await PlanService.shared.deletePlan(id: id)
-      guard owner == account.currentUser?.id, generation == session else { throw AuthError.invalidResponse }
-      invalidateFetch()
-      myPlans.removeAll { $0.id == id }
-      ArrivalCheckCoordinator.shared.deleted(id, account: owner)
-    } catch {
-      print("error deleting plan: \(error)")
-    }
+  @MainActor func deletePlan(id: Int) async throws {
+    try await depart(id: id) { try await PlanService.shared.deletePlan(id: id) }
   }
-  
+
+  @MainActor func leavePlan(id: Int) async throws {
+    try await depart(id: id) { try await Invitation.send("\(id)/leave", method: "DELETE") }
+  }
+
+  @MainActor private func depart(id: Int, send: () async throws -> Void) async throws {
+    guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
+    let session = generation
+    try await send()
+    guard generation == session, owner == account.currentUser?.id else { throw CancellationError() }
+    forget(id, owner: owner)
+  }
+
+  @MainActor private func forget(_ id: Int, owner: Int) {
+    invalidateFetch()
+    myPlans.removeAll { $0.id == id }
+    ArrivalCheckCoordinator.shared.deleted(id, account: owner)
+  }
+
   func fetchCurrentUserPenaltyStatus(planId: Int) async -> Penalty.Status? {
     do {
       return try await PlanService.shared.fetchCurrentUserPenaltyStatus(planId: planId)

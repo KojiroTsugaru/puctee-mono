@@ -111,7 +111,7 @@ struct PlanRows: View {
           .accessibilityAddTraits(.isHeader)
         ForEach(plans, id: \.id) { plan in
           if plan.id != plans.first?.id { Divider() }
-          NavigationLink { PlanDetailView(plan: plan) } label: {
+          NavigationLink { PlanDetailView(id: plan.id) } label: {
             PlanListCellView(plan: plan)
           }
           .buttonStyle(.plain)

@@ -1,250 +1,252 @@
-//
-//  PlanDetailView.swift
-//  puctee
-//
-//  Created by kj on 5/10/25.
-//
-
 import SwiftUI
-import MapKit
 
-struct PlanDetailView: View {
-  /// Initialize with an existing Plan model or ID
-  private let plan: Plan?
-  private let planId: Int?
-  
-  @Environment(\.accountManager) private var account
-  @State private var sharing = false
-  @State private var loadedPlan: Plan?
-  @State private var isLoading: Bool = false
-  @State private var loadError: String?
-  @State private var isPresentingDeleteConfirmation = false
-  @State private var showPenaltyApprovalSheet = false
-  @State private var penaltyStatus: Penalty.Status?
-  @State private var penaltyApprovals: [PenaltyApprovalRequestResponse]?
-  
-  @State private var isPresentingEdit = false
-  @State private var showReportSheet = false
-  @Environment(\.planManager) private var planManager
-  @Environment(\.dismiss) private var dismiss
-  
-  /// Initialize with a Plan instance
-  init(plan: Plan) {
-    self.plan = plan
-    self.planId = nil
-  }
-  /// Initialize with a Plan ID
-  init(id: String) {
-    self.plan = nil
-    self.planId = Int(id)
-  }
-  
-  private var showActionButton: Bool {
-    penaltyStatus == .required || penaltyStatus == .pendingApproval
-  }
-  
-  var body: some View {
-    contentView
-      .navigationTitle(loadedPlan?.title ?? plan?.title ?? "Plan Details")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar { toolbarContent }
-      .task { await loadPlan() }
-      .sheet(isPresented: $sharing, onDismiss: { Task { await loadPlan() } }) {
-        if let current = loadedPlan ?? plan {
-          ManageInvitation(plan: current)
-        }
-      }
-      .alert(
-        "Delete this plan?",
-        isPresented: $isPresentingDeleteConfirmation
-      ) {
-        Button("Delete", role: .destructive) {
-          Task { await deletePlan() }
-        }
-        Button("Cancel", role: .cancel) { }
-      } message: {
-        Text("Once deleted, it cannot be recovered.")
-      }
-      .fullScreenCover(isPresented: $isPresentingEdit, onDismiss: { Task { await loadPlan() } }) {
-        if let planData = loadedPlan ?? plan {
-          PlanEditorView(plan: planData)
-        }
-      }
-      .sheet(isPresented: $showPenaltyApprovalSheet, onDismiss: { Task { await loadPlan() } }) {
-        PlanPenaltyApprovalRequestView(plan: loadedPlan ?? plan, isPresented: $showPenaltyApprovalSheet)
-          .interactiveDismissDisabled()
-      }
-      .sheet(isPresented: $showReportSheet) {
-        if let planData = plan ?? loadedPlan {
-          ReportContentSheet(
-            contentType: .plan,
-            contentId: planData.id,
-            reportedUserId: nil
-          )
-        }
-      }
-  }
-  
-  @ViewBuilder
-  private var contentView: some View {
-    Group {
-      if let planData = loadedPlan ?? plan, loadError == nil {
-        detailContent(for: planData)
-      } else if isLoading {
-        loadingView
-      } else if let err = loadError {
-        errorView(error: err)
-      } else {
-        ProgressView()
-      }
-    }
-  }
-  
-  @ToolbarContentBuilder
-  private var toolbarContent: some ToolbarContent {
-    if let current = loadedPlan ?? plan, loadError == nil {
-      let host = current.hostId != nil && current.hostId == account.currentUser?.id
-      let upcoming = current.status == .upcoming && current.startTime > Date()
-      ToolbarItemGroup(placement: .navigationBarTrailing) {
-        if host && upcoming {
-          Button("Share plan", systemImage: "square.and.arrow.up") { sharing = true }
-            .accessibilityIdentifier("plan.share")
-        }
-        Menu {
-          if host && upcoming {
-            Button("Edit", systemImage: "pencil") { isPresentingEdit = true }
-            Button("Delete", role: .destructive) { isPresentingDeleteConfirmation = true }
-          } else if !host && upcoming {
-            Button("Leave plan", role: .destructive) {
-              Task {
-                do {
-                  try await Invitation.send("\(current.id)/leave", method: "DELETE")
-                  ArrivalCheckCoordinator.shared.deleted(current.id, account: account.currentUser?.id)
-                  await planManager.fetchPlans()
-                  dismiss()
-                } catch { loadError = "Couldn’t leave this plan." }
-              }
-            }
-          }
-          Button("Report Plan", systemImage: "exclamationmark.bubble") { showReportSheet = true }
-        } label: { Image(systemName: "ellipsis") }
-      }
-    }
+/// A list entry supplies the ID only. Membership, the pin and host privileges
+/// must all come from a fresh member response.
+@MainActor @Observable
+final class PlanDetailModel {
+  enum Problem { case network, unavailable }
+
+  let id: Int?
+  private(set) var plan: Plan?
+  private(set) var loading = true
+  private(set) var problem: Problem?
+  private var revision = UUID()
+
+  init(id: Int?) { self.id = id }
+  convenience init(plan: Plan) { self.init(id: plan.id) }
+
+  func invalidate() {
+    revision = UUID()
+    plan = nil
+    problem = .unavailable
+    loading = false
   }
 
-  private var loadingView: some View {
-    VStack {
-      ProgressView("Loading...")
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-  }
-  
-  private func errorView(error: String) -> some View {
-    VStack(spacing: 16) {
-      Text("Failed to load")
-        .foregroundColor(.red)
-      Text(error)
-        .font(.caption)
-        .foregroundColor(.secondary)
-      Button("Reload") {
-        Task { await loadPlan() }
+  func load(viewer: Int?, read: (Int) async throws -> Plan) async {
+    guard let viewer, let id, id > 0 else { return invalidate() }
+    let token = UUID()
+    revision = token
+    problem = nil
+    loading = true
+    defer { if revision == token { loading = false } }
+    do {
+      let result = try await read(id)
+      guard revision == token, !Task.isCancelled else { return }
+      guard result.id == id, result.access(for: viewer, at: .now) != .unavailable else {
+        return invalidate()
       }
-    }
-    .padding()
-  }
-  
-  @ViewBuilder
-  private func detailContent(for plan: Plan) -> some View {
-    VStack {
-      ScrollView {
-        VStack(spacing: 24) {
-          // Title + status chip + date + participants
-          VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
-              Text(plan.title)
-                .font(.title2)
-                .fontWeight(.bold)
-              Text(plan.status.rawValue.capitalized)
-                .font(.caption2)
-                .fontWeight(.semibold)
-                .padding(.vertical, 4)
-                .padding(.horizontal, 8)
-                .background(
-                  Capsule()
-                    .fill(statusColor(for: plan).opacity(0.2))
-                )
-                .foregroundColor(statusColor(for: plan))
-              Spacer()
-            }
-            HStack(spacing: 8) {
-              Label {
-                Text(formattedDateText(from: plan.startTime))
-              } icon: {
-                Image(systemName: "calendar")
-              }
-              .font(.subheadline)
-              Spacer()
-              ParticipantsStackView(for: plan.participants)
-            }
-            .foregroundColor(.secondary)
-          }
-          .padding(4)
-          
-          PlanDetailLocationCard(plan: plan)
-          
-          // Penalty
-          PlanDetailPenaltySection(plan: plan, penaltyStatus: $penaltyStatus).id(penaltyStatus?.rawValue)
-        }
-        .padding(.top)
-        .padding(.horizontal)
+      plan = result
+    } catch {
+      guard revision == token, !Task.isCancelled else { return }
+      plan = nil
+      switch error {
+      case AuthError.serverError(403), AuthError.serverError(404), AuthError.invalidResponse, is DecodingError:
+        problem = .unavailable
+      default: problem = .network
       }
-      
-      // action button to send penalty approval
-      if showActionButton, let penaltyStatus = penaltyStatus {
-        PlanDetailActionButtonSection(
-          showPenaltyApprovalSheet: $showPenaltyApprovalSheet,
-          penaltyStatus: penaltyStatus
-        )
-      }
-    }
-  }
-  
-  private func loadPlan() async {
-    guard let id = planId ?? plan?.id else { return }
-    isLoading = true
-    loadError = nil
-    
-    loadedPlan = await planManager.fetchPlan(id: id)
-    if loadedPlan == nil { loadError = "This plan is unavailable." }
-    isLoading = false
-    
-    // load penalty status if plan was loaded
-    self.penaltyStatus = await planManager.fetchCurrentUserPenaltyStatus(planId: id)
-  }
-  
-  private func deletePlan() async {
-    guard let id = planId ?? plan?.id else { return }
-    await planManager.deletePlan(id: id)
-    dismiss()
-  }
-  
-  private func statusColor(for plan: Plan) -> Color {
-    switch plan.status.rawValue.lowercased() {
-      case "upcoming": return .green
-      case "completed": return .gray
-      case "canceled":  return .red
-      default:          return .accentColor
     }
   }
 }
 
-struct PlanDetailView_Previews: PreviewProvider {
-  static var previews: some View {
-    NavigationStack {
-      PlanDetailView(plan: SampleData.planPicnic)
+struct PlanDetailView: View {
+  private enum Sheet: Int, Identifiable {
+    case share, report, proof
+    var id: Int { rawValue }
+  }
+  @Environment(\.accountManager) private var account
+  @Environment(\.planManager) private var plans
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.scenePhase) private var scene
+  @State private var detail: PlanDetailModel
+  @State private var sheet: Sheet?
+  @State private var editing = false
+  @State private var roster = false
+  @State private var confirming = false
+  @State private var sending = false
+  @State private var failure: LocalizedStringKey?
+  @State private var penalty: Penalty.Status?
+
+  init(plan: Plan) { _detail = State(initialValue: PlanDetailModel(plan: plan)) }
+  init(id: Int) { _detail = State(initialValue: PlanDetailModel(id: id)) }
+
+  private var access: Plan.Access {
+    detail.plan?.access(for: account.currentUser?.id, at: max(Date(), plans.scheduleTime)) ?? .unavailable
+  }
+
+  var body: some View {
+    Group {
+      if let plan = detail.plan, access != .unavailable {
+        content(plan)
+      } else if detail.loading {
+        ProgressView("Loading plan…").accessibilityIdentifier("detail.loading")
+      } else {
+        ContentUnavailableView {
+          Label(detail.problem == .unavailable ? "Plan unavailable" : "Couldn’t load plan",
+                systemImage: "calendar.badge.exclamationmark")
+            .accessibilityIdentifier("detail.problem")
+        } description: {
+          Text(detail.problem == .unavailable
+               ? "This plan was removed or you no longer have access."
+               : "Check your connection and try again.")
+        } actions: {
+          Button("Reload") { Task { await reload() } }
+            .buttonStyle(PassageButtonStyle(.secondary))
+            .accessibilityIdentifier("detail.reload")
+        }
+      }
     }
-    NavigationStack {
-      PlanDetailView(id: "40")
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color.passageCanvas)
+    .foregroundStyle(Color.passageInk)
+    .navigationTitle("Plan details")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbarBackground(Color.passageCanvas, for: .navigationBar)
+    .toolbar {
+      if access != .unavailable {
+        ToolbarItem(placement: .topBarTrailing) { options }
+      }
+    }
+    .navigationDestination(isPresented: $roster) {
+      if let plan = detail.plan { PlanRoster(plan: plan) }
+    }
+    .task { await reload() }
+    .onChange(of: scene) { _, phase in
+      if phase == .active && !sending && !editing && sheet == nil {
+        Task { await reload() }
+      }
+    }
+    .onChange(of: plans.myPlans.first { $0.id == detail.id }?.status) { before, after in
+      guard !sending else { return }
+      if before != nil && after == nil {
+        revoke()
+      } else if after != detail.plan?.status && !detail.loading {
+        Task { await reload() }
+      }
+    }
+    .onChange(of: account.currentUser?.id) { _, _ in revoke() }
+    .sheet(item: $sheet, onDismiss: { Task { await reload() } }) { item in
+      if let plan = detail.plan, access != .unavailable {
+        switch item {
+        case .share: ManageInvitation(plan: plan)
+        case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: nil)
+        case .proof:
+          PlanPenaltyApprovalRequestView(plan: plan, isPresented: Binding(
+            get: { sheet == .proof }, set: { if !$0 { sheet = nil } }
+          )).interactiveDismissDisabled()
+        }
+      }
+    }
+    .fullScreenCover(isPresented: $editing, onDismiss: { Task { await reload() } }) {
+      if let plan = detail.plan { PlanEditorView(plan: plan) }
+    }
+    .alert(access == .host ? "Delete plan?" : "Leave plan?", isPresented: $confirming) {
+      Button(access == .host ? "Delete plan" : "Leave plan", role: .destructive) {
+        depart()
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      if access == .host { Text("This plan can’t be recovered.") }
+      else { Text(detail.plan?.title ?? "") }
+    }
+    .alert("Couldn’t update the plan", isPresented: Binding(
+      get: { failure != nil }, set: { if !$0 { failure = nil } }
+    ), presenting: failure) { _ in
+      Button("OK", role: .cancel) {}
+    } message: { Text($0) }
+  }
+
+  private var options: some View {
+    Menu {
+      Button("Participants", systemImage: "person.2") { roster = true }
+        .accessibilityIdentifier("plan.showRoster")
+      if access == .host {
+        Button("Share plan", systemImage: "square.and.arrow.up") { sheet = .share }
+        Button("Edit plan", systemImage: "pencil") { editing = true }
+      }
+      Button("Report plan", systemImage: "flag") { sheet = .report }
+        .accessibilityIdentifier("plan.report")
+      if access == .host || access == .guest {
+        Button(access == .host ? "Delete plan" : "Leave plan", role: .destructive) {
+          confirming = true
+        }
+        .accessibilityIdentifier(access == .host ? "plan.delete" : "plan.leave")
+      }
+    } label: {
+      Label("Plan options", systemImage: "ellipsis").frame(minWidth: 44, minHeight: 44)
+    }
+    .accessibilityIdentifier("plan.options")
+    .disabled(sending || detail.loading)
+  }
+
+  private func content(_ plan: Plan) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 18) {
+        PlanDetailLocationCard(plan: plan) { roster = true }
+        PlanDetailPenaltySection(plan: plan, penaltyStatus: penalty)
+      }
+      .padding(20)
+    }
+    .refreshable { await reload() }
+    .safeAreaInset(edge: .bottom) {
+      if access == .host {
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8))
+                                          : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+          Button("Edit plan") { editing = true }
+            .buttonStyle(PassageButtonStyle(.secondary))
+            .accessibilityIdentifier("plan.edit")
+          Button("Share plan") { sheet = .share }
+            .buttonStyle(PassageButtonStyle())
+            .accessibilityIdentifier("plan.share")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color.passageCanvas)
+        .disabled(sending || detail.loading)
+      } else if let penalty, penalty == .required || penalty == .pendingApproval {
+        PlanDetailActionButtonSection(penaltyStatus: penalty) { sheet = .proof }
+      }
+    }
+    .disabled(sending)
+    .overlay { if sending { ProgressView().padding().background(.regularMaterial, in: Circle()) } }
+  }
+
+  private func reload() async {
+    let owner = account.currentUser?.id
+    await detail.load(viewer: owner, read: plans.fetchPlan(id:))
+    guard !Task.isCancelled, owner == account.currentUser?.id, let plan = detail.plan else { return }
+    if plan.status == .completed {
+      let status = await plans.fetchCurrentUserPenaltyStatus(planId: plan.id)
+      if !Task.isCancelled, owner == account.currentUser?.id, detail.plan?.id == plan.id { penalty = status }
+    } else {
+      penalty = nil
+    }
+  }
+
+  private func revoke() {
+    detail.invalidate()
+    roster = false
+    penalty = nil
+    confirming = false
+    sheet = nil
+    editing = false
+  }
+
+  private func depart() {
+    let role = access
+    guard !sending, let plan = detail.plan, role == .host || role == .guest else { return }
+    sending = true
+    Task {
+      defer { sending = false }
+      do {
+        if role == .host { try await plans.deletePlan(id: plan.id) }
+        else { try await plans.leavePlan(id: plan.id) }
+        dismiss()
+      } catch {
+        failure = role == .host ? "Couldn’t delete this plan. Try again." : "Couldn’t leave this plan. Try again."
+        await reload()
+      }
     }
   }
 }

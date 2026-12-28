@@ -58,5 +58,13 @@ extension Plan {
                             || pendingReviewIds?.isEmpty == false)
   }
 
+  enum Access { case host, guest, readOnly, unavailable }
+
+  func access(for viewer: Int?, at now: Date) -> Access {
+    guard let viewer, participants.contains(where: { $0.id == viewer }) else { return .unavailable }
+    guard status == .upcoming && startTime > now else { return .readOnly }
+    return hostId == viewer ? .host : .guest
+  }
+
   var canRoute: Bool { status == .upcoming || status == .ongoing }
 }

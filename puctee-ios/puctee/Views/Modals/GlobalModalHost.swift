@@ -39,34 +39,3 @@ struct GlobalModalHost: View {
     )
   }
 }
-
-// Plan をIDから取得して本番Viewへ受け渡す例（必要なら）
-struct PenaltyApprovalWrapper: View {
-  let planId: Int
-  let userId: Int
-  @Binding var isPresented: Bool
-  
-  @State private var plan: Plan?
-  @State private var isLoading = true
-  
-  var body: some View {
-    Group {
-      if isLoading {
-        ProgressView().padding().background(.ultraThinMaterial).clipShape(RoundedRectangle(cornerRadius: 16))
-      } else {
-        PlanPenaltyApprovalRequestView(plan: plan, isPresented: $isPresented)
-      }
-    }
-    .task {
-      await load()
-    }
-  }
-  
-  private func load() async {
-    do {
-      // 実アプリの取得に置き換え
-      self.plan = try? await PlanService.shared.fetchPlan(id: planId)
-    }
-    self.isLoading = false
-  }
-}
