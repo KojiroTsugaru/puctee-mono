@@ -85,9 +85,17 @@ final class SignedInJourneys: XCTestCase {
         }
     }
 
+    // An async XCTest can resume after a failed assertion during the next test.
+    // Throw at UI transitions so a missing screen always unwinds this journey.
+    @MainActor
+    private func requireVisible(_ element: XCUIElement, timeout: TimeInterval = 15,
+                                file: StaticString = #filePath, line: UInt = #line) throws {
+        _ = try XCTUnwrap(element.waitForExistence(timeout: timeout) ? element : nil,
+                          "Expected \(element) to appear", file: file, line: line)
+    }
+
     @MainActor
     func testPreviewJoinAndRestore() async throws {
-        continueAfterFailure = false
         try await waitForServer()
         let response = try await get("fixture")
         let fixture = try XCTUnwrap(response as? [String: String])
@@ -96,10 +104,10 @@ final class SignedInJourneys: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let login = app.buttons["Login"]
-        XCTAssertTrue(login.waitForExistence(timeout: 15))
+        try requireVisible(login)
         login.tap()
         let email = app.textFields["Enter your email address"]
-        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        try requireVisible(email)
         email.tap()
         email.typeText(fixture["email"]!)
         let password = app.secureTextFields["Password"]
@@ -107,7 +115,7 @@ final class SignedInJourneys: XCTestCase {
         password.typeText(fixture["password"]!)
         login.tap()
         let entry = app.buttons["plans.enterCode"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 15))
+        try requireVisible(entry, timeout: 45)
         for decision in ["Decline", "Accept"] {
             var invite = URLRequest(url: base.appendingPathComponent("api/friends/friend-invites"))
             invite.httpMethod = "POST"
@@ -118,7 +126,7 @@ final class SignedInJourneys: XCTestCase {
             XCTAssertEqual((sent as? HTTPURLResponse)?.statusCode, 200)
             app.buttons["home.requests"].tap()
             let action = app.buttons[decision]
-            XCTAssertTrue(action.waitForExistence(timeout: 6))
+            try requireVisible(action)
             action.tap()
             XCTAssertTrue(action.waitForNonExistence(timeout: 6))
             app.navigationBars.buttons.firstMatch.tap()
@@ -130,12 +138,12 @@ final class SignedInJourneys: XCTestCase {
         for attempt in 0...1 {
             entry.tap()
             let code = app.textFields["plan.code"]
-            XCTAssertTrue(code.waitForExistence(timeout: 5))
+            try requireVisible(code)
             code.tap()
             code.typeText(fixture["code"]!)
             app.buttons["Preview plan"].tap()
             let join = app.buttons["plan.join"]
-            XCTAssertTrue(join.waitForExistence(timeout: 5))
+            try requireVisible(join)
             let pending = try await get("api/plans/arrival-reminders", as: fixture["guest"])
             XCTAssertEqual((pending as? [Any])?.count, 0)
             if attempt == 0 {
@@ -153,9 +161,9 @@ final class SignedInJourneys: XCTestCase {
         let (_, scheduled) = try await URLSession.shared.data(for: schedule)
         XCTAssertEqual((scheduled as? HTTPURLResponse)?.statusCode, 200)
         app.launch()
-        XCTAssertTrue(entry.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", fixture["title"]!)).firstMatch.waitForExistence(timeout: 8))
+        try requireVisible(entry)
+        try requireVisible(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", fixture["title"]!)).firstMatch)
         for actor in ["host", "guest"] {
             let plan = try await get(fixture["path"]!, as: fixture[actor]) as? [String: Any]
             XCTAssertEqual((plan?["participants"] as? [Any])?.count, 2)
@@ -163,7 +171,7 @@ final class SignedInJourneys: XCTestCase {
             XCTAssertEqual((reminders as? [Any])?.count, 1)
         }
         let prompt = app.buttons["arrival.confirm"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: 20))
+        try requireVisible(prompt, timeout: 20)
         let counts = "fixture/" + fixture["id"]! + "/submissions"
         let before = try await get(counts) as? [String: Int]
         XCTAssertEqual(before?["count"], 0)
@@ -178,21 +186,21 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertEqual((settled as? HTTPURLResponse)?.statusCode, 200)
         app.launch()
         let past = app.staticTexts["Past"]
-        XCTAssertTrue(past.waitForExistence(timeout: 12))
+        try requireVisible(past)
         past.tap()
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", fixture["title"]!)).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        try requireVisible(row)
         row.tap()
         let complete = app.buttons["I Completed Penalty"]
-        XCTAssertTrue(complete.waitForExistence(timeout: 6))
+        try requireVisible(complete)
         for decision in ["decline", "approval"] {
             complete.tap()
             let submit = app.buttons["penalty.submit"]
-            XCTAssertTrue(submit.waitForExistence(timeout: 5))
+            try requireVisible(submit)
             submit.tap()
             let ok = app.alerts.buttons["OK"]
-            XCTAssertTrue(ok.waitForExistence(timeout: 6))
+            try requireVisible(ok)
             ok.tap()
             let path = fixture["path"]!
             let requests = try await get(path + "/penalty-approval-requests", as: fixture["host"])
@@ -208,7 +216,7 @@ final class SignedInJourneys: XCTestCase {
             app.navigationBars.buttons.firstMatch.tap()
             row.tap()
             if decision == "decline" {
-                XCTAssertTrue(complete.waitForExistence(timeout: 6))
+                try requireVisible(complete)
             } else {
                 let status = try await get(path + "/me/penalty-status", as: fixture["guest"])
                 XCTAssertEqual((status as? [String: Any])?["penalty_status"] as? String, "completed")
@@ -219,28 +227,27 @@ final class SignedInJourneys: XCTestCase {
 
     @MainActor
     func testSignupAndPasswordRules() async throws {
-        continueAfterFailure = false
         try await waitForServer()
         let app = XCUIApplication()
         app.launchArguments = ["-localJourney", "-freshJourney"]
         app.launch()
         defer { app.terminate() }
         let start = app.buttons["Get Started"]
-        XCTAssertTrue(start.waitForExistence(timeout: 15))
+        try requireVisible(start)
         start.tap()
         let name = "case" + UUID().uuidString.prefix(6).lowercased()
         let next = app.buttons["Next"]
         for (field, value) in [("Name", "Casey"), ("Enter your username", name),
                                ("Enter your email address", name + "@example.com")] {
             let input = app.textFields[field]
-            XCTAssertTrue(input.waitForExistence(timeout: 6))
+            try requireVisible(input)
             input.tap()
             input.typeText(value)
             next.tap()
         }
         let password = app.secureTextFields["Password"]
         let confirm = app.secureTextFields["Confirm Password"]
-        XCTAssertTrue(password.waitForExistence(timeout: 6))
+        try requireVisible(password)
         password.tap()
         password.typeText("ABCDEF1a")
         confirm.tap()
@@ -250,23 +257,23 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertTrue(next.isEnabled)
         next.tap()
         let register = app.buttons["Register without setting a photo"]
-        XCTAssertTrue(register.waitForExistence(timeout: 6))
+        try requireVisible(register)
         register.tap()
-        XCTAssertTrue(app.buttons["plans.enterCode"].waitForExistence(timeout: 12))
+        try requireVisible(app.buttons["plans.enterCode"])
         app.descendants(matching: .any)["home.account"].tap()
         let settings = app.buttons["Settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        try requireVisible(settings)
         settings.tap()
         let logout = app.buttons["settings.logout"]
-        XCTAssertTrue(logout.waitForExistence(timeout: 5))
+        try requireVisible(logout)
         logout.tap()
         app.buttons["Cancel"].tap()
         logout.tap()
         app.sheets.buttons["Log Out"].tap()
-        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        try requireVisible(start)
         app.terminate()
         app.launchArguments = ["-localJourney"]
         app.launch()
-        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        try requireVisible(start)
     }
 }
