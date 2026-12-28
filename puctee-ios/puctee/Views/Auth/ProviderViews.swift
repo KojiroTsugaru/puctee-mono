@@ -93,7 +93,7 @@ struct ProviderFailureView: View {
       VStack(spacing: 14) {
         Image(systemName: "exclamationmark.circle")
           .font(.title)
-          .foregroundStyle(Color.accentColor)
+          .foregroundStyle(Color(.accent))
           .frame(width: 72, height: 72)
           .background(Color.passageWash, in: Circle())
           .accessibilityHidden(true)

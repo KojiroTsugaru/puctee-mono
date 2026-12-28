@@ -1,17 +1,15 @@
 # Puctee
 
-Puctee is a social planning and event management iOS application designed to help users organize and participate in plans with friends, manage invitations, track locations, and build trust within their social circle.
+Puctee helps friends choose a meeting point, share an invitation and check in when the meetup starts.
 
 ## Features
 
--   **User Authentication:** Secure sign-up and login flows.
--   **Plan Creation & Management:** Create, edit, and manage social plans with friends.
--   **Friend Management:** Add, remove, and manage friends within the app.
--   **Notifications:** Receive and manage notifications related to plans and friend requests.
--   **Location Tracking:** Real-time location sharing for participants within a plan (likely opt-in).
--   **Trust Statistics:** Features to build and display trust levels among users.
--   **User Profiles:** View and manage personal profiles and friend lists.
--   **Intuitive UI:** Built with SwiftUI for a modern and responsive user experience.
+-   Sign up and sign in with email, Apple or Google.
+-   Create a plan, reuse a past meeting point and invite friends by link or code.
+-   Preview the meeting point by name and open the map after joining.
+-   Choose whether to share your location with participants during the 15 minutes before a meetup.
+-   See your own trust, streak and lateness. Your record stays private.
+-   Check notifications for friend requests, invitations and proof to review.
 
 ## Technologies Used
 
@@ -29,7 +27,7 @@ To get a local copy up and running, follow these simple steps.
 
 ### Prerequisites
 
--   Xcode (latest stable version recommended)
+-   Xcode 26 or newer with Swift 6.2 or newer. CI uses Xcode 26.3.
 -   macOS
 -   iOS 18.5+ (minimum deployment target)
 
@@ -48,18 +46,16 @@ To get a local copy up and running, follow these simple steps.
     Xcode should automatically resolve any Swift Package Manager dependencies. If not, go to `File > Packages > Resolve Package Versions`.
 
 4.  **Generate the environment settings** from the `puctee-ios` directory.
-    Use public client values from each Supabase project and the matching Google OAuth project.
+    Use public Google OAuth client IDs for each environment.
 
     ```sh
     python3 configure.py <<'JSON'
     {
       "staging": {
-        "project":"<staging project reference>", "key":"<staging publishable key>",
         "google_ios_client_id":"<staging iOS client ID>",
         "google_server_client_id":"<staging web client ID>"
       },
       "production": {
-        "project":"tfpaghmrfsmdllfajdfu", "key":"<production publishable or anon key>",
         "google_ios_client_id":"<production iOS client ID>",
         "google_server_client_id":"<production web client ID>"
       }
@@ -70,8 +66,8 @@ To get a local copy up and running, follow these simple steps.
     This generates the ignored `BuildEnvironment.swift`, `GoogleStaging.xcconfig`
     and `GoogleProduction.xcconfig` in `puctee/Environment`. Preserve existing
     settings before regenerating. Omit either configuration to disable that build.
-    Use the key from the same project as its reference. Opaque publishable keys
-    have no locally readable project ID. Never supply a server key.
+    The app uses the API for storage and live location. Existing `project`
+    and `key` values are ignored. Never supply a server secret.
 
     Debug shows a STAGING badge and uses the staging Railway API and sandbox APNs.
     Release uses production and distribution APNs. Both use `com.ktsugaru.puctee`.
@@ -114,7 +110,7 @@ Once the application is running on a simulator or device:
 -   `puctee/Assets.xcassets/`: Contains all image assets and app icons.
 -   `puctee/Entities/`: Core data models for the application (e.g., `Plan`, `User`, `Location`).
 -   `puctee/Environment/`: Environment-specific configurations.
--   `puctee/Mock/`: Sample data for development and testing.
+-   `pucteeTests/` and `pucteeUITests/` exercise the app with synthetic data. See the [journey test plan](../TEST_PLAN.md) for fixture setup and signed-device checks.
 -   `puctee/Utils/`: Utility classes including networking, keychain management, and managers for various app functionalities.
 -   `puctee/Views/`: SwiftUI views organized by feature (e.g., `Auth`, `Home`, `PlanEditor`, `Profile`).
 

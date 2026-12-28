@@ -49,7 +49,7 @@ struct AuthRootView: View {
           }
           Spacer(minLength: compact ? 0 : 8)
           if let message = vm.error {
-            Text(message).font(.subheadline).foregroundStyle(Color.accentColor)
+            Text(message).font(.subheadline).foregroundStyle(Color(.accent))
               .accessibilityIdentifier("auth.error")
           }
           if let work = vm.work {
@@ -103,14 +103,14 @@ struct AuthRootView: View {
   private var tagline: AttributedString {
     var line = AttributedString(localized: "See you\nat **10:30.**")
     for run in line.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
-      line[run.range].foregroundColor = .accentColor
+      line[run.range].foregroundColor = Color(.accent)
     }
     return line
   }
 
   @ViewBuilder private var loginLabel: some View {
     Text("Already have an account?").foregroundStyle(Color.passageSecondary).font(.subheadline)
-    Text("Log in").foregroundStyle(Color.accentColor).font(.subheadline.bold())
+    Text("Log in").foregroundStyle(Color(.accent)).font(.subheadline.bold())
   }
 }
 
@@ -144,7 +144,7 @@ private struct WelcomeTicket: View {
         }
         Text("Hachikō Exit").font(.headline)
         Spacer(minLength: 0)
-        Image(systemName: "mappin.circle").foregroundStyle(Color.accentColor)
+        Image(systemName: "mappin.circle").foregroundStyle(Color(.accent))
       }
       .padding(.vertical, compact ? 6 : 11)
       .padding(.horizontal, 20)

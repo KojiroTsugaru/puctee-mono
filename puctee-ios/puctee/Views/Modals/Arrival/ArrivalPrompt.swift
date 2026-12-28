@@ -98,14 +98,14 @@ struct ArrivalNotice: View {
       VStack(spacing: 18) {
         Text("Arrival check-in").font(.title2.bold()).accessibilityAddTraits(.isHeader)
         Text(notice.text).foregroundStyle(Color.passageSecondary)
-        if notice.settings, let url = URL(string: UIApplication.openSettingsURLString) {
+        if notice.settings != nil, let url = URL(string: UIApplication.openSettingsURLString) {
           Button("Open Settings") {
-            arrivals.dismissNotice(notice.id)
+            arrivals.dismissNotice(notice.id, openingSettings: true)
             openURL(url)
           }.buttonStyle(PassageButtonStyle())
         }
         Button("Close") { arrivals.dismissNotice(notice.id) }
-          .buttonStyle(PassageButtonStyle(notice.settings ? .quiet : .primary))
+          .buttonStyle(PassageButtonStyle(notice.settings != nil ? .quiet : .primary))
       }
     }
   }

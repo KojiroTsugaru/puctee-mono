@@ -1,0 +1,3 @@
+"NSLocationWhenInUseUsageDescription" = "Puctee uses your location to find a meeting point, check you in when you confirm, and share your location with participants when you turn on sharing.";
+"NSLocationAlwaysAndWhenInUseUsageDescription" = "For plans where you turn on sharing, Puctee can share your location with participants even in the background during the 15 minutes before the start.";
+"ArrivalCheckIn" = "Puctee needs your precise location to verify that you’re within 100 meters of the meetup pin for this check-in.";

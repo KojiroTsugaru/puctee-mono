@@ -1,27 +1,15 @@
 """Generate the app's ignored Swift settings from public client values only."""
-import base64
 import json
 from pathlib import Path
 import re
 import sys
 
-PRODUCTION = "tfpaghmrfsmdllfajdfu"
-LEGACY_LOCATION = "qxgzeceqwpffzzpuygtm"
 HOSTS = {"staging": "puctee-mono-staging-1", "production": "puctee-backend-production"}
 
 
 def render(name, values):
     if not values:
         return f'#error("Missing {name} settings. Run configure.py")'
-    ref, key = values["project"], values["key"]
-    if ref == LEGACY_LOCATION or not re.fullmatch("[a-z]{20}", ref) or (ref == PRODUCTION) != (name == "production"):
-        raise ValueError("Unexpected project")
-    if not re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{20,}", key):
-        if not re.fullmatch(r"eyJ[\w-]+\.[\w-]+\.[\w-]+", key, re.ASCII):
-            raise ValueError("Expected a Supabase publishable or anon key")
-        claims = json.loads(base64.urlsafe_b64decode(key.split(".")[1] + "==="))
-        if claims.get("role") != "anon" or claims.get("ref") != ref:
-            raise ValueError("Wrong client role or project")
     return f'''  #if DEBUG && targetEnvironment(simulator)
   static let localJourney = ProcessInfo.processInfo.arguments.contains("-localJourney")
   #else
@@ -30,10 +18,6 @@ def render(name, values):
   static let name = localJourney ? "journey" : "{name}"
   enum API {{
     static let baseURL = localJourney ? "http://127.0.0.1:18765/api/" : "https://{HOSTS[name]}.up.railway.app/api/"
-  }}
-  enum Supabase {{
-    static let supabaseUrl = URL(string: "https://{ref}.supabase.co")!
-    static let supabaseKey = "{key}"
   }}'''
 
 

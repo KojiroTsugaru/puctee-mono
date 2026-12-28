@@ -27,7 +27,7 @@ struct UserProfileFriendListCell: View {
       ProfilePortrait(user: user)
       VStack(alignment: .leading, spacing: 3) {
         Text(user.displayName).font(.headline)
-        Text("@\(user.username)").font(.subheadline).foregroundStyle(Color.passageSecondary)
+        Text(verbatim: "@\(user.username)").font(.subheadline).foregroundStyle(Color.passageSecondary)
         if let role { Text(role).font(.caption.bold()).foregroundStyle(Color(.accent)) }
       }
       Spacer(minLength: 0)

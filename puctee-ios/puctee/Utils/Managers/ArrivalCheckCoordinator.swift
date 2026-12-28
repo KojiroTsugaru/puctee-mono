@@ -38,6 +38,7 @@ struct ArrivalEvents {
   private(set) var background = true
   private(set) var openedAt: Date?
   var taps: [ArrivalReminder] = []
+  var returningFromSettings: ArrivalReminder?
   private(set) var offered: [Int: Date] = [:]
 
   mutating func retry(_ reminder: ArrivalReminder) {
@@ -51,6 +52,10 @@ struct ArrivalEvents {
     } else if phase == .active && background {
       background = false
       openedAt = now
+      if let reminder = returningFromSettings {
+        returningFromSettings = nil
+        if offered[reminder.planId] == reminder.startTime { retry(reminder) }
+      }
       return true
     }
     return false
@@ -119,14 +124,17 @@ final class ArrivalCheckCoordinator: ObservableObject {
   struct Notice: Identifiable {
     let id = UUID()
     let text: String
-    let settings: Bool
+    let settings: ArrivalReminder?
   }
   @Published private(set) var notice: Notice?
-  private func showNotice(_ text: String.LocalizationValue, settings: Bool = false) {
+  private func showNotice(_ text: String.LocalizationValue, settings: ArrivalReminder? = nil) {
     notice = Notice(text: String(localized: text), settings: settings)
   }
 
-  func dismissNotice(_ id: UUID) {
+  func dismissNotice(_ id: UUID, openingSettings: Bool = false) {
+    // Only an explicit trip to Settings may offer this check-in again.
+    // Returning from the system permission dialog also refreshes plans.
+    if openingSettings, notice?.id == id { events.returningFromSettings = notice?.settings }
     // A late dismissal must never clear a newer notice.
     DispatchQueue.main.async { [weak self] in
       guard self?.notice?.id == id else { return }
@@ -141,7 +149,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
   }
   private var events = ArrivalEvents()
   private var checks: [Int: Task<Void, Never>] = [:]
-  private var finished = Set<Int>()
+  private(set) var finished = Set<Int>()
   private var refreshTask: Task<Void, Never>?
 
   struct Reading: Equatable {
@@ -407,8 +415,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           if !reminder.contains(Date()) {
             showNotice("The check-in window closed before we could get your location.")
           } else if case LocationManager.LocationError.notAuthorized = error {
-            events.retry(reminder)
-            showNotice("To check in, enable Location Services and allow Puctee to use your location while using the app in Settings. Return within one minute of the start.", settings: true)
+            showNotice("To check in, enable Location Services and allow Puctee to use your location while using the app in Settings. Return within one minute of the start.", settings: reminder)
           } else {
             let failure = error as? CheckInLocation.Failure ?? .noUpdates
             offerRetry(reminder, failure.guidance)

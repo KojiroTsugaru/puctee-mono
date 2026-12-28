@@ -358,7 +358,8 @@ struct CheckInConsentTests {
   @Test func deniedLocationShowsSettingsGuidanceWithoutSubmitting() async throws {
     let plan = ArrivalReminder(planId: 313, userId: 876, title: "Lunch",
                                startTime: Date().addingTimeInterval(-10))
-    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+    var loads = 0
+    let checks = ArrivalCheckCoordinator(loadReminders: { loads += 1; return [plan] }, locate: { _ in
       throw LocationManager.LocationError.notAuthorized
     }, submit: { _, _ in
       Issue.record("Check-in submitted without location permission")
@@ -373,6 +374,13 @@ struct CheckInConsentTests {
     for _ in 0..<50 where checks.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
     let notice = try #require(checks.notice)
     #expect(notice.text.contains("Settings"))
+    // Dismissing iOS permission UI makes the scene active, which reloads the schedule.
+    checks.sceneChanged(.inactive)
+    checks.sceneChanged(.active)
+    checks.refresh()
+    for _ in 0..<50 where loads < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads == 2)
+    #expect(checks.prompts.isEmpty)
     checks.dismissNotice(UUID())
     await Task.yield()
     #expect(checks.notice?.id == notice.id)
@@ -380,6 +388,28 @@ struct CheckInConsentTests {
     #expect(checks.notice?.id == notice.id)
     for _ in 0..<50 where checks.notice != nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(checks.notice == nil)
+    checks.sceneChanged(.background)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where loads < 3 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads == 3)
+    #expect(checks.prompts.isEmpty)
+
+    // An explicit inbox retry can still open Settings. Only returning from
+    // that trip should offer fresh consent, never submit a reading on its own.
+    checks.reopen(plan)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(checks.prompts == [plan])
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<50 where checks.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let next = try #require(checks.notice)
+    checks.dismissNotice(next.id, openingSettings: true)
+    checks.refresh()
+    for _ in 0..<50 where loads < 5 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads == 5 && checks.prompts.isEmpty)
+    checks.sceneChanged(.background)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.prompts == [plan] && checks.notice == nil)
   }
 
   @Test(arguments: [true, false])
@@ -452,6 +482,32 @@ struct PassageAppearanceTests {
         let rgb = [r, g, b].reduce(0) { $0 * 256 + Int(($1 * 255).rounded()) }
         #expect(rgb == (style == .light ? light : dark))
         #expect(a == 1)
+      }
+    }
+  }
+
+  @MainActor @Test func secondaryActionsUseTheTicketsAppearance() throws {
+    // A dark sheet can be hosted by a light scene and vice versa. Inspect
+    // a solid foreground sample, independent of fonts or translated labels.
+    for style in [PassageButtonStyle.Kind.quiet, .secondary] {
+      for scheme in [ColorScheme.light, .dark] {
+        let action = Button {} label: { Rectangle().frame(width: 16, height: 16) }
+          .buttonStyle(PassageButtonStyle(style)).frame(width: 100, height: 60)
+          .background(Color.passageTicket)
+          .environment(\.colorScheme, scheme)
+        let image = try #require(ImageRenderer(content: action).cgImage)
+        let sample = try #require(image.cropping(to: CGRect(x: 50, y: 30, width: 1, height: 1)))
+        var rgba = [UInt8](repeating: 0, count: 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+          let context = try #require(CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                               bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+          context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let expected: [Int] = scheme == .dark ? [255, 172, 134] : [163, 67, 38]
+        let actual = rgba.prefix(3).map(Int.init)
+        #expect(zip(actual, expected).allSatisfy { abs($0 - $1) <= 2 },
+                "\(style) in \(scheme) produced \(actual), expected \(expected)")
       }
     }
   }

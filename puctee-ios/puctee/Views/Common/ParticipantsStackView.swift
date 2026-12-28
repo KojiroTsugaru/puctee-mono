@@ -28,7 +28,7 @@ struct ParticipantsStackView: View {
           .overlay(Circle().stroke(Color.passageTicket, lineWidth: 1))
       }
       if participants.count > 3 {
-        Text("+\(participants.count - 3)")
+        Text(verbatim: "+\(participants.count - 3)")
           .font(.caption2.bold().monospacedDigit())
           .lineLimit(1)
           .minimumScaleFactor(0.5)

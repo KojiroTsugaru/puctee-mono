@@ -12,11 +12,9 @@ func recordScreen<Content: View>(_ content: Content, named name: String,
   let host = UIHostingController(rootView: content.environment(\.colorScheme, scheme))
   window.frame = CGRect(origin: .zero, size: size)
   window.rootViewController = host
-  window.isHidden = false
-  defer {
-    window.isHidden = true
-    window.rootViewController = nil
-  }
+  // UIKit-backed controls need a scene, but presenting a second window
+  // for a single layout pass interrupts appearance transitions in the test host.
+  defer { window.rootViewController = nil }
   let view = try #require(host.view)
   view.frame = window.bounds
   window.layoutIfNeeded()

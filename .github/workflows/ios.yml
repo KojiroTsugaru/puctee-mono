@@ -10,8 +10,11 @@ jobs:
   ios:
     # Give reruns a separate pool when GitHub cannot allocate an Arm runner.
     runs-on: ${{ github.run_attempt == '1' && 'macos-15' || 'macos-15-intel' }}
-    # The Intel fallback can take 36 minutes including simulator boot and teardown.
-    timeout-minutes: 60
+    # The complete journey suite also runs on the slower Intel fallback.
+    timeout-minutes: 120
+    env:
+      # Both runner images default to Swift 6.1. Isolated deinit needs 6.2.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
       run:
         working-directory: puctee-ios
@@ -31,16 +34,18 @@ jobs:
           python3 -m unittest test_configure
           python3 configure.py <<'JSON'
           {
-            "staging": {"project":"abcdefghijklmnopqrst","key":"sb_publishable_abcdefghijklmnopqrstuv",
+            "staging": {
               "google_ios_client_id":"100000000001-simulatorios.apps.googleusercontent.com",
               "google_server_client_id":"100000000001-simulatorserver.apps.googleusercontent.com"},
-            "production": {"project":"tfpaghmrfsmdllfajdfu","key":"sb_publishable_zyxwvutsrqponmlkjihgf",
+            "production": {
               "google_ios_client_id":"100000000002-simulatorios.apps.googleusercontent.com",
               "google_server_client_id":"100000000002-simulatorserver.apps.googleusercontent.com"}
           }
           JSON
       - name: Boot iOS 18.5 simulator
         run: |
+          xcodebuild -version
+          xcrun swift --version
           device=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-18-5"]

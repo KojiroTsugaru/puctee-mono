@@ -51,6 +51,10 @@ struct pucteeApp: App {
   @Environment(\.scenePhase) private var scenePhase
   @State private var wasBackgrounded = false
    
+    private var activeArrivalIDs: Set<Int> {
+      Set(planManager.myPlans.lazy.filter { $0.canRoute && $0.arrivalEnabled != false }.map(\.id))
+    }
+
     private var boundary: Date? {
       guard scenePhase == .active, accountManager.currentUser != nil else { return nil }
       return planManager.schedule(at: planManager.scheduleTime, reminders: arrivals.scheduledPlanIDs).nextBoundary
@@ -61,6 +65,7 @@ struct pucteeApp: App {
             VStack(spacing: 0) {
               #if DEBUG
               Text("STAGING")
+                .accessibilityIdentifier("STAGING")
                 .font(.caption2.bold())
                 .foregroundStyle(.black)
                 .padding(.horizontal, 6)
@@ -117,6 +122,19 @@ struct pucteeApp: App {
                     .environmentObject(arrivals)
                     .environmentObject(modal)
                     .environmentObject(deepLink)
+                }
+              }
+              .onChange(of: activeArrivalIDs) { previous, current in
+                // The worker can settle a missed check-in while this app is
+                // away. Leaving a plan, cancellation and the initial history
+                // load do not affect trust. Presented results refresh below.
+                guard let owner = accountManager.currentUser?.id, !previous.isSubset(of: current),
+                      planManager.myPlans.contains(where: {
+                        $0.status == .completed && previous.contains($0.id) && !arrivals.finished.contains($0.id)
+                      }) else { return }
+                Task {
+                  guard accountManager.currentUser?.id == owner else { return }
+                  await trustStatsManager.fetchTrustStats(for: accountManager, refresh: true)
                 }
               }
               .onChange(of: arrivals.resultRevision) { _, _ in

@@ -72,7 +72,7 @@ struct AuthForm<Fields: View, Actions: View>: View {
           VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
               ForEach(1...5, id: \.self) { index in
-                Capsule().fill(index <= step ? Color.accentColor : .passageTrack)
+                Capsule().fill(index <= step ? Color(.accent) : .passageTrack)
                   .frame(height: 4)
               }
             }

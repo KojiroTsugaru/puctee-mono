@@ -122,21 +122,3 @@ struct PenaltyApprovalRequestResponse: Identifiable, Codable, Equatable {
   let createdAt: Date
   let updatedAt: Date?
 }
-
-struct ValidationResponse: Codable {
-  let valid: Bool
-  let userInfo: UserInfo?
-  let error: String?
-  
-  struct UserInfo: Codable {
-    let userId: Int
-    let displayName: String
-    let profileImageUrl: String?
-    
-    enum CodingKeys: String, CodingKey {
-      case userId = "user_id"
-      case displayName = "display_name"
-      case profileImageUrl = "profile_image_url"
-    }
-  }
-}

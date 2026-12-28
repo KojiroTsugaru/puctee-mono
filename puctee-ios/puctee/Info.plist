@@ -13,6 +13,10 @@
 		<key>UIImageName</key>
 		<string>PassageMark</string>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Puctee uses your location to find a meeting point, check you in when you confirm, and share your location with participants when you turn on sharing.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>For plans where you turn on sharing, Puctee can share your location with participants even in the background during the 15 minutes before the start.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>ArrivalCheckIn</key>
@@ -37,27 +41,6 @@
 	<array>
 		<string>comgooglemaps</string>
 	</array>
-	<key>NSAllowsArbitraryLoads</key>
-	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict/>
-	<key>UIApplicationSceneManifest</key>
-	<dict>
-		<key>UIApplicationSupportsMultipleScenes</key>
-		<true/>
-		<key>UISceneConfigurations</key>
-		<dict>
-			<key>UIWindowSceneSessionRoleApplication</key>
-			<array>
-				<dict>
-					<key>UISceneConfigurationName</key>
-					<string>Default Configuration</string>
-					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
-				</dict>
-			</array>
-		</dict>
-	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

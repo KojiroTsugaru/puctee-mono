@@ -41,7 +41,9 @@ struct HomeView: View {
             .padding(.vertical, 12)
           }
           .refreshable { await load(refresh: true) }
-          .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !showSidebar { dock }
+          }
         }
         .disabled(showSidebar)
         .accessibilityHidden(showSidebar)
@@ -54,7 +56,7 @@ struct HomeView: View {
               showSidebar = false
               accountDestination = destination
             }
-            .frame(width: min(310, geometry.size.width - 36))
+            .frame(width: typeSize.isAccessibilitySize ? geometry.size.width - 28 : min(310, geometry.size.width - 36))
             .transition(reduceMotion ? .identity : .move(edge: .leading))
           }
         }

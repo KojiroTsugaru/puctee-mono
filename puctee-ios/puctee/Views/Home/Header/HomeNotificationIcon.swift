@@ -25,6 +25,7 @@ struct HomeNotificationIcon: View {
             .overlay(Circle().stroke(Color.passageCanvas, lineWidth: 2))
         }
       }
+      .dynamicTypeSize(...DynamicTypeSize.xxLarge)
       .accessibilityHidden(true)
   }
 }

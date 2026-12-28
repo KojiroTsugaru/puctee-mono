@@ -12,7 +12,7 @@ struct AccountPhotoButton: View {
       ProfilePortrait(user: user, size: size)
         .overlay(alignment: .bottomTrailing) {
           Image(systemName: "plus")
-            .font(.caption.bold()).foregroundStyle(Color.passageOnAccent)
+            .font(.system(size: 13, weight: .bold)).foregroundStyle(Color.passageOnAccent)
             .frame(width: 26, height: 26)
             .background(Color(.accent), in: Circle())
             .overlay(Circle().stroke(Color.passageTicket, lineWidth: 2))

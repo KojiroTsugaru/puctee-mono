@@ -12,7 +12,7 @@ struct SignupPasswordView: View {
         .textContentType(.newPassword)
         .submitLabel(.next).onSubmit(advance)
       if !vm.confirmation.isEmpty && !vm.matches {
-        Text("The passwords don’t match.").foregroundStyle(Color.accentColor)
+        Text("The passwords don’t match.").foregroundStyle(Color(.accent))
           .accessibilityIdentifier("signup.mismatch")
       }
     } actions: {

@@ -178,30 +178,3 @@ extension PlanService {
     return try SnakeCaseJSONDecoder().decode(Result.self, from: data)
   }
 }
-
-// MARK: Websocket
-
-extension PlanService {
-  // APIエンドポイントを呼び出してユーザーが本当にプランに存在するか検証
-  func validateAccess(planId: Int, userId: Int) async throws -> Bool {
-    let urlString = Env.API.baseURL + "plans/plans/location/validate-location-share"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    
-    let body = [
-      "plan_id": planId,
-      "user_id": userId
-    ]
-    
-    request.httpBody = try JSONSerialization.data(withJSONObject: body)
-    
-    let (data, _) = try await APIClient.shared.request(for: request)
-    let response = try SnakeCaseJSONDecoder().decode(ValidationResponse.self, from: data)
-    return response.valid
-  }
-}

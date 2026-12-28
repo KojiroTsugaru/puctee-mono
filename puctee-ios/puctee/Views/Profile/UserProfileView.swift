@@ -134,7 +134,7 @@ struct UserProfileView: View {
             ProgressView()
           }
         } else {
-          Text("@\(user.username)").foregroundStyle(Color.passageSecondary)
+          Text(verbatim: "@\(user.username)").foregroundStyle(Color.passageSecondary)
         }
       }
     }

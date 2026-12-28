@@ -438,3 +438,4 @@
 "You blocked this person." = "このユーザーをブロックしています。";
 "Profile unavailable" = "プロフィールを表示できません";
 "Check the plan name, meeting point, time and penalty." = "予定名、集合場所、日時、ペナルティを確認してください。";
+"STAGING" = "テスト環境";

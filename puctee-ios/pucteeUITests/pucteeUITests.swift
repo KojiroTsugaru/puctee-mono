@@ -131,6 +131,7 @@ final class SignedInJourneys: XCTestCase {
         let badge = app.staticTexts["STAGING"]
         try requireVisible(mark)
         try requireVisible(badge)
+        XCTAssertEqual(badge.label, "テスト環境")
         XCTAssertFalse(mark.frame.intersects(badge.frame))
         capture(app, "welcome-largest-ja")
     }
@@ -159,6 +160,42 @@ final class SignedInJourneys: XCTestCase {
             capture(app, "actions-large-" + language)
             app.terminate()
         }
+    }
+
+    @MainActor
+    func testAccessibleFormFieldsAndDismissal() throws {
+        let app = XCUIApplication()
+        app.launchJourney(fresh: true, language: "ja")
+        defer { app.terminate() }
+        let login = app.buttons["auth.login"]
+        try tapReachable(login, in: app)
+        let email = app.textFields["login.email"], password = app.secureTextFields["login.password"]
+        try requireVisible(email)
+        try requireVisible(password)
+        XCTAssertLessThanOrEqual(email.frame.maxY, password.frame.minY)
+        for (control, label) in [(email, "メールアドレス"), (password, "パスワード")] {
+            XCTAssertEqual(control.label, label)
+            assertTarget(control)
+        }
+        XCTAssertFalse(app.buttons["login.submit"].isEnabled)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
+        email.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        email.typeText("test")
+        XCTAssertEqual(email.label, "メールアドレス")
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(login)
+        try tapReachable(app.buttons["auth.enterCode"], in: app)
+        let entry = app.textFields["plan.code"]
+        try requireVisible(entry)
+        XCTAssertEqual(entry.label, "招待コード")
+        assertTarget(entry)
+        XCTAssertFalse(app.buttons["plan.preview"].isEnabled)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
+        try tapReachable(app.buttons["plan.cancel"], in: app)
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 8))
+        try tapReachable(login, in: app)
+        try requireVisible(email)
+        XCTAssertTrue(email.isHittable)
     }
 
     @MainActor
@@ -463,6 +500,54 @@ final class SignedInJourneys: XCTestCase {
         let map = app.maps.firstMatch
         try requireVisible(map)
         map.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.45)).tap()
+    }
+
+    @MainActor
+    private func assertTarget(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(element.label.isEmpty, element.identifier, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.height, 44, element.identifier, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(element.frame.width, 44, element.identifier, file: file, line: line)
+    }
+
+    @MainActor
+    func testEditorAccessibilityAndSearchLabels() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/schedule")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try requireVisible(app.buttons["schedule.ticket"])
+        for id in ["schedule.upcoming", "schedule.past", "schedule.ticket", "plan.route"] {
+            assertTarget(app.buttons[id])
+        }
+        try tapReachable(app.buttons["plans.create"], in: app)
+        let location = app.buttons["editor.location"]
+        let title = app.textFields["editor.title"]
+        try requireVisible(location)
+        try requireVisible(title)
+        XCTAssertLessThanOrEqual(location.frame.maxY, title.frame.minY)
+        for id in ["location", "date", "time", "addPenalty", "submit"] {
+            assertTarget(app.buttons["editor." + id])
+        }
+        assertTarget(title)
+        XCTAssertEqual(title.label, "Plan name")
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
+        try tapReachable(app.buttons["editor.addPenalty"], in: app)
+        try requireVisible(app.textFields["editor.penalty"])
+        assertTarget(app.textFields["editor.penalty"])
+        let remove = app.buttons["editor.removePenalty"]
+        assertTarget(remove)
+        try tapReachable(remove, in: app)
+        try tapReachable(location, in: app)
+        let search = app.textFields["picker.search"]
+        try requireVisible(search)
+        XCTAssertEqual(search.label, "Search stations or places")
+        search.tap()
+        search.typeText("Park\n")
+        try requireVisible(app.buttons["picker.clear"])
+        XCTAssertEqual(search.label, "Search stations or places")
+        assertTarget(app.buttons["picker.clear"])
     }
 
     @MainActor
@@ -810,7 +895,7 @@ final class SignedInJourneys: XCTestCase {
         let all = app.descendants(matching: .any)
         try requireVisible(all["preview.title"])
         XCTAssertEqual(all["preview.title"].label, fixture["title"])
-        XCTAssertTrue(all["preview.host"].label.contains("alex"))
+        XCTAssertTrue(all["preview.host"].label.contains(fixture["hostName"] ?? "alex"))
         XCTAssertTrue(all["preview.place"].label.contains("Park"))
         XCTAssertTrue(all["preview.penalty"].label.contains("Coffee"))
         XCTAssertFalse(all["preview.start"].label.isEmpty)
@@ -911,6 +996,17 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertTrue(anyone.wait(for: \.isSelected, toEqual: true, timeout: 8))
         let opened = try await get(path + "/share", as: owner) as? [String: Any]
         XCTAssertEqual(opened?["friends_only"] as? Bool, false)
+        // Exercise each native share sheet. Do not copy or send the credential.
+        for id in ["share.link", "share.sendCode"] {
+            try tapReachable(app.buttons[id], in: app)
+            let close = app.buttons["Close"].firstMatch
+            try requireVisible(close)
+            XCTAssertTrue(close.isHittable)
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+            try requireVisible(code)
+            XCTAssertTrue(code.label == first && anyone.isSelected)
+        }
         let revoke = app.buttons["share.revoke"]
         try tapReachable(revoke, in: app)
         app.alerts.buttons["Cancel"].tap()
@@ -1008,6 +1104,69 @@ final class SignedInJourneys: XCTestCase {
         let counts = try await get("fixture/" + fixture["id"]! + "/submissions") as? [String: Int]
         XCTAssertEqual(counts?["count"], 0)
     }
+
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testCheckInRequestsLocationAfterConsentAndHandlesDenial() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let clock = "fixture/" + (try XCTUnwrap(fixture["id"]))
+        let app = XCUIApplication()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.resetAuthorizationStatus(for: .location)
+        defer {
+            app.terminate()
+            app.resetAuthorizationStatus(for: .location)
+        }
+        try signIn(app, fixture: fixture)
+        XCUIDevice.shared.press(.home)
+        try await mutate(clock + "/schedule")
+        app.activate()
+        let confirm = app.buttons["arrival.confirm"]
+        try requireVisible(confirm, timeout: 25)
+        let permission = system.alerts.firstMatch
+        XCTAssertFalse(permission.exists)
+        try tapReachable(confirm, in: app)
+        try requireVisible(permission, timeout: 8)
+        let explanation = permission.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@",
+                        "check you in when you confirm", "チェックインを確定するとき")
+        ).firstMatch
+        XCTAssertTrue(explanation.exists)
+        let deny = permission.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow", "許可しない"])
+        ).firstMatch
+        try requireVisible(deny, timeout: 4)
+        deny.tap()
+        let settings = app.buttons["Open Settings"]
+        try requireVisible(settings)
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertFalse(confirm.exists)
+        capture(app, "arrival-denied")
+        try tapReachable(app.buttons["Close"], in: app)
+        XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(permission.exists || confirm.exists)
+
+        // Request another attempt from the inbox and follow the real Settings
+        // handoff. Returning, even without changing access, still needs consent.
+        try tapReachable(app.buttons["home.requests"], in: app)
+        let row = app.buttons["inbox.arrival." + (try XCTUnwrap(fixture["id"]))]
+        try tapReachable(row, in: app)
+        try tapReachable(confirm, in: app)
+        try tapReachable(settings, in: app)
+        let preferences = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(preferences.wait(for: .runningForeground, timeout: 8))
+        app.activate()
+        try requireVisible(confirm)
+        XCTAssertFalse(permission.exists || settings.exists)
+        try tapReachable(app.buttons["arrival.decline"], in: app)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        let counts = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(counts?["count"], 0)
+        XCTAssertEqual(counts?["reads"], 0)
+    }
+    #endif
 
     @MainActor
     func testArrivalOverEditorAndInvitationRetainsDraft() async throws {
@@ -1506,6 +1665,7 @@ final class SignedInJourneys: XCTestCase {
         let field = app.textFields["people.query"]
         try requireVisible(field)
         XCTAssertGreaterThanOrEqual(field.frame.height, 44)
+        XCTAssertEqual(field.label, "Name or username")
         try requireVisible(app.staticTexts["people.start"])
         capture(app, "people-start")
         field.tap()
@@ -1728,7 +1888,7 @@ final class SignedInJourneys: XCTestCase {
             XCTAssertGreaterThanOrEqual(control.frame.height, 44)
             XCTAssertGreaterThanOrEqual(control.frame.width, 44)
         }
-        XCTAssertFalse(app.buttons["plans.create"].isHittable)
+        XCTAssertFalse(app.buttons["plans.create"].exists)
     }
 
     @MainActor
@@ -2132,6 +2292,290 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func switchAccount(_ app: XCUIApplication, to credentials: [String: String]) throws {
+        try accountMenu(app)
+        try tapReachable(app.buttons["account.settings"], in: app)
+        try tapReachable(app.buttons["settings.logout"], in: app)
+        try tapReachable(app.sheets.buttons["Log Out"], in: app)
+        try requireVisible(app.buttons["auth.login"])
+        XCTAssertFalse(app.buttons["home.summary"].exists || app.buttons["review.approve"].exists)
+        try submitCredentials(app, fixture: credentials)
+        try requireVisible(app.buttons["plans.enterCode"], timeout: 30)
+    }
+
+    /// Create from a real completed visit. Keep the share code in memory
+    /// and compare rather than printing either pin in assertion failures.
+    @MainActor
+    private func repeatMeetup(_ app: XCUIApplication, visit: String, owner: String) async throws -> [String: String] {
+        try tapReachable(app.buttons["plans.create"], in: app)
+        let location = app.buttons["editor.location"]
+        try tapReachable(location, in: app)
+        let saved = app.buttons["history." + visit]
+        try revealVisit(saved, in: app)
+        try tapReachable(saved, in: app)
+        XCTAssertTrue(saved.isSelected)
+        try tapReachable(app.buttons["picker.use"], in: app)
+        try requireVisible(location)
+        XCTAssertTrue(location.label.contains("Park"))
+        let title = app.textFields["editor.title"]
+        try tapReachable(title, in: app)
+        title.typeText("Return walk\n")
+        try tapReachable(app.buttons["editor.addPenalty"], in: app)
+        let penalty = app.textFields["editor.penalty"]
+        try tapReachable(penalty, in: app)
+        penalty.typeText("Coffee\n")
+        let save = app.buttons["editor.submit"]
+        try tapReachable(save, in: app)
+        try tapReachable(app.buttons["created.close"], in: app)
+        let edit = app.buttons["plan.edit"]
+        try requireVisible(edit)
+        let reminders = try await get("api/plans/arrival-reminders", as: owner) as? [[String: Any]]
+        XCTAssertEqual(reminders?.count, 1)
+        let id = try XCTUnwrap(reminders?.first?["plan_id"] as? Int)
+        XCTAssertNotEqual(String(id), visit)
+        try await assertSavedPlace(id, matches: visit, name: "Park", account: owner)
+        edit.tap()
+        try requireVisible(location)
+        XCTAssertTrue(location.label.contains("Park"))
+        try tapReachable(title, in: app)
+        title.typeText(" together\n")
+        try tapReachable(save, in: app)
+        let revised = "Return walk together"
+        try requireVisible(app.staticTexts[revised])
+        let path = "api/plans/\(id)"
+        let plan = try await get(path, as: owner) as? [String: Any]
+        XCTAssertEqual(plan?["title"] as? String, revised)
+        XCTAssertEqual((plan?["participants"] as? [Any])?.count, 1)
+        XCTAssertEqual((plan?["penalties"] as? [[String: Any]])?.first?["content"] as? String, "Coffee")
+        try await assertSavedPlace(id, matches: visit, name: "Park", account: owner)
+        try tapReachable(app.buttons["plan.share"], in: app)
+        try tapReachable(app.buttons["share.anyone"], in: app)
+        XCTAssertTrue(app.buttons["share.anyone"].wait(for: \.isSelected, toEqual: true, timeout: 8))
+        let access = try await get(path + "/share", as: owner) as? [String: Any]
+        let code = try XCTUnwrap(access?["code"] as? String)
+        XCTAssertTrue(code.count == 16 && app.staticTexts["share.code"].label == code)
+        try tapReachable(app.buttons["share.done"], in: app)
+        try requireVisible(edit)
+        app.navigationBars.buttons.firstMatch.tap()
+        let ticket = app.buttons["schedule.ticket"]
+        try requireVisible(ticket)
+        XCTAssertTrue(ticket.label.contains(revised))
+        return ["id": String(id), "title": revised, "code": code, "hostName": "blair"]
+    }
+
+    @MainActor
+    private func joinFromInboxAndRoute(_ app: XCUIApplication, invitation: [String: String], visitor: String) async throws {
+        let id = try XCTUnwrap(invitation["id"])
+        try retainInvitation(app, invitation)
+        try assertCount(app, 1)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        try tapReachable(app.buttons["inbox.invitation." + id], in: app)
+        try assertInvitationPreview(app, fixture: invitation)
+        let before = try await get("api/plans/arrival-reminders", as: visitor)
+        XCTAssertEqual((before as? [Any])?.count, 0)
+        try tapReachable(app.buttons["plan.join"], in: app)
+        let route = app.buttons["plan.route"]
+        try requireVisible(route)
+        try requireVisible(app.buttons["plan.participants"])
+        XCTAssertFalse(app.buttons["plan.edit"].exists || app.buttons["plan.share"].exists)
+        XCTAssertTrue(app.buttons["plan.participants"].label.contains("blair"))
+        let after = try await get("api/plans/arrival-reminders", as: visitor) as? [[String: Any]]
+        XCTAssertEqual(after?.count, 1)
+        XCTAssertEqual(after?.first?["plan_id"] as? Int, Int(id))
+        try tapReachable(route, in: app)
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Maps").wait(for: .runningForeground, timeout: 12))
+        app.activate()
+        try requireVisible(route)
+        app.navigationBars.buttons.firstMatch.tap()
+        if app.buttons["inbox.requests"].waitForExistence(timeout: 2) {
+            try requireVisible(app.staticTexts["inbox.empty"])
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        try assertCount(app, 0)
+        try requireVisible(app.buttons["schedule.ticket"])
+    }
+
+    /// Exercise both identities in one simulator without requiring wall-clock
+    /// timing or a GPS fix. The foreground consent and expiry transition have
+    /// their own scheduled case.
+    @MainActor
+    func testCompleteMeetupFromSavedPinToPeerReview() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let original = try XCTUnwrap(seed as? [String: String])
+        let visit = try XCTUnwrap(original["id"])
+        // The original guest hosts the return visit. The prior host joins it.
+        let owner = try XCTUnwrap(original["guest"]), visitor = try XCTUnwrap(original["host"])
+        let alex = try await get("api/users/me", as: visitor) as? [String: Any]
+        let credentials = ["email": try XCTUnwrap(alex?["email"] as? String),
+                           "password": try XCTUnwrap(original["password"])]
+        let members = try ["guestId", "hostId"].map { try XCTUnwrap(Int(original[$0] ?? "")) }.sorted()
+        // A synthetic pin with sub-six-decimal detail catches rounding and
+        // fallback to the default coordinate.
+        let pin: [String: Any] = ["name": "Park", "latitude": 1.12345643, "longitude": -1.23456782]
+        try await mutate("api/plans/" + visit, as: visitor, method: "PUT", body: [
+            "title": "First walk", "start_time": ISO8601DateFormatter().string(from: Date() + 3600),
+            "penalty": NSNull(), "location": pin
+        ])
+        try await mutate("fixture/" + visit + "/expire")
+        let first = try await get("api/plans/" + visit, as: owner) as? [String: Any]
+        XCTAssertEqual(first?["status"] as? String, "completed")
+        let place = try XCTUnwrap((first?["locations"] as? [[String: Any]])?.first)
+        for key in ["latitude", "longitude"] {
+            XCTAssertTrue(place[key] as? Double == pin[key] as? Double)
+        }
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: original)
+        try requireVisible(app.staticTexts["schedule.empty"])
+        let repeatVisit = try await repeatMeetup(app, visit: visit, owner: owner)
+        let id = try XCTUnwrap(repeatVisit["id"])
+        let path = "api/plans/" + id
+        let clock = "fixture/" + id
+        try switchAccount(app, to: credentials)
+        try requireVisible(app.staticTexts["schedule.empty"])
+        try assertCount(app, 0)
+        try await joinFromInboxAndRoute(app, invitation: repeatVisit, visitor: visitor)
+        for account in [owner, visitor] {
+            let saved = try await get(path, as: account) as? [String: Any]
+            let participants = try XCTUnwrap(saved?["participants"] as? [[String: Any]])
+            XCTAssertEqual(participants.compactMap { $0["id"] as? Int }.sorted(), members)
+            XCTAssertTrue(participants.allSatisfy { $0["email"] as? String == "" })
+            try await assertSavedPlace(XCTUnwrap(Int(id)), matches: visit, name: "Park", account: account)
+        }
+
+        app.terminate()
+        try await mutate(clock + "/expire")
+        app.launchJourney(fresh: false)
+        try openPast(app, fixture: repeatVisit)
+        try tapReachable(app.buttons["plan.arrivalResult"], in: app)
+        try requireVisible(app.descendants(matching: .any)["arrival.missed"])
+        XCTAssertFalse(app.buttons["arrival.confirm"].exists)
+        try tapReachable(app.buttons["arrival.next"], in: app)
+        try tapReachable(app.buttons["arrival.done"], in: app)
+        let counts = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(counts?["reads"], 1)
+        XCTAssertEqual(counts?["count"], 0)
+        try tapReachable(app.buttons["penalty.proof"], in: app)
+        let comment = app.descendants(matching: .any)["penalty.comment"]
+        try tapReachable(comment, in: app)
+        comment.typeText("Paid for coffee")
+        try tapReachable(app.buttons["penalty.keyboardDone"], in: app)
+        try tapReachable(app.buttons["penalty.submit"], in: app)
+        try tapReachable(app.alerts.buttons["OK"], in: app)
+        try requireVisible(app.staticTexts["penalty.waiting"])
+        let requests = path + "/penalty-approval-requests"
+        let pending = try await get(requests, as: owner) as? [[String: Any]]
+        XCTAssertEqual(pending?.count, 1)
+        XCTAssertEqual(pending?.first?["status"] as? String, "pending")
+        let request = try XCTUnwrap(pending?.first?["id"] as? Int)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+        try switchAccount(app, to: original)
+        try assertCount(app, 1)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        let review = app.buttons["inbox.review.\(request)"]
+        try tapReachable(review, in: app)
+        try requireVisible(app.buttons["review.approve"])
+        XCTAssertTrue(app.staticTexts["review.comment"].label.contains("Paid for coffee"))
+        try tapReachable(app.buttons["review.approve"], in: app)
+        try requireVisible(app.staticTexts["review.approved"])
+        try tapReachable(app.buttons["review.close"], in: app)
+        XCTAssertTrue(review.waitForNonExistence(timeout: 8))
+        try requireVisible(app.staticTexts["inbox.empty"])
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+        try tapReachable(app.buttons["home.summary"], in: app)
+        try requireVisible(app.descendants(matching: .any)["profile.metrics"])
+        XCTAssertEqual(app.staticTexts["profile.name"].label, "blair")
+        XCTAssertTrue(app.staticTexts["Late arrivals · 2 of 2 plans"].exists)
+        capture(app, "journey-profile")
+        for account in [owner, visitor] {
+            let history = try await get(requests, as: account) as? [[String: Any]]
+            XCTAssertEqual(history?.count, 1)
+            XCTAssertEqual(history?.first?["status"] as? String, "approved")
+            let stats = try await get("api/users/me/trust-stats", as: account) as? [String: Any]
+            XCTAssertEqual(stats?["total_plans"] as? Int, 2)
+            XCTAssertEqual(stats?["late_plans"] as? Int, 2)
+        }
+        let completed = try await get(path + "/me/penalty-status", as: visitor) as? [String: Any]
+        XCTAssertEqual(completed?["penalty_status"] as? String, "completed")
+        let stillRequired = try await get(path + "/me/penalty-status", as: owner) as? [String: Any]
+        XCTAssertEqual(stillRequired?["penalty_status"] as? String, "required")
+    }
+
+    @MainActor
+    func testMeetupSettlementRefreshesOwnerBeforeOpeningResult() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/arrival")
+        let data = try XCTUnwrap(seed as? [String: String])
+        let id = try XCTUnwrap(data["id"])
+        let clock = "fixture/" + id
+        let guest = try XCTUnwrap(data["guest"])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: data)
+        let ticket = app.buttons["schedule.ticket"]
+        let summary = app.buttons["home.summary"]
+        try requireVisible(ticket)
+        try requireVisible(summary)
+        XCTAssertTrue(summary.label.contains("60%"))
+        XCUIDevice.shared.press(.home)
+        try await mutate(clock + "/schedule")
+        app.activate()
+        let prompt = app.buttons["arrival.confirm"]
+        try requireVisible(prompt, timeout: 25)
+        try tapReachable(app.buttons["arrival.decline"], in: app)
+        XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+        let row = app.buttons["schedule.row." + id]
+        try requireVisible(row)
+        XCTAssertTrue(app.staticTexts["In progress"].exists)
+        XCTAssertFalse(ticket.exists)
+        try assertCount(app, 1)
+        capture(app, "journey-in-progress")
+        XCUIDevice.shared.press(.home)
+        try await mutate(clock + "/expire")
+        app.activate()
+        try requireVisible(app.staticTexts["schedule.empty"])
+        XCTAssertFalse(row.exists || prompt.exists)
+        try assertCount(app, 0)
+        try tapReachable(app.buttons["schedule.past"], in: app)
+        try requireVisible(row)
+        XCTAssertTrue(app.staticTexts["Pending penalties"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "schedule.row." + id).count, 1)
+        let calls = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(calls?["count"], 0)
+        XCTAssertEqual(calls?["reads"], 0)
+        let reads = try await get("fixture/profile/reads", as: guest) as? [String: Int]
+        let stats = try await get("api/users/me/trust-stats", as: guest) as? [String: Any]
+        XCTAssertEqual(stats?["total_plans"] as? Int, 1)
+        XCTAssertEqual(stats?["late_plans"] as? Int, 1)
+        let score = Int(try XCTUnwrap(stats?["trust_level"] as? Double).rounded())
+        let refreshed = NSPredicate(format: "identifier == 'home.summary' AND label CONTAINS %@ AND label CONTAINS %@",
+                                    "\(score)%", "100%")
+        try requireVisible(app.buttons.matching(refreshed).firstMatch, timeout: 6)
+        XCTAssertEqual(reads?["/api/users/me/trust-stats"], 2)
+        capture(app, "journey-past")
+        try tapReachable(summary, in: app)
+        let metrics = app.descendants(matching: .any)["profile.metrics"]
+        try requireVisible(metrics)
+        XCTAssertTrue(metrics.label.contains("\(score)%") && metrics.label.contains("100%"))
+        let after = try await get("fixture/profile/reads", as: guest) as? [String: Int]
+        // Two app reads and the direct verification above. Opening the profile
+        // reuses Home’s refreshed record.
+        XCTAssertEqual(after?["/api/users/me/trust-stats"], 3)
+        app.terminate()
+        app.launchJourney(fresh: false)
+        try openPast(app, fixture: data)
+        try tapReachable(app.buttons["plan.arrivalResult"], in: app)
+        try requireVisible(app.descendants(matching: .any)["arrival.missed"])
+        XCTAssertFalse(prompt.exists || app.descendants(matching: .any)["arrival.distance"].exists)
+        let reopened = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(reopened?["reads"], 1)
+        XCTAssertEqual(reopened?["count"], 0)
+    }
+
+    @MainActor
     func testHostDetailsAndDeletionRecovery() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")
@@ -2241,6 +2685,67 @@ final class SignedInJourneys: XCTestCase {
         capture(app, "detail-revoked-ja")
         app.navigationBars.buttons.firstMatch.tap()
         try requireVisible(app.staticTexts["schedule.empty"])
+    }
+
+    @MainActor
+    func testScheduleAndAccountAtAccessibilitySize() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/schedule")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let ticket = app.buttons["schedule.ticket"], route = app.buttons["plan.route"]
+        try requireVisible(ticket)
+        let actions = app.buttons.allElementsBoundByAccessibilityElement.map(\.identifier)
+        let entry = try XCTUnwrap(actions.firstIndex(of: "schedule.ticket"))
+        let directions = try XCTUnwrap(actions.firstIndex(of: "plan.route"))
+        XCTAssertLessThan(entry, directions)
+        XCTAssertEqual(actions.filter { $0 == "schedule.ticket" }.count, 1)
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .textClipped])
+        app.terminate()
+
+        app.launchJourney(fresh: false, language: "ja", contentSize: .accessibilityExtraExtraExtraLarge)
+        try requireVisible(ticket)
+        let avatar = app.buttons["home.account"], summary = app.buttons["home.summary"]
+        let join = app.buttons["plans.enterCode"], create = app.buttons["plans.create"]
+        try requireVisible(summary)
+        for button in [avatar, summary, app.buttons["home.requests"], ticket, route, join, create] {
+            assertTarget(button)
+            XCTAssertGreaterThanOrEqual(button.frame.minX, 0, button.identifier)
+            XCTAssertLessThanOrEqual(button.frame.maxX, app.frame.maxX, button.identifier)
+        }
+        XCTAssertFalse(avatar.frame.intersects(summary.frame))
+        XCTAssertFalse(ticket.frame.intersects(route.frame))
+        XCTAssertLessThanOrEqual(join.frame.maxY, create.frame.minY)
+        XCTAssertTrue(join.isHittable && create.isHittable)
+        XCTAssertTrue(ticket.label.contains("Park West Gate"))
+        XCTAssertEqual(route.label, "経路")
+        capture(app, "schedule-largest-ja")
+        try tapReachable(avatar, in: app)
+        let close = app.buttons["account.close"]
+        try requireVisible(close)
+        for button in [avatar, summary, join, create, ticket, route] {
+            XCTAssertFalse(button.exists, "The drawer must hide \(button) from accessibility")
+        }
+        capture(app, "drawer-largest-ja")
+        try tapReachable(close, in: app)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+        try requireVisible(avatar)
+        XCTAssertTrue(avatar.isHittable)
+        try tapReachable(summary, in: app)
+        let metrics = app.descendants(matching: .any)["profile.metrics"]
+        try requireVisible(metrics)
+        XCTAssertTrue(metrics.label.contains("%"))
+        capture(app, "profile-largest-ja")
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(summary)
+        try tapReachable(create, in: app)
+        try requireVisible(app.buttons["editor.location"])
+        capture(app, "editor-largest-ja")
+        try tapReachable(app.buttons["editor.cancel"], in: app)
+        try requireVisible(create)
+        XCTAssertTrue(create.isHittable)
     }
 
     @MainActor

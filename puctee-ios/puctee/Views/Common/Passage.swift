@@ -17,7 +17,7 @@ struct PassageButtonStyle: ButtonStyle {
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .frame(maxWidth: .infinity, minHeight: kind == .quiet ? 44 : 52)
-      .foregroundStyle(kind == .primary ? Color.passageOnAccent : .accentColor)
+      .foregroundStyle(kind == .primary ? Color.passageOnAccent : Color(.accent))
       .background(fill, in: RoundedRectangle(cornerRadius: 16))
       .contentShape(Rectangle())
       .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.52)
@@ -98,7 +98,7 @@ struct PassagePin: View {
       pin.addCurve(to: CGPoint(x: 18, y: 42),
                    control1: CGPoint(x: 34, y: 29), control2: CGPoint(x: 18, y: 42))
       pin.closeSubpath()
-      context.fill(pin, with: .color(scheme == .dark ? Color(red: 0.87, green: 0.47, blue: 0.29) : .accentColor))
+      context.fill(pin, with: .color(scheme == .dark ? Color(red: 0.87, green: 0.47, blue: 0.29) : Color(.accent)))
       context.stroke(pin, with: .color(.white), lineWidth: 2.5)
       context.fill(Path(ellipseIn: CGRect(x: 12, y: 12, width: 12, height: 12)), with: .color(.white))
     }
@@ -127,15 +127,18 @@ struct PassageField: View {
           TextField(label, text: $value)
         }
       }
-      .accessibilityIdentifier(id)
       .focused($focused)
       .autocorrectionDisabled()
       .textInputAutocapitalization(capitalization)
       .padding(.horizontal, 14)
       .padding(.vertical, 10)
       .frame(minHeight: 48)
+      .contentShape([.interaction, .accessibility], Rectangle())
+      .onTapGesture { focused = true }
+      .accessibilityLabel(Text(label))
+      .accessibilityIdentifier(id)
       .overlay(RoundedRectangle(cornerRadius: 11)
-        .stroke(focused ? Color.accentColor : .passageSecondary.opacity(0.55),
+        .stroke(focused ? Color(.accent) : .passageSecondary.opacity(0.55),
                 lineWidth: focused ? 2 : 1))
     }
   }
@@ -163,6 +166,7 @@ struct PassageSearchField: View {
         .frame(minHeight: 48)
         .contentShape([.interaction, .accessibility], Rectangle())
         .onTapGesture { focused.wrappedValue = true }
+        .accessibilityLabel(Text(placeholder))
         .accessibilityIdentifier(fieldID)
       if !text.isEmpty {
         Button(action: clear) {
@@ -193,13 +197,14 @@ struct PassageListRow: View {
                                               : AnyLayout(HStackLayout(spacing: 10))
     return VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Image(systemName: icon).frame(width: 24).foregroundStyle(Color(.accent)).accessibilityHidden(true)
+        Image(systemName: icon).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+          .frame(width: 24).foregroundStyle(Color(.accent)).accessibilityHidden(true)
         layout {
           Text(label).frame(maxWidth: .infinity, alignment: .leading)
           if let value { value.font(.subheadline.bold()).monospacedDigit().foregroundStyle(Color(.accent)) }
         }
         if chevron {
-          Image(systemName: "chevron.forward").font(.footnote)
+          Image(systemName: "chevron.forward").font(.footnote).dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .foregroundStyle(Color.passageSecondary).accessibilityHidden(true)
         }
       }

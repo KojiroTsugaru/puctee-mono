@@ -19,7 +19,8 @@ struct PlanEditorLocationSection: View {
             .frame(height: 96)
         }
         HStack(spacing: 10) {
-          Image(systemName: "mappin.and.ellipse").foregroundStyle(Color(.accent))
+          Image(systemName: "mappin.and.ellipse").dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .foregroundStyle(Color(.accent)).accessibilityHidden(true)
           Group {
             if let place = vm.location, place.isUsable { Text(place.name) }
             else { Text("Choose a meeting point") }
@@ -27,7 +28,8 @@ struct PlanEditorLocationSection: View {
           .multilineTextAlignment(.leading)
           .font(.headline)
           .frame(maxWidth: .infinity, alignment: .leading)
-          Image(systemName: "chevron.right").foregroundStyle(Color(.accent))
+          Image(systemName: "chevron.right").dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .foregroundStyle(Color(.accent)).accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

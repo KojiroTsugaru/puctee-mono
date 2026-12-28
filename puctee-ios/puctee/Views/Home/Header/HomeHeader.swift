@@ -12,6 +12,8 @@ struct ProfilePortrait: View {
         Text(verbatim: String(user.displayName.prefix(1)).uppercased())
           .font(size >= 80 ? .largeTitle.bold() : size >= 60 ? .title2.bold() : .headline)
           .lineLimit(1).minimumScaleFactor(0.5)
+          .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+          .frame(width: size * 0.78, height: size * 0.78)
           .foregroundStyle(Color.passageInk)
       }
       .resizable()
