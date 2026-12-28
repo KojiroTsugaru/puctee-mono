@@ -97,6 +97,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
     self.submit = submit
   }
 
+  @Published private(set) var scheduledPlanIDs: Set<Int> = []
   @Published private(set) var prompts: [ArrivalReminder] = []
   @Published private(set) var checking: [Int: ArrivalReminder] = [:]
   @Published private(set) var retryReasons: [Int: String] = [:]
@@ -138,6 +139,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
       checking.removeAll()
       retryReasons.removeAll()
       finished.removeAll()
+      scheduledPlanIDs.removeAll()
       unconfirmed?.clear()
       events = ArrivalEvents(background: events.background)
       prompts.removeAll()
@@ -206,6 +208,8 @@ final class ArrivalCheckCoordinator: ObservableObject {
         do {
           let snapshot = try await loadReminders().filter { $0.userId == id }
           guard !Task.isCancelled, userId == id, !events.background else { return }
+          let scheduled = Set(snapshot.map(\.planId))
+          if scheduled != scheduledPlanIDs { scheduledPlanIDs = scheduled }
           scheduler.reconcile(snapshot.filter { !finished.contains($0.planId) })
           let now = Date()
           prompts = prompts.compactMap { prior in

@@ -70,6 +70,9 @@ struct PlanResponse: Codable {
   let participants: [User]
   let locations: [LocationResponse]
   let penalties: [PenaltyResponse]?
+  var viewerPenaltyStatus: Penalty.Status?
+  var pendingReviewIds: [Int]?
+  var arrivalEnabled: Bool?
 }
 
 extension PlanResponse {

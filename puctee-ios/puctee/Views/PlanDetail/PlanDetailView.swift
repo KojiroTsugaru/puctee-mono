@@ -120,7 +120,7 @@ struct PlanDetailView: View {
                 do {
                   try await Invitation.send("\(current.id)/leave", method: "DELETE")
                   ArrivalCheckCoordinator.shared.deleted(current.id, account: account.currentUser?.id)
-                  await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
+                  await planManager.fetchPlans()
                   dismiss()
                 } catch { loadError = "Couldn’t leave this plan." }
               }

@@ -9,7 +9,8 @@ struct ArrivalReminder: Codable, Equatable {
 
   static let category = "ARRIVAL_REMINDER"
   var identifier: String { Env.name + ".arrival-\(userId)-\(planId)" }
-  var deadline: Date { startTime.addingTimeInterval(60) }
+  static let window: TimeInterval = 60
+  var deadline: Date { startTime.addingTimeInterval(Self.window) }
 
   func contains(_ date: Date) -> Bool {
     startTime <= date && date < deadline

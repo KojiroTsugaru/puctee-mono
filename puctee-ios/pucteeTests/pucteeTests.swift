@@ -454,11 +454,21 @@ struct PlanListCompatibilityTests {
       """#
     let decoder = SnakeCaseJSONDecoder()
     let responses = try decoder.decode([PlanResponse].self, from: Data(json.utf8))
-    let plan = Plan(from: try #require(responses.first))
+    let plan = try Plan(from: #require(responses.first))
     #expect(plan.id == 7 && plan.hostId == 1 && plan.status == .completed)
     #expect(plan.title == "Meetup" && plan.location.name == "Park")
     #expect(plan.startTime.timeIntervalSince(plan.createdAt) == 86400)
     #expect(plan.participants.map(\.username) == ["alex"] && plan.participants.first?.email == "")
     #expect(plan.penalties?.first?.content == "Coffee")
+    #expect(plan.viewerPenaltyStatus == .exempted && plan.pendingReviewIds == [5, 6])
+    #expect(plan.arrivalEnabled == false)
+    var older = try #require((JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])?.first)
+    for key in ["viewer_penalty_status", "pending_review_ids", "arrival_enabled"] { older[key] = nil }
+    let response = try decoder.decode(PlanResponse.self, from: JSONSerialization.data(withJSONObject: older))
+    let legacy = try Plan(from: response)
+    #expect(legacy.viewerPenaltyStatus == nil && legacy.pendingReviewIds == nil && legacy.arrivalEnabled == nil)
+    older["locations"] = []
+    let missingPin = try decoder.decode(PlanResponse.self, from: JSONSerialization.data(withJSONObject: older))
+    #expect(throws: AuthError.self) { try Plan(from: missingPin) }
   }
 }

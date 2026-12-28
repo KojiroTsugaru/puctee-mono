@@ -99,6 +99,24 @@ async def submissions(plan_id: int):
     return {"count": arrivals.get(f"/api/plans/{plan_id}", 0)}
 
 
+@app.get("/fixture/schedule")
+async def schedule_fixture():
+    data = await fixture()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        for index, (days, title, place) in enumerate([
+            (4, "Dinner after work", "Station"),
+            (1, "Coffee after the walk", "Park West Gate"),
+            (2, "Picnic in the park", "Garden"),
+            (6, "Saturday ceramics", "Studio"),
+        ]):
+            plan = (await http.post("/api/plans/create", headers={"Authorization": data["guest"]}, json=dict(
+                title=title, start_time=(datetime.now(timezone.utc) + timedelta(days=days)).isoformat(),
+                location=dict(name=place, latitude=35.66, longitude=139.70 + 0.01 * index),
+            ))).raise_for_status().json()
+            data[f"day{days}"] = str(plan["id"])
+    return data
+
+
 @app.get("/fixture")
 async def fixture():
     prepared, app.state.first_fixture = app.state.first_fixture, None

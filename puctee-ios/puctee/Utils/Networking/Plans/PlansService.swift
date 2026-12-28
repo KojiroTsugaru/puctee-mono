@@ -33,7 +33,7 @@ actor PlanService {
     let (data, _) = try await APIClient.shared.request(for: req)
     
     let response = try SnakeCaseJSONDecoder().decode(PlanResponse.self, from: data)
-    return Plan(from: response)
+    return try Plan(from: response)
   }
   
   /// Fetch a Plan by specifying its Status
@@ -53,7 +53,7 @@ actor PlanService {
       let (data, _) = try await APIClient.shared.request(for: request)
       let rows = try SnakeCaseJSONDecoder().decode([PlanResponse].self, from: data)
       let fresh = rows.filter { seen.insert($0.id).inserted }
-      plans.append(contentsOf: fresh.map(Plan.init(from:)))
+      plans.append(contentsOf: try fresh.map(Plan.init(from:)))
       if rows.count < size || fresh.isEmpty { return plans }
       offset += rows.count
     }
@@ -68,7 +68,7 @@ actor PlanService {
     let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
     
     let response = try SnakeCaseJSONDecoder().decode(PlanResponse.self, from: data)
-    let plan = Plan(from: response)
+    let plan = try Plan(from: response)
     return plan
   }
   
@@ -110,7 +110,7 @@ actor PlanService {
 
     // 6. Decode the response
     let response = try SnakeCaseJSONDecoder().decode(PlanResponse.self, from: data)
-    let updatedPlan = Plan(from: response)
+    let updatedPlan = try Plan(from: response)
     return updatedPlan
   }
   

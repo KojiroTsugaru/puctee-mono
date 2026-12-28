@@ -33,6 +33,7 @@
 		2B16B0B62DCC9364003AC5F7 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B12DCC9364003AC5F7 /* RootView.swift */; };
 		2B16B0B72DCC9364003AC5F7 /* pucteeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B32DCC9364003AC5F7 /* pucteeApp.swift */; };
 		2B16B0BA2DCC936B003AC5F7 /* pucteeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */; };
+		956DB25E43A64EFD8EDCA86F /* ScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFE7C8F634C4FEF96E6AD00 /* ScheduleTests.swift */; };
 		3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */; };
 		D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */; };
 		98236C2A1C8647928AAF0F6B /* PassageScreenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C67F8D60AC64E62823D8636 /* PassageScreenshots.swift */; };
@@ -90,8 +91,6 @@
 		2BB2F0722DCDF3D300E50585 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0712DCDF3CD00E50585 /* HomeView.swift */; };
 		2BB2F0752DCDF43100E50585 /* PlanListCellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0742DCDF41200E50585 /* PlanListCellView.swift */; };
 		2BB2F0772DCDF45E00E50585 /* HomeTrustStatsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0762DCDF44900E50585 /* HomeTrustStatsCard.swift */; };
-		2BB2F0792DCDF48500E50585 /* HomeUpcomingPlanListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0782DCDF48500E50585 /* HomeUpcomingPlanListView.swift */; };
-		2BB2F07B2DCDF49C00E50585 /* HomeCreatePlanButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F07A2DCDF48E00E50585 /* HomeCreatePlanButton.swift */; };
 		2BB2F07F2DCDF4C600E50585 /* HomeNotificationIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F07E2DCDF4C000E50585 /* HomeNotificationIcon.swift */; };
 		2BB2F0832DCDF65200E50585 /* Plan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0822DCDF64F00E50585 /* Plan.swift */; };
 		2BB2F0852DCDF67800E50585 /* Location.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0842DCDF67600E50585 /* Location.swift */; };
@@ -107,6 +106,7 @@
 		2BB2F0A82DCF675200E50585 /* PlanEditorTimeSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0A72DCF674800E50585 /* PlanEditorTimeSection.swift */; };
 		2BB2F0AB2DCF69D200E50585 /* ParticipantsStackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */; };
 		67D1070A7100490DAB51BD01 /* Passage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7789B1CD61E44C89AE3376D9 /* Passage.swift */; };
+		2D27D793447841AFA13D87B5 /* PlanTicket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8EF0CBDF3544301970193C6 /* PlanTicket.swift */; };
 		2BB2F0B52DD199AF00E50585 /* BuildEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */; };
 		2BB2F0B72DD19AF400E50585 /* UserService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B62DD19AF000E50585 /* UserService.swift */; };
 		2BB2F0BF2DD19E9600E50585 /* AuthDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0BE2DD19E9400E50585 /* AuthDTO.swift */; };
@@ -135,7 +135,6 @@
 		C1062E75E613EDED00AFBBD3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = C1063969D543583B199E5AFF /* GoogleSignIn */; };
 		2BD1E1282DDEC68500FBA4EE /* PlanDetailPenaltySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */; };
 		2BEF6B3C2E42CC7F00A2AE9C /* HomePlanListTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */; };
-		2BEF6B3E2E42D04E00A2AE9C /* HomePastPlanListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BEF6B3D2E42D04800A2AE9C /* HomePastPlanListView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -187,6 +186,7 @@
 		2B16B0B22DCC9364003AC5F7 /* puctee.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = puctee.entitlements; sourceTree = "<group>"; };
 		2B16B0B32DCC9364003AC5F7 /* pucteeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeApp.swift; sourceTree = "<group>"; };
 		2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeTests.swift; sourceTree = "<group>"; };
+		FCFE7C8F634C4FEF96E6AD00 /* ScheduleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTests.swift; sourceTree = "<group>"; };
 		62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailOnboardingTests.swift; sourceTree = "<group>"; };
 		6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSignInTests.swift; sourceTree = "<group>"; };
 		3C67F8D60AC64E62823D8636 /* PassageScreenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageScreenshots.swift; sourceTree = "<group>"; };
@@ -242,8 +242,6 @@
 		2BB2F0712DCDF3CD00E50585 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		2BB2F0742DCDF41200E50585 /* PlanListCellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanListCellView.swift; sourceTree = "<group>"; };
 		2BB2F0762DCDF44900E50585 /* HomeTrustStatsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTrustStatsCard.swift; sourceTree = "<group>"; };
-		2BB2F0782DCDF48500E50585 /* HomeUpcomingPlanListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeUpcomingPlanListView.swift; sourceTree = "<group>"; };
-		2BB2F07A2DCDF48E00E50585 /* HomeCreatePlanButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCreatePlanButton.swift; sourceTree = "<group>"; };
 		2BB2F07E2DCDF4C000E50585 /* HomeNotificationIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeNotificationIcon.swift; sourceTree = "<group>"; };
 		2BB2F0822DCDF64F00E50585 /* Plan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plan.swift; sourceTree = "<group>"; };
 		2BB2F0842DCDF67600E50585 /* Location.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Location.swift; sourceTree = "<group>"; };
@@ -260,6 +258,7 @@
 		2BB2F0A72DCF674800E50585 /* PlanEditorTimeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorTimeSection.swift; sourceTree = "<group>"; };
 		2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantsStackView.swift; sourceTree = "<group>"; };
 		7789B1CD61E44C89AE3376D9 /* Passage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Passage.swift; sourceTree = "<group>"; };
+		B8EF0CBDF3544301970193C6 /* PlanTicket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanTicket.swift; sourceTree = "<group>"; };
 		2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildEnvironment.swift; sourceTree = "<group>"; };
 		2BB2F0B62DD19AF000E50585 /* UserService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserService.swift; sourceTree = "<group>"; };
 		2BB2F0BE2DD19E9400E50585 /* AuthDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthDTO.swift; sourceTree = "<group>"; };
@@ -286,7 +285,6 @@
 		2BD1E0F22DDE14F600FBA4EE /* CustomTimePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomTimePicker.swift; sourceTree = "<group>"; };
 		2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetailPenaltySection.swift; sourceTree = "<group>"; };
 		2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePlanListTabView.swift; sourceTree = "<group>"; };
-		2BEF6B3D2E42D04800A2AE9C /* HomePastPlanListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePastPlanListView.swift; sourceTree = "<group>"; };
 		C1068BCA32A25AE809DF7CBD /* GoogleStaging.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleStaging.xcconfig; sourceTree = "<group>"; };
 		C1069BCA32A25AE809DF7CBD /* GoogleProduction.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleProduction.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -412,6 +410,7 @@
 			isa = PBXGroup;
 			children = (
 				2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */,
+				FCFE7C8F634C4FEF96E6AD00 /* ScheduleTests.swift */,
 				62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */,
 				6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */,
 				3C67F8D60AC64E62823D8636 /* PassageScreenshots.swift */,
@@ -665,7 +664,6 @@
 			children = (
 				2B14C1CF2EA75D3B00564393 /* LocationAlwaysPermissionModal.swift */,
 				2BB2F0712DCDF3CD00E50585 /* HomeView.swift */,
-				2BB2F07A2DCDF48E00E50585 /* HomeCreatePlanButton.swift */,
 				2BD1E0AE2DDC83BA00FBA4EE /* Modals */,
 				2BB2F0D12DD31C2F00E50585 /* Header */,
 				2BB2F08A2DCE2C4000E50585 /* TrustStats */,
@@ -678,8 +676,6 @@
 			isa = PBXGroup;
 			children = (
 				2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */,
-				2BB2F0782DCDF48500E50585 /* HomeUpcomingPlanListView.swift */,
-				2BEF6B3D2E42D04800A2AE9C /* HomePastPlanListView.swift */,
 				2B1E5CFF2DF57EC800E0E3FC /* HomePlanEmptyView.swift */,
 				2BB2F0742DCDF41200E50585 /* PlanListCellView.swift */,
 			);
@@ -747,6 +743,7 @@
 				2BB2F0DC2DD3A78600E50585 /* PlaceholderInitial.swift */,
 				2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */,
 				7789B1CD61E44C89AE3376D9 /* Passage.swift */,
+				B8EF0CBDF3544301970193C6 /* PlanTicket.swift */,
 				2BB2F09C2DCF454100E50585 /* UnderlinedTextField.swift */,
 				2B1E5C842DF43BDB00E0E3FC /* TrustLevelRingView.swift */,
 				2B1E5D282DF5C73600E0E3FC /* FriendSearchListCell.swift */,
@@ -1066,7 +1063,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2BB2F0792DCDF48500E50585 /* HomeUpcomingPlanListView.swift in Sources */,
 				2B1B6CB02DD8BD9B008E530A /* NotificationListView.swift in Sources */,
 				2B16B0B62DCC9364003AC5F7 /* RootView.swift in Sources */,
 				2B1E5C552DEC451900E0E3FC /* TrustStats.swift in Sources */,
@@ -1103,7 +1099,6 @@
 				2BB2F0DB2DD3A32B00E50585 /* HomeSideBarMenu.swift in Sources */,
 				2B1E5D722DF71B8000E0E3FC /* SettingView.swift in Sources */,
 				2BB2F0D02DD318E800E50585 /* HomeHeader.swift in Sources */,
-				2BB2F07B2DCDF49C00E50585 /* HomeCreatePlanButton.swift in Sources */,
 				2B0C2FD32E5107480085D002 /* NotificationManager.swift in Sources */,
 				AF1234132E5107480085D002 /* ArrivalCheckCoordinator.swift in Sources */,
 				AF1234032E5107480085D002 /* ArrivalNotificationScheduler.swift in Sources */,
@@ -1123,6 +1118,7 @@
 				2BB2F09F2DCF465300E50585 /* PlanEditorLocationSection.swift in Sources */,
 				2BB2F0AB2DCF69D200E50585 /* ParticipantsStackView.swift in Sources */,
 				67D1070A7100490DAB51BD01 /* Passage.swift in Sources */,
+				2D27D793447841AFA13D87B5 /* PlanTicket.swift in Sources */,
 				2B1E5D562DF6686F00E0E3FC /* UserProfileTrustStatsView.swift in Sources */,
 				2BB2F0942DCF053500E50585 /* PlanManager.swift in Sources */,
 				2B1E5D0B2DF5C5AA00E0E3FC /* FriendSearchView.swift in Sources */,
@@ -1161,7 +1157,6 @@
 				2BB2F0B72DD19AF400E50585 /* UserService.swift in Sources */,
 				2B0C2FED2E5806510085D002 /* GlobalModalHost.swift in Sources */,
 				2BEF6B3C2E42CC7F00A2AE9C /* HomePlanListTabView.swift in Sources */,
-				2BEF6B3E2E42D04E00A2AE9C /* HomePastPlanListView.swift in Sources */,
 				2BB2F0A12DCF46F500E50585 /* PlanEditorDateSection.swift in Sources */,
 				2B1E5D1D2DF5C66200E0E3FC /* FriendSearchBar.swift in Sources */,
 				2BB2F0C82DD1EB4900E50585 /* JsonDecoder.swift in Sources */,
@@ -1189,6 +1184,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2B16B0BA2DCC936B003AC5F7 /* pucteeTests.swift in Sources */,
+				956DB25E43A64EFD8EDCA86F /* ScheduleTests.swift in Sources */,
 				3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */,
 				D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */,
 				98236C2A1C8647928AAF0F6B /* PassageScreenshots.swift in Sources */,

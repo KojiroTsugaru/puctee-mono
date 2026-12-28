@@ -10,6 +10,9 @@ import CoreLocation
 
 struct HomeView: View {
   @State private var showCreatePlanSheet = false
+  @State private var selectedTab = HomePlanListTabView.ListTab.upcoming
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var showSidebar = false
   @State private var showCelebrateModal = false
   @State private var showLocationPermissionModal = false
@@ -34,36 +37,22 @@ struct HomeView: View {
   var body: some View {
     NavigationStack {
       ZStack(alignment: .bottomTrailing) {
-        VStack {
+        VStack(spacing: 0) {
           HomeHeader(showSidebar: $showSidebar)
-          ScrollView(showsIndicators: false) {
+          ScrollView {
             VStack(spacing: 24) {
+              HomePlanListTabView(selectedTab: $selectedTab)
+                .padding(.horizontal, 20)
               HomeTrustStatsCardView()
-              Button {
-                Invitation.shared.enterCode()
-              } label: {
-                Label("Join with a code", systemImage: "number")
-              }
-              .accessibilityIdentifier("plans.enterCode")
-              HomePlanListTabView()
             }
-            .padding(.vertical)
+            .padding(.vertical, 12)
           }
-          .refreshable {
-            await load()
-          }
+          .refreshable { await load() }
+          .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
-        .disabled(showSidebar || showCelebrateModal)
-        .offset(x: showSidebar ? UIScreen.main.bounds.width * 0.6 : 0)
-        
-        HomeCreatePlanButton {
-          showCreatePlanSheet.toggle()
-        }
-        .padding(.bottom, 8)
-        .padding(.trailing, 24)
-        .offset(x: showSidebar ? UIScreen.main.bounds.width * 0.6 : 0)
-        .disabled(showSidebar || showCelebrateModal)
-        
+        .disabled(showSidebar || showCelebrateModal || showLocationPermissionModal)
+        .accessibilityHidden(showSidebar || showCelebrateModal || showLocationPermissionModal)
+
         if showSidebar {
           Color.black.opacity(0.4)
             .ignoresSafeArea()
@@ -78,7 +67,8 @@ struct HomeView: View {
           .frame(width: UIScreen.main.bounds.width * 0.6)
           .background(colorScheme == .dark ? Color.black : Color.white)
           .offset(x: showSidebar ? -UIScreen.main.bounds.width * 0.4 : -UIScreen.main.bounds.width)
-          .animation(.easeInOut, value: showSidebar)
+          .animation(reduceMotion ? nil : .easeInOut, value: showSidebar)
+          .accessibilityHidden(!showSidebar)
         
         // MARK: Show modals
         if showCelebrateModal {
@@ -93,12 +83,12 @@ struct HomeView: View {
             .zIndex(2)
         }
       }
-      .background(Color(.systemGroupedBackground).ignoresSafeArea())
+      .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
       .task {
         guard !didAutoLoadOnAppear else { return }
-        didAutoLoadOnAppear = true
         await load()
+        if !Task.isCancelled { didAutoLoadOnAppear = true }
       }
       .onChange(of: accountManager.isAuthenticated) { _, isAuthed in
         if !isAuthed { didAutoLoadOnAppear = false }
@@ -133,8 +123,30 @@ struct HomeView: View {
     }
   }
   
+  private var dock: some View {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
+                                              : AnyLayout(HStackLayout(spacing: 12))
+    return layout {
+      Button { Invitation.shared.enterCode() } label: {
+        Label("Join", systemImage: "number")
+      }
+      .buttonStyle(PassageButtonStyle(.secondary))
+      .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+      .accessibilityIdentifier("plans.enterCode")
+      Button { showCreatePlanSheet = true } label: {
+        Label("Create plan", systemImage: "plus")
+      }
+      .buttonStyle(PassageButtonStyle())
+      .accessibilityIdentifier("plans.create")
+    }
+    .padding(.horizontal, 20)
+    .padding(.vertical, 12)
+    .background(Color.passageCanvas)
+    .overlay(alignment: .top) { Divider() }
+  }
+
   private func load() async {
-    await planManager.fetchPlans(by: [.upcoming, .cancelled, .completed, .ongoing])
+    await planManager.fetchPlans()
 
     await friendManager.fetchReceivedInvites()
     await trustStatsManager.fetchTrustStats()

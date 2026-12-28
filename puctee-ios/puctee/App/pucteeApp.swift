@@ -50,6 +50,11 @@ struct pucteeApp: App {
   @StateObject private var modal = ModalCoordinator.shared
   @Environment(\.scenePhase) private var scenePhase
    
+    private var boundary: Date? {
+      guard scenePhase == .active, accountManager.currentUser != nil else { return nil }
+      return planManager.schedule(at: planManager.scheduleTime, reminders: arrivals.scheduledPlanIDs).nextBoundary
+    }
+
     var body: some Scene {
         WindowGroup {
             VStack(spacing: 0) {
@@ -96,7 +101,7 @@ struct pucteeApp: App {
               .onChange(of: modal.current) { _, route in
                 if case .arrival = route {
                   Task {
-                    await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
+                    await planManager.fetchPlans()
                     await trustStatsManager.fetchTrustStats()
                   }
                 }
@@ -104,7 +109,7 @@ struct pucteeApp: App {
               .onChange(of: accountManager.currentUser?.id, initial: true) { old, id in
                 invitation.accountChanged(from: old, to: id)
                 if old != nil && old != id {
-                  planManager.myPlans = []
+                  planManager.reset()
                   friendManager = FriendManager()
                   trustStatsManager = TrustStatsManager()
                   modal.clearSession()
@@ -155,7 +160,13 @@ struct pucteeApp: App {
               } message: { notice in
                 Text(notice.text)
               }
-              .onChange(of: scenePhase, initial: true) { _, phase in
+              .task(id: boundary) {
+                if let boundary { await planManager.refreshAtBoundary(boundary) }
+              }
+              .onChange(of: scenePhase, initial: true) { prior, phase in
+                if prior != .active && phase == .active && planManager.hasSnapshot {
+                  Task { await planManager.fetchPlans() }
+                }
                 arrivals.sceneChanged(phase)
                 if phase == .active && !Env.localJourney {
                   NotificationManager.shared.recoverDeliveredPushes()

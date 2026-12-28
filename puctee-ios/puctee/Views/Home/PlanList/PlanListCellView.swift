@@ -1,82 +1,55 @@
-//
-//  PlanListCellView.swift
-//  puctee
-//
-//  Created by kj on 5/9/25.
-//
-
 import SwiftUI
 
 struct PlanListCellView: View {
   let plan: Plan
-  
-  private var shouldHighlight: Bool {
-    plan.status == .ongoing
-  }
-  
+  @Environment(\.dynamicTypeSize) private var typeSize
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      header
-      dateInfo
-      locationAndParticipants
+    let stack = typeSize >= .xxLarge
+    let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                       : AnyLayout(HStackLayout(spacing: 12))
+    layout {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(plan.startTime, format: .dateTime.weekday().month(.abbreviated).day())
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(Color.passageSecondary)
+        Text(plan.startTime, format: .dateTime.hour().minute())
+          .font(.subheadline.bold().monospacedDigit())
+          .foregroundStyle(Color(.accent))
+      }
+      .frame(minWidth: stack ? nil : 78, alignment: .leading)
+      .layoutPriority(1)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(plan.title).font(.headline)
+        Text(plan.location.name).font(.subheadline).foregroundStyle(Color.passageSecondary)
+        PlanStatusLabel(plan: plan)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      ParticipantsStackView(for: plan.participants, size: 25)
     }
-    .padding()
-    .background(
-      RoundedRectangle(cornerRadius: 12, style: .continuous)
-        .fill(
-          shouldHighlight
-          ? AnyShapeStyle(
-            LinearGradient(
-              colors: [
-                Color.red.opacity(0.9),
-                Color.orange.opacity(0.8)
-              ],
-              startPoint: .topLeading,
-              endPoint: .bottomTrailing
-            )
-          )
-          : AnyShapeStyle(.regularMaterial)
-        )
-    )
-    .shadow(color: .black.opacity(0.05), radius: 4, x: 0, y: 2)
-    .padding(.horizontal)
-  }
-  
-  private var header: some View {
-    HStack {
-      Text(plan.title)
-        .font(.headline)
-        .foregroundColor(shouldHighlight ? .white : .primary)
-      
-      Spacer()
-      
-      Image(systemName: "chevron.right")
-        .font(.caption2)
-        .foregroundColor(shouldHighlight ? .white.opacity(0.8) : .secondary)
-    }
-  }
-  
-  private var dateInfo: some View {
-    Text(formattedDateText(from: plan.startTime))
-      .font(.subheadline)
-      .foregroundColor(shouldHighlight ? .white.opacity(0.9) : .secondary)
-  }
-  
-  private var locationAndParticipants: some View {
-    HStack {
-      Label(plan.location.name, systemImage: "mappin.and.ellipse")
-        .font(.subheadline)
-        .foregroundColor(shouldHighlight ? .white.opacity(0.9) : .secondary)
-      
-      Spacer()
-      
-      ParticipantsStackView(for: plan.participants)
-    }
+    .foregroundStyle(Color.passageInk)
+    .padding(.vertical, 14)
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
   }
 }
 
+struct PlanStatusLabel: View {
+  let plan: Plan
 
-#Preview {
-  PlanListCellView(plan: SampleData.planKickoff)
-  PlanListCellView(plan: SampleData.planPicnic)
+  var body: some View {
+    Group {
+      if plan.status == .cancelled {
+        Text("Cancelled")
+      } else if plan.status == .completed {
+        if plan.viewerPenaltyStatus == .required { Text("Penalty due") }
+        if plan.viewerPenaltyStatus == .pendingApproval { Text("Awaiting approval") }
+        if plan.pendingReviewIds?.isEmpty == false { Text("Review needed") }
+        if !plan.hasPendingActions { Text("Completed") }
+      }
+    }
+    .font(.caption.bold())
+    .foregroundStyle(Color(.accent))
+  }
 }

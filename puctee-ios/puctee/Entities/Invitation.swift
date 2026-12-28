@@ -102,7 +102,7 @@ struct JoinPlan: View {
         if let plan {
           try await Invitation.send("\(plan.id)/join", fields: fields)
           ArrivalCheckCoordinator.shared.refresh()
-          await plans.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
+          await plans.fetchPlans()
           dismiss()
         } else {
           let data = try await Invitation.send("preview", fields: fields)
@@ -181,7 +181,7 @@ struct ManageInvitation: View {
         if let remove {
           try await Invitation.send("\(plan.id)/members/\(remove)", method: "DELETE")
           removed.insert(remove)
-          await plans.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
+          await plans.fetchPlans()
         } else {
           let data = try await Invitation.send("\(plan.id)/share", method: fields == nil ? "GET" : "PUT", fields: fields)
           access = try SnakeCaseJSONDecoder().decode(Access.self, from: data)

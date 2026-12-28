@@ -291,6 +291,74 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func signIn(_ app: XCUIApplication, fixture: [String: String]) throws {
+        app.launchJourney(fresh: true)
+        let login = app.buttons["auth.login"]
+        try requireVisible(login)
+        login.tap()
+        let email = app.textFields["login.email"]
+        try requireVisible(email)
+        email.tap()
+        email.typeText(try XCTUnwrap(fixture["email"]))
+        let password = app.secureTextFields["login.password"]
+        password.tap()
+        password.typeText(try XCTUnwrap(fixture["password"]))
+        app.buttons["login.submit"].tap()
+        try requireVisible(app.buttons["plans.enterCode"], timeout: 45)
+    }
+
+    @MainActor
+    func testNearestTicketOpensMapsSeparatelyFromDetails() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/schedule")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let ticket = app.buttons["schedule.ticket"]
+        try requireVisible(ticket)
+        XCTAssertTrue(ticket.label.contains("Park West Gate"))
+        let ids = try [1, 2, 4, 6].map { try XCTUnwrap(fixture["day\($0)"]) }
+        let rows = ids.map { app.buttons["schedule.row." + $0] }
+        XCTAssertFalse(rows[0].exists)
+        for row in rows.dropFirst() { try requireVisible(row) }
+        XCTAssertLessThan(rows[1].frame.minY, rows[2].frame.minY)
+        XCTAssertLessThan(rows[2].frame.minY, rows[3].frame.minY)
+        let route = app.buttons["plan.route"]
+        try requireVisible(route)
+        let join = app.buttons["plans.enterCode"], create = app.buttons["plans.create"]
+        for button in [route, join, create] {
+            XCTAssertTrue(button.isHittable)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
+        XCTAssertFalse(route.frame.intersects(ticket.frame))
+        XCTAssertFalse(join.frame.intersects(create.frame))
+        capture(app, "schedule-en")
+        route.tap()
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10)
+                      || app.state == .runningBackgroundSuspended)
+        app.activate()
+        try requireVisible(ticket)
+        XCTAssertTrue(app.buttons["schedule.upcoming"].isSelected)
+        ticket.tap()
+        try requireVisible(route)
+        XCTAssertFalse(ticket.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(ticket)
+        app.buttons["schedule.past"].tap()
+        try requireVisible(app.staticTexts["schedule.empty"])
+        XCTAssertFalse(route.exists)
+        capture(app, "schedule-empty-en")
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraExtraLarge)
+        try requireVisible(ticket)
+        XCTAssertEqual(route.label, "経路")
+        XCTAssertTrue(join.isHittable && create.isHittable)
+        XCTAssertFalse(join.frame.intersects(create.frame))
+        capture(app, "schedule-ja")
+    }
+
+    @MainActor
     func testPreviewJoinAndRestore() async throws {
         try await waitForServer()
         let response = try await get("fixture")
@@ -372,6 +440,11 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertEqual(before?["count"], 0)
         app.buttons["arrival.decline"].tap()
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
+        let inProgress = app.buttons["schedule.row." + fixture["id"]!]
+        try requireVisible(inProgress)
+        XCTAssertTrue(inProgress.label.contains(fixture["title"]!))
+        XCTAssertFalse(app.buttons["schedule.ticket"].exists)
+        capture(app, "schedule-active")
         let after = try await get(counts) as? [String: Int]
         XCTAssertEqual(after?["count"], 0)
         app.terminate()
@@ -392,6 +465,7 @@ final class SignedInJourneys: XCTestCase {
             try requireVisible(row)
             row.tap()
             try requireVisible(complete)
+            XCTAssertFalse(app.buttons["plan.route"].exists)
             XCTAssertFalse(complete.label.isEmpty)
             XCTAssertTrue(complete.isEnabled)
             capture(app, "proof-" + language)

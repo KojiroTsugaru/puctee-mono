@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CoreLocation
 
 struct Plan: Codable, Equatable {
   static func == (lhs: Plan, rhs: Plan) -> Bool {
@@ -22,6 +23,9 @@ struct Plan: Codable, Equatable {
   let updatedAt: Date?
   let participants: [User]
   let penalties: [Penalty]?
+  var viewerPenaltyStatus: Penalty.Status?
+  var pendingReviewIds: [Int]?
+  var arrivalEnabled: Bool?
 
   enum Status: String, Codable {
     case upcoming, ongoing, completed, cancelled
@@ -29,27 +33,30 @@ struct Plan: Codable, Equatable {
 }
 
 extension Plan {
-  init(from response: PlanResponse) {
+  init(from response: PlanResponse) throws {
     self.id = response.id
     self.hostId = response.hostId
     self.title = response.title
     self.startTime = response.startTime
-    // Map the response status. If mapping is not possible, fall back to .upcoming
-    self.status = Status(rawValue: response.status) ?? .upcoming
+    guard let status = Status(rawValue: response.status), let location = response.location,
+          CLLocationCoordinate2DIsValid(Location(from: location).coordinate) else {
+      throw AuthError.invalidResponse
+    }
+    self.status = status
     self.createdAt = response.createdAt
     self.updatedAt = response.updatedAt
     self.participants = response.participants
-    
-    if let locationResp = response.location {
-      self.location = Location(from: locationResp)
-    } else {
-      fatalError("location is nil")
-    }
-    // Convert penalty if it exists, otherwise nil
-    if let penResp = response.penalties {
-      self.penalties = penResp.map { Penalty(from: $0) }
-    } else {
-      self.penalties = nil
-    }
+    self.location = Location(from: location)
+    self.penalties = response.penalties?.map(Penalty.init(from:))
+    self.viewerPenaltyStatus = response.viewerPenaltyStatus
+    self.pendingReviewIds = response.pendingReviewIds
+    self.arrivalEnabled = response.arrivalEnabled
   }
+
+  var hasPendingActions: Bool {
+    status == .completed && (viewerPenaltyStatus == .required || viewerPenaltyStatus == .pendingApproval
+                            || pendingReviewIds?.isEmpty == false)
+  }
+
+  var canRoute: Bool { status == .upcoming || status == .ongoing }
 }

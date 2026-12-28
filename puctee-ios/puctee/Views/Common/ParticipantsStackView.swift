@@ -1,47 +1,45 @@
-//
-//  ParticipantsStackView.swift
-//  puctee
-//
-//  Created by kj on 5/10/25.
-//
-
 import SwiftUI
 import Kingfisher
 
 struct ParticipantsStackView: View {
   let participants: [User]
-  
-  init(for participants: [User]) {
+  let size: CGFloat
+
+  init(for participants: [User], size: CGFloat = 32) {
     self.participants = participants
+    self.size = size
   }
-  
+
   var body: some View {
-    HStack(spacing: -8) {
-      // Display up to 3 avatars
-      ForEach(participants.prefix(3), id: \.id) { participant in
+    HStack(spacing: -size * 0.25) {
+      ForEach(participants.prefix(3)) { participant in
         KFImage(participant.profileImageUrl)
           .placeholder {
-            PlaceholderInitial()
-              .frame(width: 32, height: 32)
+            Text(verbatim: String(participant.displayName.prefix(1)))
+              .font(.caption.bold())
+              .minimumScaleFactor(0.5)
+              .foregroundStyle(Color.passageInk)
           }
           .resizable()
           .scaledToFill()
-          .frame(width: 32, height: 32)
-          .clipped()
+          .frame(width: size, height: size)
+          .background(Color.passageTrack)
           .clipShape(Circle())
-          .overlay(Circle().stroke(.gray, lineWidth: 1))
+          .overlay(Circle().stroke(Color.passageTicket, lineWidth: 1))
       }
-      
-      // Show extra count
       if participants.count > 3 {
-        let extra = participants.count - 3
-        Text("+\(extra)")
-          .font(.caption2)
-          .foregroundColor(.primary)
-          .frame(width: 32, height: 32)
-          .background(Circle().fill(Color.secondary.opacity(0.1)))
-          .overlay(Circle().stroke(Color.white, lineWidth: 1))
+        Text("+\(participants.count - 3)")
+          .font(.caption2.bold().monospacedDigit())
+          .lineLimit(1)
+          .minimumScaleFactor(0.5)
+          .foregroundStyle(Color.passageInk)
+          .frame(width: size, height: size)
+          .background(Color.passageWash, in: Circle())
+          .overlay(Circle().stroke(Color.passageTicket, lineWidth: 1))
       }
     }
+    .fixedSize()
+    .accessibilityElement()
+    .accessibilityLabel("\(participants.count) participants")
   }
 }
