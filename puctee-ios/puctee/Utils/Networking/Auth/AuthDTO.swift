@@ -32,7 +32,7 @@ struct Availability: Decodable {
 
 
 enum AccountProvider: String, Codable {
-  case apple
+  case apple, google
 }
 
 struct ProviderIdentity: Codable, Equatable {

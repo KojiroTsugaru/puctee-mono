@@ -48,19 +48,28 @@ To get a local copy up and running, follow these simple steps.
     Xcode should automatically resolve any Swift Package Manager dependencies. If not, go to `File > Packages > Resolve Package Versions`.
 
 4.  **Generate the environment settings** from the `puctee-ios` directory.
-    Replace the placeholders with public client values from each Supabase project.
+    Use public client values from each Supabase project and the matching Google OAuth project.
 
     ```sh
     python3 configure.py <<'JSON'
     {
-      "staging": {"project":"<staging project reference>", "key":"<staging publishable key>"},
-      "production": {"project":"tfpaghmrfsmdllfajdfu", "key":"<production publishable or anon key>"}
+      "staging": {
+        "project":"<staging project reference>", "key":"<staging publishable key>",
+        "google_ios_client_id":"<staging iOS client ID>",
+        "google_server_client_id":"<staging web client ID>"
+      },
+      "production": {
+        "project":"tfpaghmrfsmdllfajdfu", "key":"<production publishable or anon key>",
+        "google_ios_client_id":"<production iOS client ID>",
+        "google_server_client_id":"<production web client ID>"
+      }
     }
     JSON
     ```
 
-    This overwrites the ignored `puctee/Environment/BuildEnvironment.swift`. The old
-    `Env.swift` is unused. You can omit either configuration to disable that build.
+    This generates the ignored `BuildEnvironment.swift`, `GoogleStaging.xcconfig`
+    and `GoogleProduction.xcconfig` in `puctee/Environment`. Preserve existing
+    settings before regenerating. Omit either configuration to disable that build.
     Use the key from the same project as its reference. Opaque publishable keys
     have no locally readable project ID. Never supply a server key.
 
@@ -69,6 +78,19 @@ To get a local copy up and running, follow these simple steps.
     Installing one replaces the other. The first launch after switching removes
     pending and delivered notifications. Sign in again after upgrading from the
     old unscoped Keychain. Verify push delivery on a signed physical device.
+
+    Register the [Google iOS client](https://developers.google.com/identity/sign-in/ios/start-integrating)
+    for the app bundle ID. Use a separate client pair for each environment. The
+    generator derives the reversed callback scheme and keeps it separate from
+    `puctee://invite`. Use the corresponding settings in the [backend](../puctee-backend/README.md#provider-sign-in).
+    Enable [Sign in with Apple](https://developer.apple.com/documentation/authenticationservices/implementing-user-authentication-with-sign-in-with-apple)
+    for the App ID and refresh the provisioning profiles before signing.
+    The simulator-only values in the iOS workflow cannot authenticate live providers.
+
+    The [localized Google button](https://developers.google.com/identity/branding-guidelines)
+    uses the unmodified logo from the pinned Google Sign-In SDK. Its [Google Sans](https://github.com/google/fonts/tree/main/ofl/googlesans)
+    Medium font includes printable ASCII at weight 500, optical size 18 and grade 0.
+    The [SIL Open Font License](puctee/GoogleSans-OFL.txt) ships with the app.
 
 5.  **Build the Project:**
     In Xcode, go to `Product > Build` or use the shortcut `⌘B`.

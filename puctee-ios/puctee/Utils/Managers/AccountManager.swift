@@ -67,7 +67,9 @@ import AuthenticationServices
   /// logout
   func logout() async {
     do {
+      let provider = AuthService.providerIdentity?.provider
       try await AuthService.shared.logout()
+      if provider == .google { await GoogleAuthorization.signOut() }
       currentUser = nil
       isAuthenticated = false
     } catch {
@@ -145,10 +147,16 @@ import AuthenticationServices
   
   /// delete account
   func deleteAccount() async throws {
-    let manual = try await UserService.shared.deleteAccount()
+    let identity = AuthService.providerIdentity
+    var manual = try await UserService.shared.deleteAccount()
     AuthService.clearSession()
+    if let identity, identity.provider == .google,
+       !(await GoogleAuthorization.disconnect(identity: identity)) {
+      manual = .google
+    }
+    let notice = manual
     await MainActor.run {
-      self.manualRevocation = manual
+      self.manualRevocation = notice
       self.currentUser = nil
       self.isAuthenticated = false
     }

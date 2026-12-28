@@ -162,6 +162,35 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    func testGoogleEntryPointsAndUnavailableService() throws {
+        let app = XCUIApplication()
+        app.launchJourney(fresh: true)
+        defer { app.terminate() }
+        let google = app.buttons["auth.google"]
+        try requireVisible(google, timeout: 6)
+        XCTAssertTrue(google.isHittable)
+        XCTAssertGreaterThanOrEqual(google.frame.height, 44)
+        XCTAssertEqual(google.label, "Continue with Google")
+        XCTAssertFalse(google.frame.intersects(app.buttons["auth.apple"].frame))
+        capture(app, "providers-welcome")
+        google.tap()
+        try requireVisible(app.buttons["provider.retry"])
+        capture(app, "google-error")
+        app.buttons["provider.cancel"].tap()
+        app.buttons["auth.login"].tap()
+        try requireVisible(app.textFields["login.email"])
+        XCTAssertTrue(google.isHittable)
+        XCTAssertEqual(google.label, "Sign in with Google")
+        capture(app, "providers-login")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["auth.signup"].tap()
+        try requireVisible(app.textFields["signup.name"])
+        XCTAssertTrue(google.isHittable)
+        XCTAssertEqual(google.label, "Sign up with Google")
+        capture(app, "providers-signup")
+    }
+
+    @MainActor
     func testAppleEntryPointsAndUnavailableService() throws {
         let app = XCUIApplication()
         app.launchJourney(fresh: true)

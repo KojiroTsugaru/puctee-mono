@@ -26,6 +26,7 @@ struct pucteeApp: App {
     #endif
     let defaults = UserDefaults.standard
     if defaults.string(forKey: "lastEnvironment") != Env.name {
+      GoogleAuthorization.signOut()
       let center = UNUserNotificationCenter.current()
       center.removeAllPendingNotificationRequests()
       center.removeAllDeliveredNotifications()
@@ -36,6 +37,13 @@ struct pucteeApp: App {
     self._accountManager = State(initialValue: accountManager)
     self._planManager = State(initialValue: PlanManager(accountManager: accountManager))
   }
+  static func route(_ url: URL, invitation: Invitation, signedIn: Bool, handleGoogle: (URL) -> Bool) {
+    if handleGoogle(url) { return }
+    guard let token = Invitation.token(from: url) else { return }
+    invitation.credential = token
+    invitation.presenting = signedIn
+  }
+
   @StateObject private var invitation = Invitation.shared
   @StateObject private var arrivals = ArrivalCheckCoordinator.shared
   @StateObject private var deepLink = DeepLinkHandler.shared
@@ -68,9 +76,9 @@ struct pucteeApp: App {
                 Task { await accountManager.checkAppleCredential() }
               }
               .onOpenURL { url in
-                guard let token = Invitation.token(from: url) else { return }
-                invitation.credential = token
-                invitation.presenting = accountManager.currentUser != nil
+                Self.route(url, invitation: invitation, signedIn: accountManager.currentUser != nil) {
+                  GoogleAuthorization.shared.handle($0)
+                }
               }
               .environment(\.accountManager, accountManager)
               .environment(\.planManager, planManager)

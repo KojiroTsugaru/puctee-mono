@@ -28,6 +28,8 @@
 		2B14C1DE2EBB043D00564393 /* BlockedUser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14C1DB2EBB043D00564393 /* BlockedUser.swift */; };
 		2B14C1E12EBB045A00564393 /* ModerationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14C1DF2EBB045A00564393 /* ModerationService.swift */; };
 		2B16B0B52DCC9364003AC5F7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2B16B0B02DCC9364003AC5F7 /* Assets.xcassets */; };
+		C10670000000000000000002 /* GoogleSans-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = C10680000000000000000002 /* GoogleSans-OFL.txt */; };
+		C10670000000000000000001 /* GoogleSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C10680000000000000000001 /* GoogleSans-Medium.ttf */; };
 		2B16B0B62DCC9364003AC5F7 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B12DCC9364003AC5F7 /* RootView.swift */; };
 		2B16B0B72DCC9364003AC5F7 /* pucteeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B32DCC9364003AC5F7 /* pucteeApp.swift */; };
 		2B16B0BA2DCC936B003AC5F7 /* pucteeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0B82DCC936B003AC5F7 /* pucteeTests.swift */; };
@@ -39,6 +41,7 @@
 		2B16B0C92DCC9A13003AC5F7 /* AuthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B16B0C82DCC9A0A003AC5F7 /* AuthView.swift */; };
 		A9E74DD8657E40B2A715033C /* ProviderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47797BAA1DF9419194DAA295 /* ProviderViews.swift */; };
 		020EEC2C61F64D6BAA84EF89 /* AppleAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE7BC3BE0F14068AB5D7AEE /* AppleAuthorization.swift */; };
+		16A3E4AE28F34B26A79C91CC /* GoogleAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73D1E87CF62341948ECB58BA /* GoogleAuthorization.swift */; };
 		2B1B6CA72DD76907008E530A /* FriendService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CA62DD768FF008E530A /* FriendService.swift */; };
 		2B1B6CA92DD769ED008E530A /* FriendDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CA82DD769E5008E530A /* FriendDTO.swift */; };
 		2B1B6CAD2DD8B7ED008E530A /* Invitation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CAC2DD8B7E9008E530A /* Invitation.swift */; };
@@ -129,6 +132,7 @@
 		2BD1E0E12DDCD03100FBA4EE /* ParticipantSearchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E0E02DDCD02700FBA4EE /* ParticipantSearchBar.swift */; };
 		2BD1E0F32DDE14FD00FBA4EE /* CustomTimePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E0F22DDE14F600FBA4EE /* CustomTimePicker.swift */; };
 		2BD1E1142DDE23B300FBA4EE /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = 2BD1E1132DDE23B300FBA4EE /* Kingfisher */; };
+		C1062E75E613EDED00AFBBD3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = C1063969D543583B199E5AFF /* GoogleSignIn */; };
 		2BD1E1282DDEC68500FBA4EE /* PlanDetailPenaltySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */; };
 		2BEF6B3C2E42CC7F00A2AE9C /* HomePlanListTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */; };
 		2BEF6B3E2E42D04E00A2AE9C /* HomePastPlanListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BEF6B3D2E42D04800A2AE9C /* HomePastPlanListView.swift */; };
@@ -177,6 +181,8 @@
 		2B16B0932DCC933E003AC5F7 /* pucteeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = pucteeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2B16B09D2DCC933E003AC5F7 /* pucteeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = pucteeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		2B16B0B02DCC9364003AC5F7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C10680000000000000000002 /* GoogleSans-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = GoogleSans-OFL.txt; sourceTree = "<group>"; };
+		C10680000000000000000001 /* GoogleSans-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = GoogleSans-Medium.ttf; sourceTree = "<group>"; };
 		2B16B0B12DCC9364003AC5F7 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		2B16B0B22DCC9364003AC5F7 /* puctee.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = puctee.entitlements; sourceTree = "<group>"; };
 		2B16B0B32DCC9364003AC5F7 /* pucteeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = pucteeApp.swift; sourceTree = "<group>"; };
@@ -189,6 +195,7 @@
 		2B16B0C82DCC9A0A003AC5F7 /* AuthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthView.swift; sourceTree = "<group>"; };
 		47797BAA1DF9419194DAA295 /* ProviderViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderViews.swift; sourceTree = "<group>"; };
 		7EE7BC3BE0F14068AB5D7AEE /* AppleAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAuthorization.swift; sourceTree = "<group>"; };
+		73D1E87CF62341948ECB58BA /* GoogleAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleAuthorization.swift; sourceTree = "<group>"; };
 		2B1B6CA62DD768FF008E530A /* FriendService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendService.swift; sourceTree = "<group>"; };
 		2B1B6CA82DD769E5008E530A /* FriendDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendDTO.swift; sourceTree = "<group>"; };
 		2B1B6CAC2DD8B7E9008E530A /* Invitation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Invitation.swift; sourceTree = "<group>"; };
@@ -280,6 +287,8 @@
 		2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetailPenaltySection.swift; sourceTree = "<group>"; };
 		2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePlanListTabView.swift; sourceTree = "<group>"; };
 		2BEF6B3D2E42D04800A2AE9C /* HomePastPlanListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePastPlanListView.swift; sourceTree = "<group>"; };
+		C1068BCA32A25AE809DF7CBD /* GoogleStaging.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleStaging.xcconfig; sourceTree = "<group>"; };
+		C1069BCA32A25AE809DF7CBD /* GoogleProduction.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleProduction.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -288,6 +297,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2BD1E1142DDE23B300FBA4EE /* Kingfisher in Frameworks */,
+				C1062E75E613EDED00AFBBD3 /* GoogleSignIn in Frameworks */,
 				2B912BB42E6E4DDE00557CC5 /* Realtime in Frameworks */,
 				2B912BB72E6E4EA800557CC5 /* Supabase in Frameworks */,
 			);
@@ -390,6 +400,8 @@
 				2BB2F08B2DCE2FFA00E50585 /* Mock */,
 				2B16B0B22DCC9364003AC5F7 /* puctee.entitlements */,
 				2B16B0B02DCC9364003AC5F7 /* Assets.xcassets */,
+				C10680000000000000000002 /* GoogleSans-OFL.txt */,
+				C10680000000000000000001 /* GoogleSans-Medium.ttf */,
 				C10100000000000000000002 /* Localizable.strings */,
 				2BB2F0A42DCF590100E50585 /* Info.plist */,
 			);
@@ -467,6 +479,7 @@
 				2B16B0C82DCC9A0A003AC5F7 /* AuthView.swift */,
 				47797BAA1DF9419194DAA295 /* ProviderViews.swift */,
 				7EE7BC3BE0F14068AB5D7AEE /* AppleAuthorization.swift */,
+				73D1E87CF62341948ECB58BA /* GoogleAuthorization.swift */,
 				2BB2F0C92DD2E66300E50585 /* AuthViewModel.swift */,
 				2B1E5C9E2DF449CF00E0E3FC /* AuthRootView.swift */,
 				2BB2F0562DCCA5C900E50585 /* Signup */,
@@ -787,6 +800,8 @@
 			isa = PBXGroup;
 			children = (
 				2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */,
+				C1069BCA32A25AE809DF7CBD /* GoogleProduction.xcconfig */,
+				C1068BCA32A25AE809DF7CBD /* GoogleStaging.xcconfig */,
 			);
 			path = Environment;
 			sourceTree = "<group>";
@@ -917,6 +932,7 @@
 			name = puctee;
 			packageProductDependencies = (
 				2BD1E1132DDE23B300FBA4EE /* Kingfisher */,
+				C1063969D543583B199E5AFF /* GoogleSignIn */,
 				2B912BB32E6E4DDE00557CC5 /* Realtime */,
 				2B912BB62E6E4EA800557CC5 /* Supabase */,
 			);
@@ -1002,6 +1018,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				2BD1E1122DDE23B300FBA4EE /* XCRemoteSwiftPackageReference "Kingfisher" */,
+				C106A8CB189B4A8B9E49DFAC /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				2B4D0E142E6E4D1C00414D0B /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -1022,6 +1039,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				2B16B0B52DCC9364003AC5F7 /* Assets.xcassets in Resources */,
+				C10670000000000000000002 /* GoogleSans-OFL.txt in Resources */,
+				C10670000000000000000001 /* GoogleSans-Medium.ttf in Resources */,
 				C10100000000000000000001 /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1134,6 +1153,7 @@
 				2B16B0C92DCC9A13003AC5F7 /* AuthView.swift in Sources */,
 				A9E74DD8657E40B2A715033C /* ProviderViews.swift in Sources */,
 				020EEC2C61F64D6BAA84EF89 /* AppleAuthorization.swift in Sources */,
+				16A3E4AE28F34B26A79C91CC /* GoogleAuthorization.swift in Sources */,
 				2BB2F06B2DCCABEE00E50585 /* SignupProfileIconView.swift in Sources */,
 				2BB2F0EB2DD7142200E50585 /* PlanEditorTitleTextfield.swift in Sources */,
 				2BB2F0772DCDF45E00E50585 /* HomeTrustStatsCard.swift in Sources */,
@@ -1330,6 +1350,7 @@
 		};
 		2B16B0A82DCC933E003AC5F7 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = C1068BCA32A25AE809DF7CBD /* GoogleStaging.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -1373,6 +1394,7 @@
 		};
 		2B16B0A92DCC933E003AC5F7 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = C1069BCA32A25AE809DF7CBD /* GoogleProduction.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -1564,6 +1586,14 @@
 				minimumVersion = 8.3.2;
 			};
 		};
+		C106A8CB189B4A8B9E49DFAC /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = exactVersion;
+				version = 10.1.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1581,6 +1611,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 2BD1E1122DDE23B300FBA4EE /* XCRemoteSwiftPackageReference "Kingfisher" */;
 			productName = Kingfisher;
+		};
+		C1063969D543583B199E5AFF /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C106A8CB189B4A8B9E49DFAC /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

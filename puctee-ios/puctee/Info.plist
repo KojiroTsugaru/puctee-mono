@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>GoogleSans-Medium.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
@@ -15,8 +19,21 @@
 		<string>Puctee needs your precise location to verify that you’re within 100 meters of the meetup pin for this check-in.</string>
 	</dict>
 	<key>CFBundleURLTypes</key>
-    <array><dict><key>CFBundleURLSchemes</key><array><string>puctee</string></array></dict></array>
-    <key>LSApplicationQueriesSchemes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>puctee</string></array>
+		</dict>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>$(GOOGLE_CALLBACK)</string></array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>$(GOOGLE_IOS_CLIENT_ID)</string>
+	<key>GIDServerClientID</key>
+	<string>$(GOOGLE_SERVER_CLIENT_ID)</string>
+	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>comgooglemaps</string>
 	</array>

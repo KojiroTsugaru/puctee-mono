@@ -7,8 +7,10 @@ struct AuthRootView: View {
 
   var body: some View {
     GeometryReader { geometry in
+      let compact = geometry.size.height < 700
+      let headline = compact ? headlineSize * 0.84 : headlineSize
       ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
           HStack(spacing: 10) {
             PassageMark()
             Text("Puctee").font(.title2.bold())
@@ -16,19 +18,19 @@ struct AuthRootView: View {
           .accessibilityElement(children: .combine)
 
           Text(tagline)
-            .font(.system(size: japanese ? headlineSize * 0.81 : headlineSize, weight: .bold))
+            .font(.system(size: japanese ? headline * 0.81 : headline, weight: .bold))
             .tracking(japanese ? -0.6 : -1.6)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 10)
+            .padding(.top, compact ? 0 : 10)
             .accessibilityAddTraits(.isHeader)
 
           Text("Pick a spot. Invite friends. Meet on time.")
             .foregroundStyle(Color.passageSecondary)
             .fixedSize(horizontal: false, vertical: true)
-          WelcomeTicket()
-            .padding(.top, 6)
+          WelcomeTicket(compact: compact)
+            .padding(.top, compact ? 2 : 6)
             .accessibilityHidden(true)
-          Spacer(minLength: 8)
+          Spacer(minLength: compact ? 0 : 8)
           if let message = vm.error {
             Text(message).font(.subheadline).foregroundStyle(Color.accentColor)
               .accessibilityIdentifier("auth.error")
@@ -57,7 +59,7 @@ struct AuthRootView: View {
           AuthLegalNotice()
         }
         .padding(.horizontal, 24)
-        .padding(.top, 16)
+        .padding(.top, compact ? 8 : 16)
         .padding(.bottom, 12)
         .frame(minHeight: geometry.size.height)
       }
@@ -96,9 +98,11 @@ struct AuthLegalNotice: View {
 }
 
 private struct WelcomeTicket: View {
+  let compact: Bool
+
   var body: some View {
     PassageTicket {
-      WelcomeIllustration().frame(height: 130)
+      WelcomeIllustration(compact: compact).frame(height: compact ? 86 : 130)
     } footer: {
       HStack(spacing: 12) {
         HStack(spacing: -9) {
@@ -114,7 +118,7 @@ private struct WelcomeTicket: View {
         Spacer(minLength: 0)
         Image(systemName: "mappin.circle").foregroundStyle(Color.accentColor)
       }
-      .padding(.vertical, 11)
+      .padding(.vertical, compact ? 6 : 11)
       .padding(.horizontal, 20)
     }
   }
@@ -122,6 +126,7 @@ private struct WelcomeTicket: View {
 
 /// A decorative illustration, independent of device location and any real meetup.
 private struct WelcomeIllustration: View {
+  let compact: Bool
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
@@ -164,7 +169,7 @@ private struct WelcomeIllustration: View {
           .background(Color(red: 0.16, green: 0.21, blue: 0.19), in: RoundedRectangle(cornerRadius: 8))
         PassagePin()
       }
-      .offset(x: 15, y: -10)
+      .offset(x: 15, y: compact ? 0 : -10)
     }
   }
 }

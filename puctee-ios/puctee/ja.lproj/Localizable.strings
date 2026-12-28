@@ -70,3 +70,9 @@
 "To disconnect Apple, open Settings, tap your name, then Sign in with Apple and Puctee." = "Appleとの連携を解除するには、「設定」で自分の名前をタップし、「Appleでサインイン」からPucteeを選んでください。";
 "Retry opening your account" = "アカウントの読み込みを再試行";
 "Choose another account" = "別のアカウントを使う";
+"Google · Sign up" = "Google · 新規登録";
+"Couldn’t connect to Google" = "Googleに接続できませんでした";
+"To disconnect Google, remove Puctee from the third-party connections in your Google Account." = "Googleとの連携を解除するには、Googleアカウントの「サードパーティとの接続」でPucteeを削除してください。";
+"Sign in with Google" = "Googleでログイン";
+"Sign up with Google" = "Googleで登録";
+"Continue with Google" = "Googleで続ける";

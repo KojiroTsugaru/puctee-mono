@@ -52,6 +52,7 @@ final class AuthViewModel {
       validationID = nil
       if work == .checking { work = nil }
       if oldValue.last == .providerProfile, path.last != .providerProfile {
+        if !didRegister && providerDraft?.identity.provider == .google { GoogleAuthorization.signOut() }
         providerDraft = nil
         selectedPhotoItem = nil
         profileImageData = nil
@@ -130,6 +131,7 @@ final class AuthViewModel {
     } catch ProviderFailure.cancelled {
       return
     } catch {
+      if provider == .google && !account.isAuthenticated { GoogleAuthorization.signOut() }
       guard path == origin, !Task.isCancelled else { return }
       providerIssue = ProviderIssue(provider: provider, failure: error as? ProviderFailure ?? .failed)
     }
@@ -149,6 +151,7 @@ final class AuthViewModel {
 
   func discardPendingSession() {
     guard pendingAccount != nil, !busy else { return }
+    if pendingAccount == .google { GoogleAuthorization.signOut() }
     AuthService.clearSession()
     pendingAccount = nil
     error = nil

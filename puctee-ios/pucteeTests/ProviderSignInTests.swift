@@ -27,7 +27,8 @@ private final class ProviderAccount: AccountManager {
     #expect(saves == 1)
     loads += 1
     if loadFails { return }
-    currentUser = User(id: 8, email: "a@privaterelay.appleid.com", displayName: "Alex", username: "alex")
+    let email = identity?.provider == .apple ? "a@privaterelay.appleid.com" : "a@example.com"
+    currentUser = User(id: 8, email: email, displayName: "Alex", username: "alex")
     isAuthenticated = true
   }
 }
@@ -64,14 +65,17 @@ private final class ProviderHTTP: URLProtocol {
           request.value(forHTTPHeaderField: "Authorization") == nil else { return (400, [:]) }
     switch url.lastPathComponent {
     case "challenge":
-      guard fields == ["provider": "apple"] else { return (400, [:]) }
+      guard fields.count == 1, ["apple", "google"].contains(fields["provider"]) else { return (400, [:]) }
       return (200, ["challenge": "private", "nonce": "public"])
     case "exchange":
-      guard fields["challenge"] == "private", fields["provider"] == "apple",
-            fields["authorization_code"] == "code", fields.count == 4 else { return (400, [:]) }
+      let apple = fields["provider"] == "apple"
+      guard fields["challenge"] == "private", apple || fields["provider"] == "google",
+            fields["authorization_code"] == (apple ? "code" : nil),
+            fields.count == (apple ? 4 : 3) else { return (400, [:]) }
       switch fields["identity_token"] {
       case "known": return (200, token)
-      case "fresh": return (200, ["enrollment": "single-use", "email": "a@privaterelay.appleid.com"])
+      case "fresh":
+        return (200, ["enrollment": "single-use", "email": apple ? "a@privaterelay.appleid.com" : "a@example.com"])
       case "missing", "unverified": return (422, ["detail": "verified_email_required"])
       case "collision": return (409, ["detail": "email_in_use"])
       default: return (401, ["detail": "invalid_provider_credential"])
@@ -89,25 +93,69 @@ private final class ProviderHTTP: URLProtocol {
 
 @MainActor
 struct ProviderSignInTests {
+  @Test func nativeButtonResourcesAndSeparateRegisteredSchemes() throws {
+    let info = Bundle.main.infoDictionary
+    let ios = try #require(info?["GIDClientID"] as? String)
+    let server = try #require(info?["GIDServerClientID"] as? String)
+    let types = try #require(info?["CFBundleURLTypes"] as? [[String: Any]])
+    let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+    let callback = try #require(GoogleAuthorization.scheme)
+    #expect(schemes.contains(callback) && schemes.contains("puctee"))
+    #expect(callback != "puctee" && ios != server && server.hasSuffix(".apps.googleusercontent.com"))
+    #expect(GoogleProviderButton.mark != nil)
+    #expect(GoogleAuthorization.configured)
+    #expect(UIFont(name: "GoogleSans-Medium", size: 16) != nil)
+  }
+
+  @Test(arguments: [true, false])
+  func duplicateCallbackCannotClearOrCreateAnInvitation(pending: Bool) async throws {
+    let google = GoogleAuthorization()
+    let scheme = try #require(GoogleAuthorization.scheme)
+    let callback = try #require(URL(string: scheme + ":/oauthredirect"))
+    let invite = try #require(URL(string: "puctee://invite#" + String(repeating: "a", count: 32)))
+    let invitation = Invitation()
+    let original = pending ? Invitation.token(from: invite) : nil
+    invitation.credential = original
+    var calls = 0
+    func route(_ url: URL) {
+      pucteeApp.route(url, invitation: invitation, signedIn: false) { incoming in
+        google.handle(incoming, using: { _ in calls += 1; return true })
+      }
+    }
+    await google.duringAuthorization {
+      route(callback)
+      route(callback)
+      #expect(calls == 1)
+      #expect(invitation.credential == original && !invitation.presenting)
+    }
+    route(callback)
+    #expect(calls == 1 && invitation.credential == original)
+    #expect(Invitation.token(from: callback) == nil)
+    route(invite)
+    #expect(invitation.credential != nil && calls == 1)
+  }
+
   private func makeModel() -> AuthViewModel {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [ProviderHTTP.self]
     return AuthViewModel(service: AuthService(session: URLSession(configuration: config)))
   }
 
-  private func credential(_ token: String, nonce: String, name: String? = nil) -> ProviderCredential {
+  private func credential(_ provider: AccountProvider, _ token: String, nonce: String, name: String? = nil) -> ProviderCredential {
     #expect(nonce == "public")
-    return ProviderCredential(identityToken: token, authorizationCode: "code", subject: "native", name: name)
+    return ProviderCredential(identityToken: token, authorizationCode: provider == .apple ? "code" : nil, subject: "native", name: name)
   }
 
-  @Test func relaySignupSavesOnceAndRecoversPhoto() async throws {
+  @Test(arguments: [AccountProvider.apple, .google])
+  func verifiedSignupSavesOnceAndRecoversPhoto(provider: AccountProvider) async throws {
     let vm = makeModel()
     let account = ProviderAccount()
     vm.path = [.signupName]
-    await vm.signIn(.apple, using: account) { credential("fresh", nonce: $0, name: " Alex ") }
+    await vm.signIn(provider, using: account) { credential(provider, "fresh", nonce: $0, name: " Alex ") }
     let draft = try #require(vm.providerDraft)
     #expect(vm.path == [.signupName, .providerProfile])
-    #expect(draft.verified.email == "a@privaterelay.appleid.com" && draft.displayName == "Alex")
+    let address = provider == .apple ? "a@privaterelay.appleid.com" : "a@example.com"
+    #expect(draft.verified.email == address && draft.displayName == "Alex")
     #expect(!draft.valid && account.saves == 0)
     draft.username = "alex"
     for scheme in [ColorScheme.light, .dark] {
@@ -115,7 +163,7 @@ struct ProviderSignInTests {
       let form = ProviderProfileView(vm: vm, draft: draft)
         .environment(\.locale, Locale(identifier: language))
         .environment(\.dynamicTypeSize, scheme == .light ? .large : .xxxLarge)
-      try recordScreen(form, named: "provider-\(language)", scheme: scheme)
+      try recordScreen(form, named: "\(provider.rawValue)-profile-\(language)", scheme: scheme)
     }
     draft.username = "taken"
     await vm.signup(using: account)
@@ -129,18 +177,19 @@ struct ProviderSignInTests {
     await vm.signup(using: account)
     await vm.signup(using: account)
     #expect(account.saves == 1 && account.loads == 1 && account.uploads == 2 && account.isAuthenticated)
-    #expect(account.identity == ProviderIdentity(provider: .apple, subject: "native"))
+    #expect(account.identity == ProviderIdentity(provider: provider, subject: "native"))
   }
 
-  @Test func returningWithoutProfileKeepsInvitationUntilExplicitJoin() async {
+  @Test(arguments: [AccountProvider.apple, .google])
+  func returningWithoutProfileKeepsInvitationUntilExplicitJoin(provider: AccountProvider) async {
     let vm = makeModel()
     let account = ProviderAccount()
     let invitation = Invitation()
     invitation.credential = String(repeating: "x", count: 32)
     vm.path = [.login]
-    await vm.signIn(.apple, using: account) { nonce in
+    await vm.signIn(provider, using: account) { nonce in
       #expect(invitation.credential != nil && !invitation.presenting)
-      return credential("known", nonce: nonce)
+      return credential(provider, "known", nonce: nonce)
     }
     #expect(vm.providerDraft == nil && vm.providerIssue == nil)
     #expect(account.saves == 1 && account.loads == 1 && account.isAuthenticated)
@@ -150,25 +199,26 @@ struct ProviderSignInTests {
     #expect(invitation.credential == nil && !invitation.presenting)
   }
 
-  @Test func interruptedReturnRetriesLoadingWithoutAnotherAuthorization() async {
+  @Test(arguments: [AccountProvider.apple, .google])
+  func interruptedReturnRetriesLoadingWithoutAnotherAuthorization(provider: AccountProvider) async {
     let vm = makeModel()
     let account = ProviderAccount()
     account.loadFails = true
-    await vm.signIn(.apple, using: account) { credential("known", nonce: $0) }
+    await vm.signIn(provider, using: account) { credential(provider, "known", nonce: $0) }
     #expect(vm.error != nil && !account.isAuthenticated)
     account.loadFails = false
-    await vm.signIn(.apple, using: account) { _ in
+    await vm.signIn(provider, using: account) { _ in
       Issue.record("The issued session must survive an interrupted profile load")
       throw ProviderFailure.cancelled
     }
     #expect(account.saves == 1 && account.loads == 2 && account.isAuthenticated)
   }
 
-  @Test(arguments: ["missing", "unverified", "rejected", "collision"])
-  func unsuccessfulExchangeNeverStartsAProfile(reason: String) async {
+  @Test(arguments: [AccountProvider.apple, .google], ["missing", "unverified", "rejected", "collision"])
+  func unsuccessfulExchangeNeverStartsAProfile(provider: AccountProvider, reason: String) async {
     let vm = makeModel()
     let account = ProviderAccount()
-    await vm.signIn(.apple, using: account) { credential(reason, nonce: $0) }
+    await vm.signIn(provider, using: account) { credential(provider, reason, nonce: $0) }
     let expected: ProviderFailure = switch reason {
     case "collision": .emailInUse
     case "rejected": .failed
@@ -180,18 +230,19 @@ struct ProviderSignInTests {
     #expect(vm.path == [reason == "collision" ? .login : .signupName])
   }
 
-  @Test func cancellationAndBackDuringAuthorizationCannotRegister() async throws {
+  @Test(arguments: [AccountProvider.apple, .google])
+  func cancellationAndBackDuringAuthorizationCannotRegister(provider: AccountProvider) async throws {
     let vm = makeModel()
     let account = ProviderAccount()
-    await vm.signIn(.apple, using: account) { _ in throw ProviderFailure.cancelled }
+    await vm.signIn(provider, using: account) { _ in throw ProviderFailure.cancelled }
     #expect(vm.providerDraft == nil && vm.providerIssue == nil && !vm.busy)
     vm.path = [.login]
-    await vm.signIn(.apple, using: account) { nonce in
+    await vm.signIn(provider, using: account) { nonce in
       vm.path = []
-      return credential("known", nonce: nonce)
+      return credential(provider, "known", nonce: nonce)
     }
     #expect(account.saves == 0 && account.loads == 0 && !vm.busy)
-    await vm.signIn(.apple, using: account) { credential("fresh", nonce: $0) }
+    await vm.signIn(provider, using: account) { credential(provider, "fresh", nonce: $0) }
     let draft = try #require(vm.providerDraft)
     #expect(draft.displayName.isEmpty)
     vm.path.removeLast()

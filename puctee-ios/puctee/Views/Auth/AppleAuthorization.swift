@@ -9,6 +9,7 @@ extension AccountProvider {
     else { throw ProviderFailure.failed }
     switch self {
     case .apple: return try await AppleAuthorization(window: window).authorize(nonce: nonce)
+    case .google: return try await GoogleAuthorization.shared.authorize(window: window, nonce: nonce)
     }
   }
 }

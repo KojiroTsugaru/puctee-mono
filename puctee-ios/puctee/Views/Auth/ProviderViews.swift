@@ -5,6 +5,7 @@ extension AccountProvider {
   var profileLabel: LocalizedStringKey {
     switch self {
     case .apple: "Apple · Sign up"
+    case .google: "Google · Sign up"
     }
   }
 }
@@ -31,6 +32,9 @@ struct ProviderButtons: View {
         .frame(maxWidth: .infinity)
         .frame(height: 52)
         .accessibilityIdentifier("auth.apple")
+        GoogleProviderButton(context: context) {
+          Task { await vm.signIn(.google, using: account) }
+        }
       }
 
       if context != .continue {
@@ -124,6 +128,7 @@ struct ProviderFailureView: View {
   private var title: LocalizedStringKey {
     switch issue.provider {
     case .apple: "Couldn’t connect to Apple"
+    case .google: "Couldn’t connect to Google"
     }
   }
 

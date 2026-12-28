@@ -38,7 +38,11 @@ struct AuthView: View {
     )) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text("To disconnect Apple, open Settings, tap your name, then Sign in with Apple and Puctee.")
+      if account.manualRevocation == .google {
+        Text("To disconnect Google, remove Puctee from the third-party connections in your Google Account.")
+      } else {
+        Text("To disconnect Apple, open Settings, tap your name, then Sign in with Apple and Puctee.")
+      }
     }
   }
 

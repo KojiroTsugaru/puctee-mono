@@ -28,10 +28,15 @@ jobs:
         run: python -m pip install -r ../puctee-backend/requirements-dev.txt
       - name: Configure simulator fixtures
         run: |
+          python3 -m unittest test_configure
           python3 configure.py <<'JSON'
           {
-            "staging": {"project":"abcdefghijklmnopqrst","key":"sb_publishable_abcdefghijklmnopqrstuv"},
-            "production": {"project":"tfpaghmrfsmdllfajdfu","key":"sb_publishable_zyxwvutsrqponmlkjihgf"}
+            "staging": {"project":"abcdefghijklmnopqrst","key":"sb_publishable_abcdefghijklmnopqrstuv",
+              "google_ios_client_id":"100000000001-simulatorios.apps.googleusercontent.com",
+              "google_server_client_id":"100000000001-simulatorserver.apps.googleusercontent.com"},
+            "production": {"project":"tfpaghmrfsmdllfajdfu","key":"sb_publishable_zyxwvutsrqponmlkjihgf",
+              "google_ios_client_id":"100000000002-simulatorios.apps.googleusercontent.com",
+              "google_server_client_id":"100000000002-simulatorserver.apps.googleusercontent.com"}
           }
           JSON
       - name: Boot iOS 18.5 simulator
