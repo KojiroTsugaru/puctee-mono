@@ -26,12 +26,6 @@ struct AuthToken: Codable {
   let refreshToken: String
 }
 
-struct UsernameValidationResponse: Codable {
+struct Availability: Decodable {
   let available: Bool
-  let message: String
-}
-
-struct EmailValidationResponse: Codable {
-  let available: Bool
-  let message: String
 }

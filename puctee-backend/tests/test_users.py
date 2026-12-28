@@ -41,3 +41,52 @@ async def test_read_users_me(client, registered):
     assert response.json()["email"] == "test@example.com"
     assert response.json()["username"] == "testuser"
     assert response.json()["id"] > 0
+
+
+async def test_signup_availability_matches_registration(client, registered):
+    for name, expected in [("testuser", False), ("newuser", True)]:
+        check = await client.get("/api/auth/validate-username/" + name)
+        assert check.status_code == 200
+        assert check.json()["available"] is expected
+
+    for email, expected in [("TEST@example.com", False), ("test+plus@example.com", True),
+                            ("t_st@example.com", True)]:
+        check = await client.get("/api/auth/validate-email/" + email)
+        assert check.status_code == 200
+        assert check.json()["available"] is expected
+    for invalid in ["no-domain", "a@example..com", "abc@@example.com"]:
+        check = await client.get("/api/auth/validate-email/" + invalid)
+        assert check.status_code == 400
+
+
+async def test_email_signup_then_retry_profile_image(client, monkeypatch):
+    from app.api.routers import users
+    from fastapi import HTTPException
+
+    payload = dict(username="firstphoto", display_name="First", email="first+photo@example.com",
+                   password="Testpass1")
+    registered = await client.post("/api/auth/signup", json=payload)
+    assert registered.status_code == 200
+    headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+    calls = []
+
+    async def store(file, user_id):
+        calls.append(user_id)
+        if len(calls) == 1:
+            raise HTTPException(503, "Unavailable")
+        return "https://example.invalid/profile.jpg"
+
+    monkeypatch.setattr(users, "store_profile_image", store)
+    for status, has_photo in [(503, False), (200, True)]:
+        response = await client.post("/api/users/profile-image", headers=headers,
+                                     files={"file": ("test.jpg", b"image", "image/jpeg")})
+        assert response.status_code == status
+        profile = (await client.get("/api/users/me", headers=headers)).json()
+        assert profile["id"] == calls[0]
+        assert bool(profile["profile_image_url"]) is has_photo
+    assert calls == [profile["id"], profile["id"]]
+    assert (await client.post("/api/auth/login/email", data={"email": payload["email"],
+                                                             "password": "wrongpass"})).status_code == 401
+    restored = await client.post("/api/auth/login/email", data={"email": payload["email"],
+                                                               "password": payload["password"]})
+    assert restored.status_code == 200

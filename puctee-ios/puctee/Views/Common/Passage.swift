@@ -25,7 +25,7 @@ struct PassageButtonStyle: ButtonStyle {
 
   private var fill: Color {
     switch kind {
-    case .primary: .accentColor
+    case .primary: Color(.accent)
     case .secondary: .passageWash
     case .quiet: .clear
     }

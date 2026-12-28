@@ -54,10 +54,16 @@ final class pucteeUITests: XCTestCase {
         let next = app.buttons["signup.next"]
         XCTAssertFalse(next.isEnabled)
         name.tap()
+        name.typeText("   ")
+        XCTAssertFalse(next.isEnabled, "Whitespace is not a display name")
         name.typeText("Alex")
         XCTAssertTrue(next.isEnabled)
         next.tap()
         XCTAssertTrue(app.textFields["signup.username"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual((name.value as? String)?.trimmingCharacters(in: .whitespaces), "Alex")
+        capture(app, "signup-ja")
     }
 
     @MainActor
@@ -66,6 +72,7 @@ final class pucteeUITests: XCTestCase {
         XCTAssertTrue(app.textFields["login.email"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.secureTextFields["login.password"].exists)
         XCTAssertFalse(app.buttons["login.submit"].isEnabled)
+        capture(app, "login-ja")
     }
 
     @MainActor
@@ -144,12 +151,72 @@ final class SignedInJourneys: XCTestCase {
             XCTAssertGreaterThanOrEqual(login.frame.height, 44)
             XCTAssertFalse(signup.frame.intersects(login.frame))
             capture(app, "welcome-large-" + language)
-            if !signup.isHittable || !login.isHittable { app.swipeUp() }
+            if !signup.isHittable || !login.isHittable || login.frame.maxY > app.frame.maxY {
+                app.swipeUp()
+            }
             XCTAssertTrue(signup.isHittable)
             XCTAssertTrue(login.isHittable)
             capture(app, "actions-large-" + language)
             app.terminate()
         }
+    }
+
+    @MainActor
+    func testSignupAvailabilityAndFailedLogin() async throws {
+        try await waitForServer()
+        let response = try await get("fixture")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let address = try XCTUnwrap(fixture["email"])
+        let taken = String(address.prefix { $0 != "@" })
+        let app = XCUIApplication()
+        app.launchJourney(fresh: true)
+        defer { app.terminate() }
+        let login = app.buttons["auth.login"]
+        try requireVisible(login)
+        login.tap()
+        let email = app.textFields["login.email"]
+        try requireVisible(email)
+        email.tap()
+        email.typeText(address)
+        let password = app.secureTextFields["login.password"]
+        password.tap()
+        password.typeText("Wrongpass1")
+        app.buttons["login.submit"].tap()
+        let error = app.staticTexts["auth.error"]
+        try requireVisible(error)
+        XCTAssertTrue(error.label.contains("email and password"))
+        XCTAssertFalse(app.buttons["plans.enterCode"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["auth.signup"].tap()
+        let name = app.textFields["signup.name"]
+        try requireVisible(name)
+        name.tap()
+        name.typeText("Casey")
+        let next = app.buttons["signup.next"]
+        next.tap()
+        let username = app.textFields["signup.username"]
+        try requireVisible(username)
+        username.tap()
+        username.typeText(taken)
+        next.tap()
+        try requireVisible(error)
+        XCTAssertTrue(error.label.contains("username"))
+        username.tap()
+        username.typeText("2")
+        next.tap()
+        let signupEmail = app.textFields["signup.email"]
+        try requireVisible(signupEmail)
+        signupEmail.tap()
+        signupEmail.typeText(taken)
+        next.tap()
+        try requireVisible(error)
+        XCTAssertTrue(error.label.contains("valid"))
+        signupEmail.tap()
+        signupEmail.typeText("@example.com")
+        next.tap()
+        try requireVisible(error)
+        XCTAssertTrue(error.label.contains("already"))
+        XCTAssertFalse(app.secureTextFields["signup.password"].exists)
     }
 
     @MainActor
@@ -165,6 +232,7 @@ final class SignedInJourneys: XCTestCase {
         login.tap()
         let email = app.textFields["login.email"]
         try requireVisible(email)
+        capture(app, "login-en")
         email.tap()
         email.typeText(fixture["email"]!)
         let password = app.secureTextFields["login.password"]
@@ -316,12 +384,14 @@ final class SignedInJourneys: XCTestCase {
         password.typeText("ABCDEF1a")
         confirm.tap()
         confirm.typeText("ABCDEF1")
+        XCTAssertTrue(app.staticTexts["signup.mismatch"].exists)
         XCTAssertFalse(next.isEnabled)
         confirm.typeText("a")
         XCTAssertTrue(next.isEnabled)
         next.tap()
         let register = app.buttons["signup.register"]
         try requireVisible(register)
+        capture(app, "photo-en")
         register.tap()
         try requireVisible(app.buttons["plans.enterCode"])
         app.descendants(matching: .any)["home.account"].tap()

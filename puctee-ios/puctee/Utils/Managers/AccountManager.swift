@@ -16,8 +16,7 @@ import Kingfisher
   func signup(username: String,
               displayName: String,
               email: String,
-              password: String,
-              imageData: Data?) async throws {
+              password: String) async throws {
     let _ = try await AuthService.shared.signup(
       email: email,
       displayName: displayName,
@@ -28,8 +27,9 @@ import Kingfisher
   
   /// login with email
   func login(email: String, password: String) async throws {
-      let _ = try await AuthService.shared.login(email: email, password: password)
-      await fetchCurrentUser()
+    _ = try await AuthService.shared.login(email: email, password: password)
+    await fetchCurrentUser()
+    guard currentUser != nil else { throw AuthError.invalidResponse }
   }
   
   /// login with username

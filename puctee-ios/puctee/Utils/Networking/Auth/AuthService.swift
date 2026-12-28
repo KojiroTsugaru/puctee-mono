@@ -114,9 +114,8 @@ actor AuthService {
     // Request
     let (data, response) = try await URLSession.shared.data(for: request)
     
-    guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else {
-      throw URLError(.badServerResponse)
-    }
+    guard let http = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
+    guard (200..<300).contains(http.statusCode) else { throw AuthError.serverError(http.statusCode) }
     
     let token = try SnakeCaseJSONDecoder().decode(AuthToken.self, from: data)
     // Save the token to Keychain
@@ -217,57 +216,23 @@ actor AuthService {
     }
   }
   
-  /// Check if the username is available
   func validateUsername(_ username: String) async throws -> Bool {
-    let urlString = baseUrl + "/validate-username/" + username
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (data, response) = try await URLSession.shared.data(from: url)
-    
-    // Check the HTTP response status code
-    guard let httpResponse = response as? HTTPURLResponse else {
-      throw AuthError.invalidResponse
-    }
-    
-    guard httpResponse.statusCode == 200 else {
-      switch httpResponse.statusCode {
-        case 400:
-          throw AuthError.invalidEmailFormat
-        default:
-          throw AuthError.serverError(httpResponse.statusCode)
-      }
-    }
-    
-    let validationResponse = try JSONDecoder().decode(UsernameValidationResponse.self, from: data)
-    
-    return validationResponse.available
+    try await available(username, endpoint: "validate-username")
   }
-  
-  /// Check if the email has the correct format and is not already in use
+
   func validateEmail(_ email: String) async throws -> Bool {
-    let urlString = baseUrl + "/validate-email/" + email
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (data, response) = try await URLSession.shared.data(from: url)
-    
-    // Check the HTTP response status code
-    guard let httpResponse = response as? HTTPURLResponse else {
-      throw AuthError.invalidResponse
-    }
-    
-    switch httpResponse.statusCode {
-      case 200:
-        let validationResponse = try JSONDecoder().decode(EmailValidationResponse.self, from: data)
-        return validationResponse.available
-      case 400:
-        throw AuthError.invalidEmailFormat
-      default:
-        throw AuthError.serverError(httpResponse.statusCode)
-    }
+    try await available(email, endpoint: "validate-email")
+  }
+
+  private func available(_ input: String, endpoint: String) async throws -> Bool {
+    guard let base = URL(string: baseUrl) else { throw AuthError.badURL }
+    let url = base.appending(component: endpoint).appending(component: input)
+    let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    let (data, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
+    if endpoint == "validate-email", http.statusCode == 400 { throw AuthError.invalidEmailFormat }
+    guard http.statusCode == 200 else { throw AuthError.serverError(http.statusCode) }
+    return try JSONDecoder().decode(Availability.self, from: data).available
   }
 }
 

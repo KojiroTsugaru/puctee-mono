@@ -5,7 +5,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from uuid import uuid4
 from jose import JWTError, jwt
@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.models import User as UserModel, UserTrustStats
 from app.schemas import Token, UserCreate, User as UserSchema, RefreshToken
-import re
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from app.core.auth import create_refresh_token, create_access_token, verify_password, get_password_hash, get_current_username
 
 # TODO: Simple in-memory blacklist. Replace with Redis or DB in prod.
@@ -199,7 +199,7 @@ async def logout(
 
     return {"message": "Successfully logged out"}
 
-@router.get("/validate-username/{username}")
+@router.get("/validate-username/{username:path}")
 async def validate_username(
     username: str,
     db: AsyncSession = Depends(get_db)
@@ -217,7 +217,7 @@ async def validate_username(
         "message": "Username is available" if existing_user is None else "Username is already taken"
     }
     
-@router.get("/validate-email/{email}")
+@router.get("/validate-email/{email:path}")
 async def validate_email(
     email: str,
     db: AsyncSession = Depends(get_db)
@@ -225,19 +225,16 @@ async def validate_email(
     """
     Validate if email address is available
     """
-    # Validate email address format
-    if not re.match(r"[^@]+@[^@]+\.[^@]+", email):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid email format"
-        )
-    
-    # Check for email address duplication (case-insensitive)
-    result = await db.execute(
-        select(UserModel).where(UserModel.email.ilike(email))
+    try:
+        email = TypeAdapter(EmailStr).validate_python(email)
+    except ValidationError:
+        raise HTTPException(status_code=400, detail="Invalid email format") from None
+
+    # Compare literal addresses. A valid local part can contain SQL wildcards.
+    existing_user = await db.scalar(
+        select(UserModel.id).where(func.lower(UserModel.email) == email.lower()).limit(1)
     )
-    existing_user = result.scalar_one_or_none()
-    
+
     return {
         "available": existing_user is None,
         "message": "Email is available" if existing_user is None else "Email is already registered"
