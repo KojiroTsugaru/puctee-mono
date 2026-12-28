@@ -30,6 +30,8 @@ final class MeetingPointDraft {
     visible = region
   }
 
+  var searchRegion: MKCoordinateRegion { visible }
+
   var value: Location? {
     guard let pin else { return nil }
     let result = Location(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -59,6 +61,11 @@ final class MeetingPointDraft {
       longitudeDelta: max(0.0002, min(240, visible.span.longitudeDelta * factor))
     )
     focus(center: visible.center, span: span)
+  }
+
+  func beginSearch() {
+    interacted = true
+    camera = Camera(region: visible)
   }
 
   func mapMoved(_ region: MKCoordinateRegion) { visible = region }

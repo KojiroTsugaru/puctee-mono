@@ -586,6 +586,24 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func revealVisit(_ row: XCUIElement, in app: XCUIApplication,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+        try requireVisible(app.staticTexts["history.heading"], file: file, line: line)
+        // A partially visible row can be reported as hittable even when its
+        // midpoint is behind the fixed footer. Scroll along the map's margin.
+        let use = app.buttons["picker.use"]
+        let bottom = use.frame.minY - 10
+        for _ in 0..<5 where !row.exists || !row.isHittable || row.frame.maxY > bottom {
+            let point = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.62))
+            point.press(forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: -135)),
+                        withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        try requireVisible(row, file: file, line: line)
+        XCTAssertTrue(row.isHittable, file: file, line: line)
+        XCTAssertLessThanOrEqual(row.frame.maxY, bottom, file: file, line: line)
+    }
+
+    @MainActor
     func testHistorySelectionAndCancellation() async throws {
         try await waitForServer()
         let seed = try await get("fixture/history")
@@ -600,6 +618,7 @@ final class SignedInJourneys: XCTestCase {
         let recent = app.buttons["history." + (try XCTUnwrap(fixture["newer"]))]
         let older = app.buttons["history." + (try XCTUnwrap(fixture["older"]))]
         let park = app.buttons["history." + (try XCTUnwrap(fixture["park"]))]
+        try revealVisit(park, in: app)
         try requireVisible(recent)
         capture(app, "picker-history")
         XCTAssertFalse(older.exists)
@@ -614,8 +633,9 @@ final class SignedInJourneys: XCTestCase {
         let use = app.buttons["picker.use"]
         location.tap()
         try requireVisible(use)
+        try revealVisit(recent, in: app)
         XCTAssertFalse(use.isEnabled || recent.isSelected)
-        try tapReachable(recent, in: app)
+        recent.tap()
         XCTAssertTrue(use.isEnabled)
         use.tap()
         try requireVisible(location)
@@ -636,21 +656,24 @@ final class SignedInJourneys: XCTestCase {
         edit.tap()
         try requireVisible(location)
         location.tap()
-        try requireVisible(recent)
+        try revealVisit(recent, in: app)
         XCTAssertTrue(recent.isSelected)
-        try tapReachable(park, in: app)
+        try revealVisit(park, in: app)
+        park.tap()
         XCTAssertTrue(park.isSelected && !recent.isSelected)
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.43))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.43)))
         try requireVisible(location)
         XCTAssertTrue(location.label.contains("下北沢駅"))
         location.tap()
-        try requireVisible(recent)
+        try revealVisit(recent, in: app)
         XCTAssertTrue(recent.isSelected)
-        try tapReachable(park, in: app)
+        try revealVisit(park, in: app)
+        park.tap()
         let name = app.textFields["picker.place"]
         try tapReachable(name, in: app)
         name.typeText(" gate\n")
+        try revealVisit(park, in: app)
         XCTAssertFalse(park.isSelected)
         use.tap()
         try requireVisible(location)
@@ -669,8 +692,9 @@ final class SignedInJourneys: XCTestCase {
         try requireVisible(heading)
         XCTAssertEqual(heading.label, "過去の集合場所")
         XCTAssertFalse(use.isEnabled)
+        try revealVisit(park, in: app)
         capture(app, "picker-history-ja")
-        try tapReachable(park, in: app)
+        park.tap()
         XCTAssertTrue(park.isSelected && !recent.isSelected)
     }
 
@@ -685,6 +709,95 @@ final class SignedInJourneys: XCTestCase {
             let expected = try XCTUnwrap(original[key] as? Double)
             XCTAssertTrue(place[key] as? Double == expected, file: file, line: line)
         }
+    }
+
+    @MainActor
+    func testPickerSearchAndCustomPin() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/history")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        app.buttons["plans.create"].tap()
+        let location = app.buttons["editor.location"]
+        try requireVisible(location)
+        location.tap()
+        let search = app.textFields["picker.search"]
+        try requireVisible(search)
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        search.typeText("Ueno\n")
+        let custom = app.buttons["picker.custom"]
+        try requireVisible(custom)
+        try requireVisible(app.staticTexts["picker.offline"])
+        let retry = app.buttons["picker.retry"]
+        try requireVisible(retry)
+        XCTAssertGreaterThanOrEqual(search.frame.height, 44)
+        XCTAssertTrue(retry.isHittable)
+        capture(app, "search-failure")
+        retry.tap()
+        try requireVisible(app.staticTexts["picker.offline"])
+        app.buttons["picker.back"].tap()
+        try requireVisible(app.staticTexts["history.heading"])
+        search.tap()
+        search.typeText("Not saved")
+        app.buttons["picker.clear"].tap()
+        try requireVisible(app.staticTexts["history.heading"])
+        let use = app.buttons["picker.use"]
+        XCTAssertFalse(use.isEnabled)
+        search.tap()
+        search.typeText("上野\n")
+        let result = app.buttons["picker.saved"]
+        try requireVisible(result)
+        XCTAssertTrue(result.label.contains("上野公園"))
+        XCTAssertEqual(app.buttons.matching(identifier: "picker.saved").count, 1)
+        result.tap()
+        try requireVisible(use)
+        XCTAssertTrue(use.isEnabled)
+        XCTAssertFalse(custom.exists)
+        let name = app.textFields["picker.place"]
+        XCTAssertEqual(name.value as? String, "上野公園")
+        search.tap()
+        search.typeText("Beside the cafe\n")
+        try tapReachable(custom, in: app)
+        try requireVisible(use)
+        XCTAssertEqual(name.value as? String, "Beside the cafe")
+        let park = app.buttons["history." + (try XCTUnwrap(fixture["park"]))]
+        try revealVisit(park, in: app)
+        XCTAssertFalse(park.isSelected)
+        use.tap()
+        try requireVisible(location)
+        XCTAssertTrue(location.label.contains("Beside the cafe"))
+        let title = app.textFields["editor.title"]
+        try tapReachable(title, in: app)
+        title.typeText("Library trip\n")
+        try tapReachable(app.buttons["editor.submit"], in: app)
+        try requireVisible(app.staticTexts["created.title"])
+        let actor = try XCTUnwrap(fixture["guest"])
+        let reminders = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
+        XCTAssertEqual(reminders?.count, 1)
+        let id = try XCTUnwrap(reminders?.first?["plan_id"] as? Int)
+        try await assertSavedPlace(id, matches: XCTUnwrap(fixture["park"]), name: "Beside the cafe", account: actor)
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        try requireVisible(app.buttons["plans.create"])
+        app.buttons["plans.create"].tap()
+        try requireVisible(location)
+        location.tap()
+        try requireVisible(search)
+        search.tap()
+        search.typeText("West doors\n")
+        try tapReachable(custom, in: app)
+        try requireVisible(use)
+        XCTAssertFalse(use.isEnabled)
+        let center = app.buttons["picker.center"]
+        try requireVisible(center)
+        XCTAssertGreaterThanOrEqual(center.frame.height, 44)
+        center.tap()
+        XCTAssertTrue(use.isEnabled)
+        use.tap()
+        try requireVisible(location)
+        XCTAssertTrue(location.label.contains("West doors"))
     }
 
     @MainActor

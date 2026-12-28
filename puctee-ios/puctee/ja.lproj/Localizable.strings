@@ -190,3 +190,11 @@
 "Zoom in" = "拡大";
 "Zoom out" = "縮小";
 "%@ · %@" = "%@ · %@";
+"Search stations or places" = "駅名・場所を検索";
+"Clear search" = "検索をクリア";
+"Search results" = "検索結果";
+"Searching places…" = "場所を検索中…";
+"Place search is unavailable. Use a past location or return to the map." = "現在、場所を検索できません。過去の集合場所を使うか、地図に戻ってください。";
+"No places found" = "候補が見つかりません";
+"Use as a custom pin label" = "ピンの名前として使う";
+"Back to map" = "地図に戻る";

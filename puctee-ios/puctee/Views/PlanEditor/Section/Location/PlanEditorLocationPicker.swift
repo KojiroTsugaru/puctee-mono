@@ -5,6 +5,8 @@ struct PlanEditorLocationPicker: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.planManager) private var plans
   @State private var draft: MeetingPointDraft
+  @State private var search = PlaceSearch()
+  @FocusState private var searching: Bool
   private let use: (Location) -> Void
 
   init(location: Location?, use: @escaping (Location) -> Void) {
@@ -16,30 +18,46 @@ struct PlanEditorLocationPicker: View {
     @Bindable var draft = draft
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
-        map
-        PassageField(label: "Meeting point", id: "picker.place", value: $draft.name, capitalization: .words)
-          .submitLabel(.done)
-        history(plans.pastLocations())
+        searchField
+        if search.query.isEmpty {
+          map
+          PassageField(label: "Meeting point", id: "picker.place", value: $draft.name, capitalization: .words)
+            .submitLabel(.done)
+          history(plans.pastLocations())
+        } else {
+          PlaceSearchResults(search: search, visits: plans.pastLocations(), selected: draft.value) { place in
+            if let place { draft.select(place) }
+            else { draft.name = search.query }
+            finishSearch()
+          } retry: {
+            search.search(search.input, near: draft.searchRegion)
+          } back: {
+            finishSearch()
+          }
+        }
       }
       .padding(20)
     }
     .scrollDismissesKeyboard(.interactively)
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      Button("Use this location") {
-        guard let value = draft.value else { return }
-        use(value)
-        dismiss()
+      if search.query.isEmpty {
+        Button("Use this location") {
+          guard let value = draft.value else { return }
+          use(value)
+          dismiss()
+        }
+        .buttonStyle(PassageButtonStyle())
+        .disabled(draft.value == nil)
+        .accessibilityIdentifier("picker.use")
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color.passageCanvas)
+        .overlay(alignment: .top) { Divider() }
       }
-      .buttonStyle(PassageButtonStyle())
-      .disabled(draft.value == nil)
-      .accessibilityIdentifier("picker.use")
-      .padding(.horizontal, 20)
-      .padding(.vertical, 12)
-      .background(Color.passageCanvas)
-      .overlay(alignment: .top) { Divider() }
     }
     .foregroundStyle(Color.passageInk)
     .background(Color.passageCanvas)
+    .onDisappear { search.clear() }
     .navigationTitle("Choose location")
     .navigationBarTitleDisplayMode(.inline)
     .task {
@@ -47,6 +65,48 @@ struct PlanEditorLocationPicker: View {
         try await LocationManager.shared.getUserCoordinate(timeout: 6)
       }
     }
+  }
+
+  private func finishSearch() {
+    searching = false
+    search.clear()
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "magnifyingglass")
+        .foregroundStyle(Color.passageSecondary)
+        .accessibilityHidden(true)
+      TextField("Search stations or places", text: Binding(
+        get: { search.input },
+        set: { input in
+          if search.query.isEmpty { draft.beginSearch() }
+          search.search(input, near: draft.searchRegion)
+        }
+      ))
+      .focused($searching)
+      .autocorrectionDisabled()
+      .textInputAutocapitalization(.never)
+      .submitLabel(.search)
+      .onSubmit { searching = false }
+      .frame(minHeight: 48)
+      .contentShape([.interaction, .accessibility], Rectangle())
+      .onTapGesture { searching = true }
+      .accessibilityIdentifier("picker.search")
+      if !search.input.isEmpty {
+        Button(action: finishSearch) {
+          Label("Clear search", systemImage: "xmark")
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityIdentifier("picker.clear")
+      }
+    }
+    .padding(.leading, 14)
+    .padding(.trailing, 6)
+    .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 15))
+    .overlay(RoundedRectangle(cornerRadius: 15)
+      .stroke(searching ? Color(.accent) : Color.passageSecondary.opacity(0.35)))
   }
 
   private var map: some View {

@@ -190,3 +190,11 @@
 "Zoom in" = "Zoom in";
 "Zoom out" = "Zoom out";
 "%@ · %@" = "%@ · %@";
+"Search stations or places" = "Search stations or places";
+"Clear search" = "Clear search";
+"Search results" = "Search results";
+"Searching places…" = "Searching places…";
+"Place search is unavailable. Use a past location or return to the map." = "Place search is unavailable. Use a past location or return to the map.";
+"No places found" = "No places found";
+"Use as a custom pin label" = "Use as a custom pin label";
+"Back to map" = "Back to map";
