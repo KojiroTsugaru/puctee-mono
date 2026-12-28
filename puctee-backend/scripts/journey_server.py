@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 # Never import app settings with a shared DB, signing key or object store.
 os.environ.update(DATABASE_URL="postgresql://localhost/unused", SECRET_KEY=secrets.token_hex(),
                   SUPABASE_URL="", SUPABASE_SECRET_KEY="", SUPABASE_SERVICE_ROLE_KEY="",
+                  APPLE_CLIENT_ID="", APPLE_PRIVATE_KEY="", APPLE_TOKEN_KEY="",
+                  GOOGLE_IOS_CLIENT_ID="", GOOGLE_SERVER_CLIENT_ID="",
                   APNS_AUTH_KEY="", APNS_TEAM_ID="test", APNS_AUTH_KEY_ID="test",
                   APNS_BUNDLE_ID="test", APNS_USE_SANDBOX="true")
 

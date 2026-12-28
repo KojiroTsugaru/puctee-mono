@@ -8,13 +8,14 @@ from sqlalchemy.orm import selectinload
 
 logger = logging.getLogger(__name__)
 
+from app.core import providers
+from .auth import issue_tokens, register_email
 from app.core.auth import (
     verify_password,
-    get_password_hash,
     get_current_username
 )
 from app.db.session import get_db
-from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest
+from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest, ProviderIdentity, ProviderAttempt
 from app.schemas import ProfileImageResponse, User as UserSchema, UserCreate, Token, UserUpdate, UserResponse, UserTrustStatsResponse
 from app.core.storage import upload_profile_image as store_profile_image
 from app.services.push_notification.notificationClient import notificationClient
@@ -39,7 +40,6 @@ async def login_for_access_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    from .auth import issue_tokens
     return issue_tokens(user)
 
 @router.post("/", response_model=UserResponse)
@@ -47,37 +47,8 @@ async def create_user(
     user: UserCreate,
     db: AsyncSession = Depends(get_db)
 ):
-    # Check for username and email address duplication
-    result = await db.execute(
-        select(User).where(
-            (User.username == user.username) | (User.email == user.email)
-        )
-    )
-    existing_user = result.scalar_one_or_none()
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username or email already registered"
-        )
+    return await register_email(user, db)
 
-    # Create user
-    db_user = User(
-        email=user.email,
-        username=user.username,
-        display_name=user.display_name,
-        hashed_password=get_password_hash(user.password)
-    )
-    db.add(db_user)
-    await db.flush()  # Flush to get ID
-
-    # Create UserTrustStats
-    trust_stats = UserTrustStats(user_id=db_user.id)
-    db.add(trust_stats)
-    
-    await db.commit()
-    await db.refresh(db_user)
-
-    return db_user
 
 @router.get("/me", response_model=UserResponse)
 async def get_current_user(
@@ -114,6 +85,10 @@ async def update_user_me(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found"
         )
+
+    if "email" in user_update.model_fields_set and user_update.email != user.email:
+        if await db.scalar(select(ProviderIdentity.user_id).where(ProviderIdentity.user_id == user.id)):
+            raise HTTPException(409, "verified_email_read_only")
 
     # Update user fields
     for field, value in user_update.model_dump(exclude_unset=True).items():
@@ -388,14 +363,24 @@ async def delete_account(
             await db.execute(delete(PenaltyApprovalRequest).where(PenaltyApprovalRequest.plan_id == plan.id))
             await db.delete(plan)
         await db.flush()
+        identity = await db.scalar(select(ProviderIdentity).where(ProviderIdentity.user_id == user.id))
+        if identity:
+            await db.execute(delete(ProviderAttempt).where(
+                ProviderAttempt.provider == identity.provider, ProviderAttempt.subject == identity.subject))
+            await db.delete(identity)
         await db.delete(user)
         await db.commit()
-        
-        return {"message": "Account deleted successfully"}
     except Exception as e:
         await db.rollback()
-        logger.error(f"Failed to delete account for user {current_user}", exc_info=e)
+        logger.error("Failed to delete account", exc_info=e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to delete account"
         )
+
+    response = {"message": "Account deleted successfully"}
+    if identity and identity.provider == "apple":
+        # Revocation is external. Do not hold the transaction or undo local deletion on failure.
+        if not identity.encrypted_refresh or not await providers.revoke_apple(identity.encrypted_refresh):
+            response["manual_revocation"] = "apple"
+    return response

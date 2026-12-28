@@ -1,31 +1,34 @@
-from datetime import datetime, timedelta
-from typing import Optional, Set
-from fastapi import APIRouter, Depends, Form, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from jose import JWTError, jwt
-from passlib.context import CryptContext
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from secrets import token_urlsafe
+from typing import Set
 from uuid import uuid4
-from jose import JWTError, jwt
 
+from fastapi import APIRouter, Depends, Form, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
+from jose import JWTError, jwt
+from pydantic import EmailStr, TypeAdapter, ValidationError
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import providers
+from app.core.auth import (
+    create_refresh_token, create_access_token, verify_password, get_password_hash, get_current_username,
+)
 from app.core.config import settings
 from app.db.session import get_db
-from app.models import User as UserModel, UserTrustStats
-from app.schemas import Token, UserCreate, User as UserSchema, RefreshToken
-from pydantic import EmailStr, TypeAdapter, ValidationError
-from app.core.auth import create_refresh_token, create_access_token, verify_password, get_password_hash, get_current_username
+from app.models import ProviderAttempt, ProviderIdentity, User as UserModel, UserTrustStats
+from app.schemas import (
+    Token, UserCreate, RefreshToken, ProviderChallenge, ProviderEnrollment,
+    ProviderExchange, ProviderProfile, ProviderStart,
+)
 
 # TODO: Simple in-memory blacklist. Replace with Redis or DB in prod.
 BLACKLISTED_REFRESH_TOKENS: Set[str] = set()
 
 router = APIRouter()
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login/username")
-
-BLACKLIST_KEY = "blacklisted_refresh_tokens"
 
 def issue_tokens(user, sid=None):
     claims = {"sub": user.username, "uid": user.id, "sid": sid or uuid4().hex}
@@ -36,50 +39,58 @@ def issue_tokens(user, sid=None):
     }
 
 
-@router.post("/signup", response_model=Token)
-async def signup(
-    user: UserCreate,
-    db: AsyncSession = Depends(get_db)
-):
-    # Check if user already exists
-    result = await db.execute(
-        select(UserModel).where(
-            (UserModel.email == user.email) | (UserModel.username == user.username)
-        )
-    )
-    if result.first():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email or username already registered"
-        )
+async def _serialize_signup(db):
+    # Legacy addresses may differ in case. Serialize the short insert transaction
+    # without rewriting existing rows or using session locks on pooled connections.
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text("LOCK TABLE provider_identities IN SHARE ROW EXCLUSIVE MODE"))
 
-    # Create new user
-    hashed_password = get_password_hash(user.password)
-    db_user = UserModel(
-        email=user.email,
-        display_name=user.display_name,
-        username=user.username,
-        hashed_password=hashed_password
-    )
-    
-    db.add(db_user)
+
+async def _email_used(email, db):
+    return await db.scalar(select(UserModel.id).where(
+        func.lower(UserModel.email) == email.lower()).limit(1)) is not None
+
+
+async def _insert_user(profile, email, password_hash, db, *, identity=None):
+    if await _email_used(email, db):
+        if identity:
+            raise HTTPException(409, "email_in_use")
+        raise HTTPException(400, "Email or username already registered")
+    if await db.scalar(select(UserModel.id).where(UserModel.username == profile.username)):
+        if identity:
+            raise HTTPException(409, "username_in_use")
+        raise HTTPException(400, "Email or username already registered")
+    user = UserModel(email=email, display_name=profile.display_name, username=profile.username,
+                     hashed_password=password_hash, trust_stats=[UserTrustStats()])
+    db.add(user)
     try:
         await db.flush()
+        if identity:
+            db.add(ProviderIdentity(provider=identity.provider, subject=identity.subject,
+                                    user_id=user.id, encrypted_refresh=identity.encrypted_refresh))
+        await db.commit()
     except IntegrityError:
         await db.rollback()
+        if identity:
+            raise HTTPException(409, "signup_conflict") from None
         raise HTTPException(400, "Email or username already registered") from None
+    await db.refresh(user)
+    return user
 
-    # Create UserTrustStats for the new user
-    trust_stats = UserTrustStats(user_id=db_user.id)
-    db.add(trust_stats)
-    
-    await db.commit()
-    await db.refresh(db_user)
 
-    return issue_tokens(db_user)
+async def register_email(profile: UserCreate, db: AsyncSession):
+    password_hash = get_password_hash(profile.password)
+    await _serialize_signup(db)
+    return await _insert_user(profile, profile.email, password_hash, db)
+
+
+@router.post("/signup", response_model=Token)
+async def signup(user: UserCreate, db: AsyncSession = Depends(get_db)):
+    return issue_tokens(await register_email(user, db))
+
 
 @router.post("/login/username", response_model=Token)
-async def login(
+async def login_username(
     form_data: OAuth2PasswordRequestForm = Depends(),
     db: AsyncSession = Depends(get_db)
 ):
@@ -98,7 +109,7 @@ async def login(
     return issue_tokens(user)
     
 @router.post("/login/email", response_model=Token)
-async def login(
+async def login_email(
     email: str = Form(...),
     password: str = Form(...),
     db: AsyncSession = Depends(get_db)
@@ -231,11 +242,96 @@ async def validate_email(
         raise HTTPException(status_code=400, detail="Invalid email format") from None
 
     # Compare literal addresses. A valid local part can contain SQL wildcards.
-    existing_user = await db.scalar(
-        select(UserModel.id).where(func.lower(UserModel.email) == email.lower()).limit(1)
-    )
-
+    available = not await _email_used(email, db)
     return {
-        "available": existing_user is None,
-        "message": "Email is available" if existing_user is None else "Email is already registered"
+        "available": available,
+        "message": "Email is available" if available else "Email is already registered"
     }
+
+
+def _digest(value: str) -> str:
+    return sha256(value.encode()).hexdigest()
+
+
+def _attempt(db, provider, *, subject=None, email=None, encrypted_refresh=None):
+    secret = token_urlsafe(32)
+    db.add(ProviderAttempt(
+        digest=_digest(secret), provider=provider, client=providers.approved_client(provider),
+        expires_at=datetime.now(UTC) + timedelta(minutes=5), subject=subject,
+        email=email, encrypted_refresh=encrypted_refresh,
+    ))
+    return secret
+
+
+@router.post("/provider/challenge", response_model=ProviderChallenge)
+async def start_provider(body: ProviderStart, db: AsyncSession = Depends(get_db)):
+    secret = _attempt(db, body.provider)
+    await db.execute(delete(ProviderAttempt).where(ProviderAttempt.expires_at <= datetime.now(UTC)))
+    await db.commit()
+    # Only the nonce goes to the native provider. The caller retains the preimage.
+    return {"challenge": secret, "nonce": _digest(secret)}
+
+
+def _active(digest: str):
+    return (ProviderAttempt.digest == digest, ProviderAttempt.expires_at > datetime.now(UTC))
+
+
+async def _linked(db, provider, subject):
+    return await db.scalar(select(UserModel).join(ProviderIdentity).where(
+        ProviderIdentity.provider == provider, ProviderIdentity.subject == subject))
+
+
+@router.post("/provider/exchange", response_model=Token | ProviderEnrollment)
+async def exchange_provider(body: ProviderExchange, db: AsyncSession = Depends(get_db)):
+    client = providers.approved_client(body.provider)
+    nonce = _digest(body.challenge)
+    where = (ProviderAttempt.subject.is_(None), ProviderAttempt.provider == body.provider,
+             ProviderAttempt.client == client)
+    if not await db.scalar(select(ProviderAttempt.digest).where(*_active(nonce), *where)):
+        raise providers.rejected()
+    await db.rollback()
+    claims = await providers.verify(body.provider, body.identity_token, nonce)
+    # Competing callbacks may both verify. Exactly one may consume the challenge.
+    consumed = await db.scalar(delete(ProviderAttempt).where(
+        *_active(nonce), *where).returning(ProviderAttempt.digest))
+    if not consumed:
+        raise providers.rejected()
+    await db.commit()
+    subject = claims["sub"]
+    linked = await _linked(db, body.provider, subject)
+    if linked:
+        if not linked.is_active:
+            raise providers.rejected()
+        return issue_tokens(linked)
+
+    email = providers.verified_email(body.provider, claims)
+    if await _email_used(email, db):
+        raise HTTPException(409, "email_in_use")
+    await db.rollback()
+    encrypted = None
+    if body.provider == "apple":
+        encrypted = await providers.apple_refresh(body.authorization_code, subject, nonce)
+    enrollment = _attempt(db, body.provider, subject=subject, email=email, encrypted_refresh=encrypted)
+    await db.commit()
+    return {"enrollment": enrollment, "email": email}
+
+
+@router.post("/provider/enroll", response_model=Token)
+async def enroll_provider(profile: ProviderProfile, db: AsyncSession = Depends(get_db)):
+    digest = _digest(profile.enrollment)
+    enrolled = ProviderAttempt.subject.is_not(None)
+    if not await db.scalar(select(ProviderAttempt.digest).where(*_active(digest), enrolled)):
+        raise providers.rejected()
+    await _serialize_signup(db)
+    verified = await db.scalar(delete(ProviderAttempt).where(
+        *_active(digest), enrolled).returning(ProviderAttempt))
+    if not verified or providers.approved_client(verified.provider) != verified.client:
+        raise providers.rejected()
+    if await _linked(db, verified.provider, verified.subject):
+        raise HTTPException(409, "signup_conflict")
+    # Retire other in-flight enrollments too. A name collision rolls back the
+    # consumption so the user can choose another handle within the same window.
+    await db.execute(delete(ProviderAttempt).where(
+        ProviderAttempt.provider == verified.provider, ProviderAttempt.subject == verified.subject))
+    user = await _insert_user(profile, verified.email, None, db, identity=verified)
+    return issue_tokens(user)

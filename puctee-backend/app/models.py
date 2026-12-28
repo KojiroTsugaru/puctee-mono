@@ -70,6 +70,28 @@ class User(Base):
     plan_invites = relationship("PlanInvite", back_populates="user", cascade="all, delete-orphan")
     trust_stats = relationship("UserTrustStats", back_populates="user", cascade="all, delete-orphan")
 
+class ProviderIdentity(Base):
+    __tablename__ = "provider_identities"
+
+    provider = Column(String, primary_key=True)
+    subject = Column(String, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    encrypted_refresh = Column(String)  # Only Apple, for account deletion.
+
+
+class ProviderAttempt(Base):
+    """Short-lived, single-use challenge or verified enrollment. Never a session."""
+    __tablename__ = "provider_attempts"
+
+    digest = Column(String, primary_key=True)
+    provider = Column(String, nullable=False)
+    client = Column(String, nullable=False)
+    expires_at = Column(DateTime(timezone=True), index=True, nullable=False)
+    subject = Column(String)  # Set only on verified enrollment.
+    email = Column(String)
+    encrypted_refresh = Column(String)
+
+
 class UserTrustStats(Base):
     __tablename__ = "user_trust_stats"
 

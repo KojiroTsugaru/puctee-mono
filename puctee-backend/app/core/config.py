@@ -14,6 +14,15 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     ALGORITHM: str = "HS256"
 
+    # One pair of approved clients per deployment. Unset providers fail closed.
+    APPLE_CLIENT_ID: str = ""
+    APPLE_TEAM_ID: str = ""
+    APPLE_KEY_ID: str = ""
+    APPLE_PRIVATE_KEY: str = ""
+    APPLE_TOKEN_KEY: str = ""
+    GOOGLE_IOS_CLIENT_ID: str = ""
+    GOOGLE_SERVER_CLIENT_ID: str = ""
+
     # Redis (use Upstash Redis or Railway Redis)
     # Optional if using Supabase Realtime
     REDIS_URL: str = ""

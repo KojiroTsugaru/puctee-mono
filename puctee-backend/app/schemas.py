@@ -12,7 +12,19 @@ class UserBase(BaseModel):
     username: str
     profile_image_url: Optional[str] = None
 
-class UserCreate(UserBase):
+class RegistrationName(BaseModel):
+    username: str
+    display_name: str
+
+    @field_validator("username", "display_name")
+    @classmethod
+    def nonempty(cls, value):
+        if not value.strip():
+            raise ValueError("Name is required")
+        return checked_text(value, 100)
+
+
+class UserCreate(UserBase, RegistrationName):
     password: str = Field(min_length=8)
 
     @field_validator("password")
@@ -22,12 +34,33 @@ class UserCreate(UserBase):
             raise ValueError("Include uppercase and lowercase letters and a digit")
         return value
 
-    @field_validator("username", "display_name")
-    @classmethod
-    def nonempty(cls, value):
-        if not value.strip():
-            raise ValueError("Name is required")
-        return checked_text(value, 100)
+
+Provider = Literal["apple", "google"]
+
+
+class ProviderStart(BaseModel, extra="forbid"):
+    provider: Provider
+
+
+class ProviderChallenge(BaseModel):
+    challenge: str
+    nonce: str
+
+
+class ProviderExchange(ProviderStart):
+    challenge: str = Field(min_length=1, max_length=128)
+    identity_token: str = Field(min_length=1, max_length=16384)
+    authorization_code: str | None = Field(default=None, min_length=1, max_length=4096)
+
+
+class ProviderEnrollment(BaseModel):
+    enrollment: str
+    email: EmailStr
+
+
+class ProviderProfile(RegistrationName, extra="forbid"):
+    enrollment: str = Field(min_length=1, max_length=128)
+
 
 class UserUpdate(BaseModel):
     @field_validator("username", "display_name")
