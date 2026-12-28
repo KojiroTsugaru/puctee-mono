@@ -19,7 +19,7 @@ os.environ.update(DATABASE_URL="postgresql://localhost/unused", SECRET_KEY=secre
                   APNS_AUTH_KEY="", APNS_TEAM_ID="test", APNS_AUTH_KEY_ID="test",
                   APNS_BUNDLE_ID="test", APNS_USE_SANDBOX="true")
 
-from app.api.routers import auth, users, friends, moderation
+from app.api.routers import auth, users, friends, moderation, notifications
 from app.api.routers.plans import router as plans
 from app.api.routers.plans.penalty import penalty_requests
 from app.db.base import Base
@@ -63,9 +63,13 @@ async def lifespan(app):
             counts = profile_reads.get(username)
             if counts is not None and request.url.path in counts:
                 counts[request.url.path] += 1
-                if (username, request.url.path) in fail_once:
-                    fail_once.remove((username, request.url.path))
-                    raise HTTPException(503, "Fixture unavailable")
+            key = (username, request.url.path)
+            if key in fail_once:
+                fail_once.remove(key)
+                raise HTTPException(503, "Fixture unavailable")
+            if key in lost_responses:
+                lost_responses.remove(key)
+                request.state.drop_ack = True
             return username
 
         app.dependency_overrides[get_current_username] = counted_user
@@ -82,7 +86,7 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 for path, router in [("auth", auth.router), ("users", users.router), ("friends", friends.router),
-                     ("moderation", moderation.router), ("plans", plans)]:
+                     ("notifications", notifications.router), ("moderation", moderation.router), ("plans", plans)]:
     app.include_router(router, prefix=f"/api/{path}")
 
 
@@ -94,6 +98,7 @@ async def ready():
 fail_once = set()
 missing_once = set()
 lost_creates = set()
+lost_responses = set()
 arrivals = {}
 result_reads = {}
 profile_reads = {}
@@ -116,7 +121,7 @@ async def count_submissions(request: Request, call_next):
         result_reads[plan] = result_reads.get(plan, 0) + 1
     response = await call_next(request)
     if getattr(request.state, "drop_ack", False) and response.status_code == 200:
-        # The first create committed, but the client never received its result.
+        # The mutation committed, but the client never received its result.
         return Response(status_code=503, headers={"Connection": "close"})
     # UI interactions can finish just as Uvicorn expires an idle connection.
     # Tell URLSession to reconnect instead of racing that close on the next POST.
@@ -169,6 +174,17 @@ async def arrival_fixture():
     data = await member_fixture()
     profile_reads[data["email"].split("@")[0]] = {"/api/users/me/trust-stats": 0, "/api/friends/list": 0}
     return data
+
+
+@app.post("/fixture/fail-inbox/{action}/{invite_id}")
+@app.post("/fixture/fail-inbox/{action}")
+async def fail_inbox_action(action: str, invite_id: int = 0, username=Depends(get_current_username)):
+    paths = {"messages": "/api/notifications/notifications", "requests": "/api/friends/friend-invites/received",
+             "search": "/api/users/filter", "preview": "/api/plans/preview",
+             "accept": f"/api/friends/friend-invites/{invite_id}/accept",
+             "decline": f"/api/friends/friend-invites/{invite_id}/decline"}
+    (lost_responses if action == "accept" else fail_once).add((username, paths[action]))
+    return {"scheduled": True}
 
 
 @app.post("/fixture/fail-trust")

@@ -140,3 +140,73 @@ struct PassageField: View {
     }
   }
 }
+
+struct PassageSearchField: View {
+  let placeholder: LocalizedStringKey
+  let fieldID: String
+  let clearID: String
+  @Binding var text: String
+  var focused: FocusState<Bool>.Binding
+  let clear: () -> Void
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Image(systemName: "magnifyingglass")
+        .foregroundStyle(Color.passageSecondary)
+        .accessibilityHidden(true)
+      TextField(placeholder, text: $text)
+        .focused(focused)
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
+        .submitLabel(.search)
+        .onSubmit { focused.wrappedValue = false }
+        .frame(minHeight: 48)
+        .contentShape([.interaction, .accessibility], Rectangle())
+        .onTapGesture { focused.wrappedValue = true }
+        .accessibilityIdentifier(fieldID)
+      if !text.isEmpty {
+        Button(action: clear) {
+          Label("Clear search", systemImage: "xmark")
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityIdentifier(clearID)
+      }
+    }
+    .padding(.leading, 14)
+    .padding(.trailing, 6)
+    .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 15))
+    .overlay(RoundedRectangle(cornerRadius: 15)
+      .stroke(focused.wrappedValue ? Color(.accent) : Color.passageSecondary.opacity(0.35)))
+  }
+}
+
+struct PassageListRow: View {
+  let label: LocalizedStringKey
+  let icon: String
+  var value: Text?
+  var chevron = true
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                                              : AnyLayout(HStackLayout(spacing: 10))
+    return VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        Image(systemName: icon).frame(width: 24).foregroundStyle(Color(.accent)).accessibilityHidden(true)
+        layout {
+          Text(label).frame(maxWidth: .infinity, alignment: .leading)
+          if let value { value.font(.subheadline.bold()).monospacedDigit().foregroundStyle(Color(.accent)) }
+        }
+        if chevron {
+          Image(systemName: "chevron.forward").font(.footnote)
+            .foregroundStyle(Color.passageSecondary).accessibilityHidden(true)
+        }
+      }
+      .padding(.vertical, 14).frame(minHeight: 56)
+      .contentShape(Rectangle())
+      Divider()
+    }
+    .padding(.horizontal, 20)
+  }
+}

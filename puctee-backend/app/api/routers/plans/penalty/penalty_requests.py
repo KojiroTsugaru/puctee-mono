@@ -103,9 +103,7 @@ async def send_penalty_approval_request(
                     await send_penalty_approval_request_notification(
                         device_token=token,
                         recipient_id=recipient_id,
-                        requesting_user_name=author.display_name,
                         request_id=request.id,
-                        plan_title=plan.title,
                     )
                 except Exception:
                     # The proof is durable. Delivery failure must not turn into a resubmission.

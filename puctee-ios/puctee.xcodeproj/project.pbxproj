@@ -8,8 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		C10100000000000000000001 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C10100000000000000000002 /* Localizable.strings */; };
-		2B0186792E17D2FD003ABDDC /* EmptyFriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */; };
 		2B0C2FD32E5107480085D002 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FD22E5107410085D002 /* NotificationManager.swift */; };
+		2597364506D84952B3A097E6 /* InboxMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BE58F33D4EB4ECB95BE0E4A /* InboxMessages.swift */; };
 		AF1234132E5107480085D002 /* ArrivalCheckCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */; };
 		AF1234032E5107480085D002 /* ArrivalNotificationScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1234022E5107410085D002 /* ArrivalNotificationScheduler.swift */; };
 		2B0C2FD52E5109C10085D002 /* DeepLinkHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FD42E5109B90085D002 /* DeepLinkHandler.swift */; };
@@ -41,6 +41,7 @@
 		CD2CED392D3B47F0AD6CC3E1 /* LiveMapConsentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7FBDCA15CE34663B519885A /* LiveMapConsentTests.swift */; };
 		B03046FD2B8649C282C3D7F0 /* ArrivalResultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5DFC7399EF4496AB608807C /* ArrivalResultTests.swift */; };
 		C6BC916825E94DFCA11C3CDD /* PenaltyProofTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D152CA9711A14D9D89198B8C /* PenaltyProofTests.swift */; };
+		6DFB5E16D59F4299B65B7656 /* InboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76E800D1D33477D85A73753 /* InboxTests.swift */; };
 		06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F540DF9F33F7492794C7CABF /* ProfileTests.swift */; };
 		3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */; };
 		D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */; };
@@ -55,16 +56,17 @@
 		2B1B6CA92DD769ED008E530A /* FriendDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CA82DD769E5008E530A /* FriendDTO.swift */; };
 		2B1B6CAD2DD8B7ED008E530A /* Invitation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CAC2DD8B7E9008E530A /* Invitation.swift */; };
 		2B1B6CB02DD8BD9B008E530A /* NotificationListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1B6CAF2DD8BD93008E530A /* NotificationListView.swift */; };
+		E6C7928FE9734058BA76969C /* InboxActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0466FE02BBC94DF08878D5A6 /* InboxActions.swift */; };
 		2B1E5C552DEC451900E0E3FC /* TrustStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5C542DEC451400E0E3FC /* TrustStats.swift */; };
 		2B1E5C5D2DEC49E100E0E3FC /* TrustStatsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5C5C2DEC49D900E0E3FC /* TrustStatsManager.swift */; };
 		2B1E5C852DF43BE800E0E3FC /* TrustLevelRingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5C842DF43BDB00E0E3FC /* TrustLevelRingView.swift */; };
 		2B1E5C9F2DF449D300E0E3FC /* AuthRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5C9E2DF449CF00E0E3FC /* AuthRootView.swift */; };
 		2B1E5D012DF57EDA00E0E3FC /* HomePlanEmptyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5CFF2DF57EC800E0E3FC /* HomePlanEmptyView.swift */; };
 		2B1E5D0B2DF5C5AA00E0E3FC /* FriendSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D0A2DF5C59D00E0E3FC /* FriendSearchView.swift */; };
-		2B1E5D1D2DF5C66200E0E3FC /* FriendSearchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D1C2DF5C65A00E0E3FC /* FriendSearchBar.swift */; };
 		2B1E5D292DF5C74000E0E3FC /* FriendSearchListCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D282DF5C73600E0E3FC /* FriendSearchListCell.swift */; };
 		2B1E5D302DF5CA7F00E0E3FC /* UserProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D2F2DF5CA7A00E0E3FC /* UserProfileView.swift */; };
 		2B1E5D352DF5CC2200E0E3FC /* FriendManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D342DF5CC1E00E0E3FC /* FriendManager.swift */; };
+		4D120481623A470DA6FD8883 /* LatestList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A6D485347E940ED8892325D /* LatestList.swift */; };
 		2B1E5D562DF6686F00E0E3FC /* UserProfileTrustStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D532DF6686500E0E3FC /* UserProfileTrustStatsView.swift */; };
 		2B1E5D722DF71B8000E0E3FC /* SettingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B1E5D712DF71B7C00E0E3FC /* SettingView.swift */; };
 		2B3852832E5BC0D000D5C57F /* PlanPenaltyApprovalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B3852822E5BC0C500D5C57F /* PlanPenaltyApprovalView.swift */; };
@@ -139,7 +141,6 @@
 		2BD1E0592DD9D7A500FBA4EE /* PlanDetailLocationCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E0582DD9D79E00FBA4EE /* PlanDetailLocationCard.swift */; };
 		2BD1E05C2DDB1C9C00FBA4EE /* CelebratePlanCreationModal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E05B2DDB1C9100FBA4EE /* CelebratePlanCreationModal.swift */; };
 		2BD1E0BB2DDCC36600FBA4EE /* ArrivalResultPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E0BA2DDCC36100FBA4EE /* ArrivalResultPage.swift */; };
-		2BD1E0E12DDCD03100FBA4EE /* ParticipantSearchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E0E02DDCD02700FBA4EE /* ParticipantSearchBar.swift */; };
 		2BD1E1142DDE23B300FBA4EE /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = 2BD1E1132DDE23B300FBA4EE /* Kingfisher */; };
 		C1062E75E613EDED00AFBBD3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = C1063969D543583B199E5AFF /* GoogleSignIn */; };
 		2BD1E1282DDEC68500FBA4EE /* PlanDetailPenaltySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */; };
@@ -166,8 +167,8 @@
 /* Begin PBXFileReference section */
 		C10100000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		C10100000000000000000004 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
-		2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyFriendsView.swift; sourceTree = "<group>"; };
 		2B0C2FD22E5107410085D002 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		6BE58F33D4EB4ECB95BE0E4A /* InboxMessages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxMessages.swift; sourceTree = "<group>"; };
 		AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalCheckCoordinator.swift; sourceTree = "<group>"; };
 		AF1234022E5107410085D002 /* ArrivalNotificationScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalNotificationScheduler.swift; sourceTree = "<group>"; };
 		2B0C2FD42E5109B90085D002 /* DeepLinkHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLinkHandler.swift; sourceTree = "<group>"; };
@@ -203,6 +204,7 @@
 		F7FBDCA15CE34663B519885A /* LiveMapConsentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMapConsentTests.swift; sourceTree = "<group>"; };
 		B5DFC7399EF4496AB608807C /* ArrivalResultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalResultTests.swift; sourceTree = "<group>"; };
 		D152CA9711A14D9D89198B8C /* PenaltyProofTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PenaltyProofTests.swift; sourceTree = "<group>"; };
+		A76E800D1D33477D85A73753 /* InboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxTests.swift; sourceTree = "<group>"; };
 		F540DF9F33F7492794C7CABF /* ProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTests.swift; sourceTree = "<group>"; };
 		62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailOnboardingTests.swift; sourceTree = "<group>"; };
 		6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSignInTests.swift; sourceTree = "<group>"; };
@@ -217,16 +219,17 @@
 		2B1B6CA82DD769E5008E530A /* FriendDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendDTO.swift; sourceTree = "<group>"; };
 		2B1B6CAC2DD8B7E9008E530A /* Invitation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Invitation.swift; sourceTree = "<group>"; };
 		2B1B6CAF2DD8BD93008E530A /* NotificationListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationListView.swift; sourceTree = "<group>"; };
+		0466FE02BBC94DF08878D5A6 /* InboxActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxActions.swift; sourceTree = "<group>"; };
 		2B1E5C542DEC451400E0E3FC /* TrustStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrustStats.swift; sourceTree = "<group>"; };
 		2B1E5C5C2DEC49D900E0E3FC /* TrustStatsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrustStatsManager.swift; sourceTree = "<group>"; };
 		2B1E5C842DF43BDB00E0E3FC /* TrustLevelRingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrustLevelRingView.swift; sourceTree = "<group>"; };
 		2B1E5C9E2DF449CF00E0E3FC /* AuthRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthRootView.swift; sourceTree = "<group>"; };
 		2B1E5CFF2DF57EC800E0E3FC /* HomePlanEmptyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePlanEmptyView.swift; sourceTree = "<group>"; };
 		2B1E5D0A2DF5C59D00E0E3FC /* FriendSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendSearchView.swift; sourceTree = "<group>"; };
-		2B1E5D1C2DF5C65A00E0E3FC /* FriendSearchBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendSearchBar.swift; sourceTree = "<group>"; };
 		2B1E5D282DF5C73600E0E3FC /* FriendSearchListCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendSearchListCell.swift; sourceTree = "<group>"; };
 		2B1E5D2F2DF5CA7A00E0E3FC /* UserProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfileView.swift; sourceTree = "<group>"; };
 		2B1E5D342DF5CC1E00E0E3FC /* FriendManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendManager.swift; sourceTree = "<group>"; };
+		0A6D485347E940ED8892325D /* LatestList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatestList.swift; sourceTree = "<group>"; };
 		2B1E5D532DF6686500E0E3FC /* UserProfileTrustStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfileTrustStatsView.swift; sourceTree = "<group>"; };
 		2B1E5D712DF71B7C00E0E3FC /* SettingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingView.swift; sourceTree = "<group>"; };
 		2B3852822E5BC0C500D5C57F /* PlanPenaltyApprovalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanPenaltyApprovalView.swift; sourceTree = "<group>"; };
@@ -300,7 +303,6 @@
 		2BD1E0582DD9D79E00FBA4EE /* PlanDetailLocationCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetailLocationCard.swift; sourceTree = "<group>"; };
 		2BD1E05B2DDB1C9100FBA4EE /* CelebratePlanCreationModal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CelebratePlanCreationModal.swift; sourceTree = "<group>"; };
 		2BD1E0BA2DDCC36100FBA4EE /* ArrivalResultPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalResultPage.swift; sourceTree = "<group>"; };
-		2BD1E0E02DDCD02700FBA4EE /* ParticipantSearchBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantSearchBar.swift; sourceTree = "<group>"; };
 		2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetailPenaltySection.swift; sourceTree = "<group>"; };
 		2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePlanListTabView.swift; sourceTree = "<group>"; };
 		C1068BCA32A25AE809DF7CBD /* GoogleStaging.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleStaging.xcconfig; sourceTree = "<group>"; };
@@ -438,6 +440,7 @@
 				F7FBDCA15CE34663B519885A /* LiveMapConsentTests.swift */,
 				B5DFC7399EF4496AB608807C /* ArrivalResultTests.swift */,
 				D152CA9711A14D9D89198B8C /* PenaltyProofTests.swift */,
+				A76E800D1D33477D85A73753 /* InboxTests.swift */,
 				F540DF9F33F7492794C7CABF /* ProfileTests.swift */,
 				62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */,
 				6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */,
@@ -528,6 +531,7 @@
 			isa = PBXGroup;
 			children = (
 				2B1B6CAF2DD8BD93008E530A /* NotificationListView.swift */,
+				0466FE02BBC94DF08878D5A6 /* InboxActions.swift */,
 				2BA80D792E39E69400D319FE /* Friend */,
 				2BA80D7A2E39E6A500D319FE /* Plan */,
 			);
@@ -538,7 +542,6 @@
 			isa = PBXGroup;
 			children = (
 				2B1E5D0A2DF5C59D00E0E3FC /* FriendSearchView.swift */,
-				2B1E5D1C2DF5C65A00E0E3FC /* FriendSearchBar.swift */,
 			);
 			path = FriendSearch;
 			sourceTree = "<group>";
@@ -581,7 +584,6 @@
 			isa = PBXGroup;
 			children = (
 				2B4F5A902E17CEB70052FF8F /* UserProfileFriendListView.swift */,
-				2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */,
 			);
 			path = FriendList;
 			sourceTree = "<group>";
@@ -663,10 +665,12 @@
 				2B912BBF2E6E62AD00557CC5 /* LocationShareWS */,
 				2B0C2FDB2E5422E70085D002 /* LocationManager.swift */,
 				2B0C2FD22E5107410085D002 /* NotificationManager.swift */,
+				6BE58F33D4EB4ECB95BE0E4A /* InboxMessages.swift */,
 				AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */,
 				AF1234022E5107410085D002 /* ArrivalNotificationScheduler.swift */,
 				2BB2F05A2DCCA6A700E50585 /* AccountManager.swift */,
 				2B1E5D342DF5CC1E00E0E3FC /* FriendManager.swift */,
+				0A6D485347E940ED8892325D /* LatestList.swift */,
 				2BB2F0932DCF053100E50585 /* PlanManager.swift */,
 				2B1E5C5C2DEC49D900E0E3FC /* TrustStatsManager.swift */,
 			);
@@ -758,7 +762,6 @@
 				2BB2F0E72DD5F75A00E50585 /* Penalty */,
 				2BB2F0AF2DCF6E9000E50585 /* Date */,
 				2BB2F0AD2DCF6E4400E50585 /* Location */,
-				2BB2F0AC2DCF6E3400E50585 /* Participants */,
 			);
 			path = Section;
 			sourceTree = "<group>";
@@ -775,14 +778,6 @@
 				2B1E5D282DF5C73600E0E3FC /* FriendSearchListCell.swift */,
 			);
 			path = Common;
-			sourceTree = "<group>";
-		};
-		2BB2F0AC2DCF6E3400E50585 /* Participants */ = {
-			isa = PBXGroup;
-			children = (
-				2BD1E0E02DDCD02700FBA4EE /* ParticipantSearchBar.swift */,
-			);
-			path = Participants;
 			sourceTree = "<group>";
 		};
 		2BB2F0AD2DCF6E4400E50585 /* Location */ = {
@@ -1075,6 +1070,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2B1B6CB02DD8BD9B008E530A /* NotificationListView.swift in Sources */,
+				E6C7928FE9734058BA76969C /* InboxActions.swift in Sources */,
 				2B16B0B62DCC9364003AC5F7 /* RootView.swift in Sources */,
 				2B1E5C552DEC451900E0E3FC /* TrustStats.swift in Sources */,
 				2BB2F0922DCE5A9300E50585 /* PlanEditorView.swift in Sources */,
@@ -1111,10 +1107,12 @@
 				2BD1E1282DDEC68500FBA4EE /* PlanDetailPenaltySection.swift in Sources */,
 				2BB2F08D2DCE301500E50585 /* SampleData.swift in Sources */,
 				2B1E5D352DF5CC2200E0E3FC /* FriendManager.swift in Sources */,
+				4D120481623A470DA6FD8883 /* LatestList.swift in Sources */,
 				2BB2F0DB2DD3A32B00E50585 /* HomeSideBarMenu.swift in Sources */,
 				2B1E5D722DF71B8000E0E3FC /* SettingView.swift in Sources */,
 				2BB2F0D02DD318E800E50585 /* HomeHeader.swift in Sources */,
 				2B0C2FD32E5107480085D002 /* NotificationManager.swift in Sources */,
+				2597364506D84952B3A097E6 /* InboxMessages.swift in Sources */,
 				AF1234132E5107480085D002 /* ArrivalCheckCoordinator.swift in Sources */,
 				AF1234032E5107480085D002 /* ArrivalNotificationScheduler.swift in Sources */,
 				2BB2F0E42DD4EE3C00E50585 /* PlansDTO.swift in Sources */,
@@ -1144,7 +1142,6 @@
 				2BB2F0E62DD5DE0E00E50585 /* PlanEditorViewModel.swift in Sources */,
 				2B1B6CA72DD76907008E530A /* FriendService.swift in Sources */,
 				2BA80D7C2E39E6CA00D319FE /* FriendInviteListCell.swift in Sources */,
-				2BD1E0E12DDCD03100FBA4EE /* ParticipantSearchBar.swift in Sources */,
 				2B14C1E12EBB045A00564393 /* ModerationService.swift in Sources */,
 				2BB2F0D82DD33C1700E50585 /* JWT.swift in Sources */,
 				2BB2F05D2DCCA6CB00E50585 /* AuthService.swift in Sources */,
@@ -1171,7 +1168,6 @@
 				2B0C2FED2E5806510085D002 /* GlobalModalHost.swift in Sources */,
 				2BEF6B3C2E42CC7F00A2AE9C /* HomePlanListTabView.swift in Sources */,
 				2BB2F0A12DCF46F500E50585 /* PlanEditorDateSection.swift in Sources */,
-				2B1E5D1D2DF5C66200E0E3FC /* FriendSearchBar.swift in Sources */,
 				2BB2F0C82DD1EB4900E50585 /* JsonDecoder.swift in Sources */,
 				2B0C2FE12E558B5D0085D002 /* ArrivalTrustStatsPage.swift in Sources */,
 				2BB2F0C22DD1A00F00E50585 /* KeychainHelper.swift in Sources */,
@@ -1186,7 +1182,6 @@
 				2B1E5D292DF5C74000E0E3FC /* FriendSearchListCell.swift in Sources */,
 				2BB2F0652DCCABB900E50585 /* SignupUsernameView.swift in Sources */,
 				2BB2F05B2DCCA6AE00E50585 /* AccountManager.swift in Sources */,
-				2B0186792E17D2FD003ABDDC /* EmptyFriendsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1204,6 +1199,7 @@
 				CD2CED392D3B47F0AD6CC3E1 /* LiveMapConsentTests.swift in Sources */,
 				B03046FD2B8649C282C3D7F0 /* ArrivalResultTests.swift in Sources */,
 				C6BC916825E94DFCA11C3CDD /* PenaltyProofTests.swift in Sources */,
+				6DFB5E16D59F4299B65B7656 /* InboxTests.swift in Sources */,
 				06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */,
 				3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */,
 				D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */,

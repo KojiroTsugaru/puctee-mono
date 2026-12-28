@@ -62,6 +62,7 @@ struct GlobalModalHost: View {
   @EnvironmentObject private var modal: ModalCoordinator
   @EnvironmentObject private var arrivals: ArrivalCheckCoordinator
   @Environment(\.accountManager) private var account
+  @Environment(\.planManager) private var plans
 
   var body: some View {
     if let reminder = arrivals.prompts.first {
@@ -79,7 +80,7 @@ struct GlobalModalHost: View {
     } else if case let .penaltyApprovalRequest(requestId) = modal.current {
       let route = ModalRoute.penaltyApprovalRequest(requestId: requestId)
       PenaltyApprovalModal(approvalRequestId: requestId) {
-        if modal.current == route { modal.dismissCurrent() }
+        Task { await modal.dismissReview(requestId, plans: plans) }
       }.id(route.id)
     } else if let reading = arrivals.reading, reading.reminder.userId == account.currentUser?.id {
       ArrivalReadStatus(reading: reading)

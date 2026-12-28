@@ -54,7 +54,7 @@ struct HomeSideBarMenu: View {
         NavigationLink {
           FriendSearchView()
         } label: {
-          Label("Find Users", systemImage: "magnifyingglass")
+          Label("Find people", systemImage: "magnifyingglass")
         }
         
         Button(action: openProfile) {

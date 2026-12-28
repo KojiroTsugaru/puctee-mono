@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import delete, select, or_, and_
+from sqlalchemy import delete, func, select, update, or_, and_
 import logging
 from typing import List
 from sqlalchemy.orm import selectinload
@@ -12,19 +12,21 @@ from app.core import providers
 from .auth import issue_tokens, register_email
 from app.core.auth import (
     verify_password,
-    get_current_username
+    get_current_username,
+    private_response,
 )
+from app.db.db_users import get_current_user as current_account
 from app.db.session import get_db
 from app.services.penalty_review import complete_without_reviewers, lock_member_plans
 from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest, ProviderIdentity, ProviderAttempt
 from app.schemas import (
     AccountResponse, ProfileImageResponse, PublicUserResponse,
-    Token, UserCreate, UserUpdate, UserTrustStatsResponse,
+    PushTokenUpdate, Token, UserCreate, UserUpdate, UserTrustStatsResponse,
 )
 from app.core.storage import upload_profile_image as store_profile_image
 from app.services.push_notification.notificationClient import notificationClient
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(private_response)])
 
 @router.post("/token", response_model=Token)
 async def login_for_access_token(
@@ -74,6 +76,20 @@ async def get_current_user(
         )
     return user
 
+
+async def set_push_token(db: AsyncSession, user: User, token: str | None):
+    if token is not None:
+        if not token.strip() or len(token) > 1024:
+            raise HTTPException(422, "Invalid registration")
+        # Serialize concurrent claims even if the device has no current owner.
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(token))))
+        await db.execute(update(User).where(
+            User.push_token == token, User.id != user.id).values(push_token=None))
+    # Write even if this session loaded the same token before waiting for a lock.
+    await db.execute(update(User).where(User.id == user.id).values(push_token=token))
+
+
 @router.put("/me", response_model=AccountResponse)
 async def update_user_me(
     user_update: UserUpdate,
@@ -94,8 +110,10 @@ async def update_user_me(
         if await db.scalar(select(ProviderIdentity.user_id).where(ProviderIdentity.user_id == user.id)):
             raise HTTPException(409, "verified_email_read_only")
 
-    # Update user fields
-    for field, value in user_update.model_dump(exclude_unset=True).items():
+    changes = user_update.model_dump(exclude_unset=True)
+    if "push_token" in changes:
+        await set_push_token(db, user, changes.pop("push_token"))
+    for field, value in changes.items():
         setattr(user, field, value)
 
     await db.commit()
@@ -122,8 +140,12 @@ async def search_users(
                 detail="Current user not found"
             )
 
-        # Search query pattern
-        search_query = f"%{query}%"
+        query = query.strip()
+        if not query:
+            return []
+        # A username can contain an underscore. Treat it and percent signs literally.
+        matches = or_(User.display_name.icontains(query, autoescape=True),
+                      User.username.icontains(query, autoescape=True))
 
         # Get friend IDs
         friend_ids = [f.id for f in current_user_obj.friends]
@@ -133,15 +155,13 @@ async def search_users(
             select(User)
             .where(
                 and_(
-                    or_(
-                        User.display_name.ilike(search_query),
-                        User.username.ilike(search_query)
-                    ),
+                    matches,
                     User.id != current_user_obj.id,
                     ~blocked(User.id, current_user_obj.id),
                     User.id.in_(friend_ids)
                 )
             )
+            .order_by(User.username, User.id)
             .limit(10)
         )
         friends = friends_result.scalars().all()
@@ -151,16 +171,13 @@ async def search_users(
             select(User)
             .where(
                 and_(
-                    or_(
-                        User.display_name.ilike(search_query),
-                        User.username.ilike(search_query)
-                    ),
+                    matches,
                     User.id != current_user_obj.id,
                     ~blocked(User.id, current_user_obj.id),
-                    ~User.id.in_(friend_ids),
-                    ~User.id.in_([friend.id for friend in friends])
+                    ~User.id.in_(friend_ids)
                 )
             )
+            .order_by(User.username, User.id)
             .limit(10)
         )
         other_users = other_users_result.scalars().all()
@@ -192,28 +209,21 @@ async def read_user(
 
 @router.put("/me/push-token")
 async def update_push_token(
-    push_token: str,
-    current_user: str = Depends(get_current_username),
-    db: AsyncSession = Depends(get_db)
+    registration: PushTokenUpdate | None = None,
+    push_token: str | None = None,  # Compatibility with installed versions.
+    user: User = Depends(current_account),
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Update user's push token
-    """
-    # Verify the current user is updating their own push token
-    result = await db.execute(
-        select(User).where(User.username == current_user)
-    )
-    current_user_obj = result.scalar_one_or_none()
-    if not current_user_obj:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to update this user's push token"
-        )
-
-    # Update push token
-    current_user_obj.push_token = push_token
+    if registration is not None:
+        if push_token is not None and push_token != registration.push_token:
+            raise HTTPException(422, "Conflicting registrations")
+        push_token = registration.push_token
+    if push_token is None:
+        raise HTTPException(422, "Missing registration")
+    await set_push_token(db, user, push_token)
     await db.commit()
     return {"message": "Push token updated successfully"}
+
 
 @router.get("/me/trust-stats", response_model=UserTrustStatsResponse)
 async def get_my_trust_stats(

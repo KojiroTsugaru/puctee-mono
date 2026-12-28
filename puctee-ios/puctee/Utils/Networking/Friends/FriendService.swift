@@ -1,116 +1,45 @@
-//
-//  FriendService.swift
-//  puctee
-//
-//  Created by kj on 5/16/25.
-//
-
 import Foundation
 
-enum FriendServiceError: Error {
-  case invalidURL
-  case invalidResponse(statusCode: Int)
-  case inviteAlreadyExist(statusCode: Int)
-}
-
-/// Service that summarizes API calls related to friends
-class FriendService {
+struct FriendService {
   static let shared = FriendService()
-  private init() {}
-  
-  let baseUrl = Env.API.baseURL + "friends/"
-  
-  /// Get a list of friends
+
+  private func request(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
+    guard let url = URL(string: Env.API.baseURL + "friends/" + path) else { throw AuthError.badURL }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.httpMethod = method
+    if let body {
+      request.httpBody = body
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
+    return try await APIClient.shared.request(for: request).0
+  }
+
   func fetchFriends() async throws -> [User] {
-    let urlString = self.baseUrl + "list"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    
-    let friends = try SnakeCaseJSONDecoder().decode([User].self, from: data)
-    return friends
+    try await SnakeCaseJSONDecoder().decode([User].self, from: request("list"))
   }
-  
-  /// Get a list of friend invitations
+
   func fetchReceivedInvites() async throws -> [FriendInvite] {
-    let urlString = self.baseUrl + "friend-invites/received"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
+    let data = try await request("friend-invites/received")
     return try SnakeCaseJSONDecoder().decode([FriendInvite].self, from: data)
   }
-  
-  /// Get a list of sent friend requests
+
   func fetchSentInvites() async throws -> [FriendInvite] {
-    let urlString = self.baseUrl + "friend-invites/sent"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
+    let data = try await request("friend-invites/sent")
     return try SnakeCaseJSONDecoder().decode([FriendInvite].self, from: data)
   }
-  
-  /// Send a friend invitation
+
   func sendInvite(to receiverId: Int) async throws -> FriendInvite {
-    let urlString = self.baseUrl + "friend-invites"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    
-    let body = ["receiver_id": receiverId]
-    request.httpBody = try JSONEncoder().encode(body)
-    
-    let (data, _) = try await APIClient.shared.request(for: request)
+    let body = try JSONEncoder().encode(["receiver_id": receiverId])
+    let data = try await request("friend-invites", method: "POST", body: body)
     return try SnakeCaseJSONDecoder().decode(FriendInvite.self, from: data)
   }
-  
-  /// Accept a friend invitation
-  func acceptInvite(inviteId: Int) async throws {
-    let urlString = self.baseUrl + "friend-invites/\(inviteId)/accept"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    
-    let (_, response) = try await APIClient.shared.request(for: request)
-    guard (200...299).contains(response.statusCode) else {
-      throw FriendServiceError.invalidResponse(statusCode: response.statusCode)
-    }
+
+  func respond(to id: Int, accept: Bool) async throws {
+    let action = accept ? "accept" : "decline"
+    _ = try await request("friend-invites/\(id)/\(action)", method: "POST")
   }
-  
-  /// Decline a friend invitation
-  func declineInvite(inviteId: Int) async throws {
-    let urlString = self.baseUrl + "friend-invites/\(inviteId)/decline"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    
-    let (_, response) = try await APIClient.shared.request(for: request)
-    guard (200...299).contains(response.statusCode) else {
-      throw FriendServiceError.invalidResponse(statusCode: response.statusCode)
-    }
-  }
-  
-  /// Remove a friend
+
   func removeFriend(friendId: Int) async throws {
-    let urlString = self.baseUrl + "\(friendId)"
-    guard let url = URL(string: urlString) else {
-      throw FriendServiceError.invalidURL
-    }
-    var request = URLRequest(url: url)
-    request.httpMethod = "DELETE"
-    
-    let (_, response) = try await APIClient.shared.request(for: request)
-    guard (200...299).contains(response.statusCode) else {
-      throw FriendServiceError.invalidResponse(statusCode: response.statusCode)
-    }
+    _ = try await request("\(friendId)", method: "DELETE")
   }
 }

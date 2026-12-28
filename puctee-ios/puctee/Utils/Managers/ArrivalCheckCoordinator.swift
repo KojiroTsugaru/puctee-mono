@@ -109,6 +109,8 @@ final class ArrivalCheckCoordinator: ObservableObject {
   }
 
   @Published private(set) var scheduledPlanIDs: Set<Int> = []
+  @Published private(set) var available: [ArrivalReminder] = []
+  private var requestedReopen: ArrivalReminder?
   @Published private(set) var prompts: [ArrivalReminder] = []
   @Published private(set) var checking: [Int: ArrivalReminder] = [:]
   @Published private(set) var retryReasons: [Int: String] = [:]
@@ -194,6 +196,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
     if reading?.reminder.planId == key { closeResult() }
     unconfirmed?.remove(key)
     finished.insert(key)
+    available.removeAll { $0.planId == key }
     prompts.removeAll { $0.planId == key }
     retryReasons[key] = nil
     scheduler.cancel(reminder.identifier)
@@ -210,6 +213,8 @@ final class ArrivalCheckCoordinator: ObservableObject {
       retryReasons.removeAll()
       finished.removeAll()
       scheduledPlanIDs.removeAll()
+      available.removeAll()
+      requestedReopen = nil
       unconfirmed?.clear()
       events = ArrivalEvents(background: events.background)
       prompts.removeAll()
@@ -227,6 +232,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
   func sceneChanged(_ phase: ScenePhase) {
     if events.changed(phase, at: Date()) { refresh() }
     if events.background {
+      requestedReopen = nil
       refreshTask?.cancel()
       nextStart?.cancel()
       for (key, reminder) in checking {
@@ -234,9 +240,10 @@ final class ArrivalCheckCoordinator: ObservableObject {
         events.retry(reminder)
       }
       // Cancel immediately, but publish progress changes after the scene update.
-      guard !checking.isEmpty else { return }
+      guard !checking.isEmpty || !available.isEmpty else { return }
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
+        if events.background { available.removeAll() }
         let interrupted = checking.keys.filter { self.checks[$0] == nil }
         for key in interrupted { checking[key] = nil }
       }
@@ -246,6 +253,16 @@ final class ArrivalCheckCoordinator: ObservableObject {
   func tapped(_ reminder: ArrivalReminder) {
     guard userId == nil || userId == reminder.userId else { return }
     events.taps.append(reminder)
+    refresh()
+  }
+
+  /// Reopen consent only for an explicit inbox action. Repeated delivery of
+  /// a local notification must never re-prompt after the user declines.
+  func reopen(_ reminder: ArrivalReminder) {
+    guard reminder.userId == userId, !events.background, reminder.contains(Date()),
+          available.contains(reminder), !prompts.contains(reminder),
+          checks[reminder.planId] == nil, requestedReopen == nil else { return }
+    requestedReopen = reminder
     refresh()
   }
 
@@ -263,6 +280,8 @@ final class ArrivalCheckCoordinator: ObservableObject {
     guard let id = userId, account == id else { return }
     if reading?.reminder.planId == planId { closeResult() }
     events.taps.removeAll { $0.planId == planId }
+    available.removeAll { $0.planId == planId }
+    if requestedReopen?.planId == planId { requestedReopen = nil }
     modal.clearArrivals(planId: planId)
     checks.removeValue(forKey: planId)?.cancel()
     checking[planId] = nil
@@ -286,6 +305,16 @@ final class ArrivalCheckCoordinator: ObservableObject {
           if scheduled != scheduledPlanIDs { scheduledPlanIDs = scheduled }
           scheduler.reconcile(snapshot.filter { !finished.contains($0.planId) })
           let now = Date()
+          var seen = Set<Int>()
+          available = snapshot.filter {
+            $0.contains(now) && !finished.contains($0.planId) && seen.insert($0.planId).inserted
+          }
+          if let requested = requestedReopen {
+            requestedReopen = nil
+            if available.contains(requested) && !prompts.contains(requested) && checks[requested.planId] == nil {
+              events.retry(requested)
+            }
+          }
           prompts = prompts.compactMap { prior in
             snapshot.first { $0.planId == prior.planId && $0.startTime == prior.startTime && $0.contains(now) }
           }
@@ -321,7 +350,10 @@ final class ArrivalCheckCoordinator: ObservableObject {
           attempts += 1
           let retryUntil = events.taps.map { $0.deadline }.max() ?? events.openedAt?.addingTimeInterval(60)
           guard attempts < 3 || (retryUntil ?? .distantPast) > Date() else {
-            if !events.taps.isEmpty { showNotice("Couldn’t load check-ins. Check your connection and reopen Puctee.") }
+            if requestedReopen != nil || !events.taps.isEmpty {
+              requestedReopen = nil
+              showNotice("Couldn’t load check-ins. Check your connection and reopen Puctee.")
+            }
             return
           }
           try? await Task.sleep(for: .seconds(2))
@@ -332,7 +364,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
 
   private func scheduleExpiry() {
     expiry?.cancel()
-    guard let end = prompts.map(\.deadline).min() else { return }
+    guard let end = (prompts + available).map(\.deadline).min() else { return }
     expiry = Task {
       try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
       guard !Task.isCancelled else { return }
@@ -341,6 +373,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           showNotice("The check-in window for \(prompt.title) has closed. Check the plan for your result.")
         }
       }
+      available.removeAll { !$0.contains(Date()) }
       prompts.removeAll { !$0.contains(Date()) }
       scheduleExpiry()
     }

@@ -73,40 +73,12 @@ struct PlanEditorLocationPicker: View {
   }
 
   private var searchField: some View {
-    HStack(spacing: 10) {
-      Image(systemName: "magnifyingglass")
-        .foregroundStyle(Color.passageSecondary)
-        .accessibilityHidden(true)
-      TextField("Search stations or places", text: Binding(
-        get: { search.input },
-        set: { input in
-          if search.query.isEmpty { draft.beginSearch() }
-          search.search(input, near: draft.searchRegion)
-        }
-      ))
-      .focused($searching)
-      .autocorrectionDisabled()
-      .textInputAutocapitalization(.never)
-      .submitLabel(.search)
-      .onSubmit { searching = false }
-      .frame(minHeight: 48)
-      .contentShape([.interaction, .accessibility], Rectangle())
-      .onTapGesture { searching = true }
-      .accessibilityIdentifier("picker.search")
-      if !search.input.isEmpty {
-        Button(action: finishSearch) {
-          Label("Clear search", systemImage: "xmark")
-            .labelStyle(.iconOnly)
-            .frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityIdentifier("picker.clear")
-      }
-    }
-    .padding(.leading, 14)
-    .padding(.trailing, 6)
-    .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 15))
-    .overlay(RoundedRectangle(cornerRadius: 15)
-      .stroke(searching ? Color(.accent) : Color.passageSecondary.opacity(0.35)))
+    let input = Binding(get: { search.input }, set: { value in
+      if search.query.isEmpty { draft.beginSearch() }
+      search.search(value, near: draft.searchRegion)
+    })
+    return PassageSearchField(placeholder: "Search stations or places", fieldID: "picker.search",
+                              clearID: "picker.clear", text: input, focused: $searching, clear: finishSearch)
   }
 
   private var map: some View {

@@ -42,3 +42,25 @@ struct UserProfileFriendListCell: View {
     .foregroundStyle(Color.passageInk)
   }
 }
+
+struct PeopleHint: View {
+  let icon: String
+  let title: LocalizedStringKey
+  var help: LocalizedStringKey?
+  let id: String
+
+  var body: some View {
+    VStack(spacing: 16) {
+      Image(systemName: icon)
+        .font(.title).foregroundStyle(Color(.accent))
+        .frame(width: 72, height: 72)
+        .background(Color.passageWash, in: Circle())
+        .accessibilityHidden(true)
+      Text(title).font(.title2.bold()).accessibilityIdentifier(id)
+      if let help { Text(help).foregroundStyle(Color.passageSecondary) }
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
+    .padding(20).padding(.top, 20)
+  }
+}

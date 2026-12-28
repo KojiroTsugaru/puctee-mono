@@ -1,40 +1,30 @@
-//
-//  HomeNotificationBell.swift
-//  puctee
-//
-//  Created by kj on 5/9/25.
-//
-
 import SwiftUI
 
 struct HomeNotificationIcon: View {
-  @Environment(\.friendManager) private var friendManager
-  @Environment(\.colorScheme) private var colorScheme
-  
-  private var isNotificationUnread: Bool {
-    !friendManager.receivedRequsts.isEmpty
-  }
-  
-  public var body: some View {
-    ZStack(alignment: .center) {
-      Image(systemName: "bell")
-        .resizable()
-        .scaledToFit()
-        .frame(height: 22)
-        .fontWeight(.light)
-        .foregroundStyle(colorScheme == .dark ? .white : .black)
-      
-      if isNotificationUnread {
-        Image(systemName: "circle.fill")
-          .resizable()
-          .frame(width: 8, height: 8)
-          .offset(x: 6, y: -6)
-          .foregroundStyle(.red)
-      }
-    }.frame(width: 30, height: 30)
-  }
-}
+  let pending: Int
+  let unread: Int
 
-#Preview {
-  HomeNotificationIcon()
+  var body: some View {
+    Image(systemName: "bell")
+      .font(.title2)
+      .frame(width: 32, height: 32)
+      .overlay(alignment: .topTrailing) {
+        if pending > 0 {
+          Text(verbatim: pending > 99 ? "99+" : "\(pending)")
+            .font(.caption2.bold()).monospacedDigit()
+            .foregroundStyle(Color.passageOnAccent)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(Color(.accent), in: Capsule())
+            .offset(x: 6, y: -4)
+        }
+      }
+      .overlay(alignment: .bottomTrailing) {
+        if unread > 0 {
+          Circle().fill(Color(.accent)).frame(width: 10, height: 10)
+            .overlay(Circle().stroke(Color.passageCanvas, lineWidth: 2))
+        }
+      }
+      .accessibilityHidden(true)
+  }
 }

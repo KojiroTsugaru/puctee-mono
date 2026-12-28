@@ -1327,6 +1327,384 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func assertCount(_ app: XCUIApplication, _ pending: Int, unread: Int = 0,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+        let target = NSPredicate(format: "identifier == %@ AND value == %@", "home.requests",
+                                 "\(pending) pending, \(unread) unread")
+        try requireVisible(app.buttons.matching(target).firstMatch, timeout: 8, file: file, line: line)
+    }
+
+    @MainActor
+    private func retainInvitation(_ app: XCUIApplication, _ fixture: [String: String]) throws {
+        try tapReachable(app.buttons["plans.enterCode"], in: app)
+        try enterInvitation(app, fixture: fixture)
+        try assertInvitationPreview(app, fixture: fixture)
+        try tapReachable(app.buttons["plan.cancel"], in: app)
+        XCTAssertTrue(app.buttons["plan.join"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testInboxRetainsOnlyRevalidatedInvitations() async throws {
+        try await waitForServer()
+        let response = try await get("fixture")
+        let data = try XCTUnwrap(response as? [String: String])
+        let path = "api/plans/" + data["id"]!
+        try await mutate(path + "/share", as: data["host"], method: "PUT", body: ["friends_only": false])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: data)
+        try retainInvitation(app, data)
+        try assertCount(app, 1)
+        try await mutate("fixture/fail-inbox/preview", as: data["guest"])
+        let bell = app.buttons["home.requests"]
+        try tapReachable(bell, in: app)
+        let row = app.buttons["inbox.invitation." + data["id"]!]
+        try requireVisible(row)
+        XCTAssertTrue(row.label.contains(data["title"]!))
+        XCTAssertFalse(app.maps.firstMatch.exists)
+        capture(app, "inbox-preview")
+        try tapReachable(row, in: app)
+        try requireVisible(app.buttons["plan.retry"])
+        XCTAssertFalse(app.buttons["plan.join"].exists || app.maps.firstMatch.exists)
+        try tapReachable(app.buttons["plan.retry"], in: app)
+        try assertInvitationPreview(app, fixture: data)
+        let stillPending = try await get("api/plans/arrival-reminders", as: data["guest"])
+        XCTAssertEqual((stillPending as? [Any])?.count, 0)
+        try tapReachable(app.buttons["plan.dismiss"], in: app)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        try requireVisible(app.staticTexts["inbox.empty"])
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+        try retainInvitation(app, data)
+        try assertCount(app, 1)
+        app.terminate()
+        app.launchJourney(fresh: false)
+        try requireVisible(bell)
+        try assertCount(app, 0)
+        try retainInvitation(app, data)
+        try assertCount(app, 1)
+        try await mutate(path + "/share", as: data["host"], method: "PUT", body: ["action": "revoke"])
+        try tapReachable(bell, in: app)
+        try tapReachable(row, in: app)
+        try requireVisible(app.buttons["plan.newCode"])
+        XCTAssertFalse(app.buttons["plan.join"].exists || app.buttons["plan.retry"].exists)
+        app.buttons["plan.cancel"].tap()
+        try requireVisible(app.staticTexts["inbox.empty"])
+        XCTAssertFalse(row.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+    }
+
+    @MainActor
+    func testInboxSeparatesMessagesFriendsAndProof() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let guest = fixture["guest"]
+        let host = fixture["host"]
+        let guestID = try XCTUnwrap(Int(fixture["guestId"]!))
+        let requestPath = "api/friends/friend-invites"
+        try await mutate(requestPath, as: host, body: ["receiver_id": guestID])
+        let sent = try await get(requestPath + "/sent", as: host) as? [[String: Any]]
+        let request = try XCTUnwrap(sent?.first?["id"] as? Int)
+        let messages = "api/notifications/notifications"
+        try await mutate(messages, as: guest, body: ["user_id": guestID, "title": "Account message", "content": "Welcome"])
+        let records = try await get(messages, as: guest) as? [[String: Any]]
+        let messageID = try XCTUnwrap(records?.first?["id"] as? Int)
+        try await mutate("fixture/" + fixture["id"]! + "/expire")
+        let id = try await submitProof(fixture, image: false)
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let bell = app.buttons["home.requests"]
+        try assertCount(app, 2, unread: 1)
+        try await mutate("fixture/fail-inbox/messages", as: guest)
+        try tapReachable(bell, in: app)
+        let review = app.buttons["inbox.review.\(id)"]
+        try requireVisible(review)
+        XCTAssertTrue(review.label.contains(fixture["title"]!))
+        XCTAssertTrue(app.buttons["friend.accept"].exists)
+        try tapReachable(app.buttons["inbox.retryMessages"], in: app)
+        let read = app.buttons["inbox.read.\(messageID)"]
+        try requireVisible(read)
+        XCTAssertEqual(app.staticTexts["Account message"].label, "Account message")
+        capture(app, "inbox-en")
+        try tapReachable(review, in: app)
+        try requireVisible(app.buttons["review.approve"])
+        XCTAssertEqual(app.staticTexts["review.comment"].label, "Receipt confirmed")
+        capture(app, "inbox-review-en")
+        try tapReachable(app.buttons["review.approve"], in: app)
+        try requireVisible(app.staticTexts["review.approved"])
+        try tapReachable(app.buttons["review.close"], in: app)
+        XCTAssertTrue(review.waitForNonExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 1, unread: 1)
+        try tapReachable(bell, in: app)
+        try tapReachable(read, in: app)
+        XCTAssertTrue(read.waitForNonExistence(timeout: 5))
+        let peer = app.buttons["friend.profile." + fixture["hostId"]!]
+        try tapReachable(peer, in: app)
+        try requireVisible(app.buttons["friend.decline"])
+        XCTAssertFalse(app.buttons["friend.send"].exists)
+        assertNoPrivateProfileData(app)
+        capture(app, "friend-incoming")
+        try await mutate("fixture/fail-inbox/decline/\(request)", as: guest)
+        try tapReachable(app.buttons["friend.decline"], in: app)
+        try requireVisible(app.staticTexts["friend.error"])
+        XCTAssertTrue(app.buttons["friend.accept"].isEnabled)
+        try await mutate("fixture/fail-inbox/accept/\(request)", as: guest)
+        try tapReachable(app.buttons["friend.accept"], in: app)
+        try requireVisible(app.buttons["friend.remove"])
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["friend.decline"].waitForNonExistence(timeout: 5))
+        try requireVisible(app.staticTexts["inbox.empty"])
+        try tapReachable(app.buttons["inbox.delete.\(messageID)"], in: app)
+        try tapReachable(app.buttons["inbox.confirmDelete"], in: app)
+        XCTAssertTrue(app.staticTexts["Account message"].waitForNonExistence(timeout: 5))
+        let remaining = try await get(messages, as: guest) as? [Any]
+        XCTAssertEqual(remaining?.count, 0)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+        let pending = try await get(requestPath + "/received", as: guest)
+        XCTAssertEqual((pending as? [Any])?.count, 0)
+        let status = try await get("api/plans/" + fixture["id"]! + "/me/penalty-status", as: host)
+        XCTAssertEqual((status as? [String: Any])?["penalty_status"] as? String, "completed")
+    }
+
+    @MainActor
+    func testFindPeopleAndRefreshFriendship() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let owner = try await get("api/users/me", as: fixture["host"]) as? [String: Any]
+        let username = try XCTUnwrap(owner?["username"] as? String)
+        let id = fixture["hostId"]!
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try tapReachable(app.buttons["home.summary"], in: app)
+        try tapReachable(app.buttons["profile.friends"], in: app)
+        try requireVisible(app.staticTexts["friends.empty"])
+        XCTAssertLessThan(app.buttons["friends.search"].frame.maxY, app.staticTexts["friends.empty"].frame.minY)
+        capture(app, "friends-empty")
+        try tapReachable(app.buttons["friends.search"], in: app)
+        let field = app.textFields["people.query"]
+        try requireVisible(field)
+        XCTAssertGreaterThanOrEqual(field.frame.height, 44)
+        try requireVisible(app.staticTexts["people.start"])
+        capture(app, "people-start")
+        field.tap()
+        field.typeText(username + "missing\n")
+        try requireVisible(app.staticTexts["people.none"])
+        capture(app, "people-none")
+        let peer = app.buttons["friend.profile." + id]
+        XCTAssertFalse(peer.exists)
+        let clear = app.buttons["people.clear"]
+        try tapReachable(clear, in: app)
+        try await mutate("fixture/fail-inbox/search", as: fixture["guest"])
+        field.tap()
+        field.typeText(username + "\n")
+        try tapReachable(app.buttons["people.retry"], in: app)
+        try requireVisible(peer)
+        XCTAssertTrue(peer.label.contains(username))
+        assertNoPrivateProfileData(app)
+        capture(app, "people-found")
+        try tapReachable(peer, in: app)
+        try tapReachable(app.buttons["friend.send"], in: app)
+        try requireVisible(app.staticTexts["friend.requested"])
+        XCTAssertFalse(app.buttons["friend.send"].exists || app.buttons["friend.remove"].exists)
+        XCTAssertEqual(app.staticTexts["friend.requested"].frame.midX, app.frame.midX, accuracy: 2)
+        XCTAssertLessThan(app.staticTexts["profile.name"].frame.minX, 150)
+        capture(app, "friend-requested")
+        let path = "api/friends/friend-invites"
+        let requests = try await get(path + "/received", as: fixture["host"]) as? [[String: Any]]
+        XCTAssertEqual(requests?.count, 1)
+        let request = try XCTUnwrap(requests?.first?["id"] as? Int)
+        XCUIDevice.shared.press(.home)
+        try await mutate(path + "/\(request)/accept", as: fixture["host"])
+        app.activate()
+        try requireVisible(app.buttons["friend.remove"])
+        XCTAssertFalse(app.staticTexts["friend.requested"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try tapReachable(clear, in: app)
+        XCTAssertFalse(peer.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(peer)
+        capture(app, "friends-filled")
+        try tapReachable(peer, in: app)
+        try tapReachable(app.buttons["friend.remove"], in: app)
+        try requireVisible(app.buttons["friend.send"])
+        for actor in [fixture["guest"], fixture["host"]] {
+            let records = try await get("api/friends/list", as: actor)
+            XCTAssertEqual((records as? [Any])?.count, 0)
+        }
+    }
+
+    @MainActor
+    func testInboxCheckInReturnsToConsentAndExpires() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/member")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let clock = "fixture/" + fixture["id"]!
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        XCUIDevice.shared.press(.home)
+        try await mutate(clock + "/schedule")
+        app.activate()
+        let confirm = app.buttons["arrival.confirm"]
+        try requireVisible(confirm, timeout: 25)
+        app.buttons["arrival.decline"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        try assertCount(app, 1)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        let row = app.buttons["inbox.arrival." + fixture["id"]!]
+        try requireVisible(row)
+        XCTAssertTrue(row.label.contains(fixture["title"]!))
+        capture(app, "inbox-check-in")
+        try tapReachable(row, in: app)
+        try requireVisible(confirm)
+        XCTAssertTrue(confirm.isHittable)
+        app.buttons["arrival.decline"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        try await mutate(clock + "/expire")
+        app.activate()
+        try requireVisible(app.staticTexts["inbox.empty"])
+        XCTAssertFalse(row.exists || confirm.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+        let counts = try await get(clock + "/submissions") as? [String: Int]
+        XCTAssertEqual(counts?["count"], 0)
+    }
+
+    @MainActor
+    func testRequestsRetryEmptyAndSearchInJapanese() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let guest = fixture["guest"]
+        let host = fixture["host"]
+        let guestID = try XCTUnwrap(Int(fixture["guestId"]!))
+        let id = fixture["hostId"]!
+        let owner = try await get("api/users/me", as: host) as? [String: Any]
+        let username = try XCTUnwrap(owner?["username"] as? String)
+        let path = "api/friends/friend-invites"
+        try await mutate(path, as: host, body: ["receiver_id": guestID])
+        let messages = "api/notifications/notifications"
+        for title in ["アカウントのお知らせ", "お知らせ"] {
+            try await mutate(messages, as: guest, body: ["user_id": guestID, "title": title, "content": "こんにちは"])
+        }
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try assertCount(app, 1, unread: 2)
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraExtraLarge)
+        let bell = app.buttons["home.requests"]
+        try requireVisible(bell)
+        let badge = NSPredicate(format: "identifier == %@ AND value == %@", "home.requests", "対応待ち1件、未読2件")
+        try requireVisible(app.buttons.matching(badge).firstMatch)
+        try await mutate("fixture/fail-inbox/requests", as: guest)
+        try tapReachable(bell, in: app)
+        let retry = app.buttons["inbox.retryFriends"]
+        try requireVisible(retry)
+        XCTAssertFalse(app.buttons["friend.accept"].isEnabled)
+        capture(app, "inbox-retry-ja")
+        try tapReachable(retry, in: app)
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
+        let accept = app.buttons["friend.accept"]
+        try requireVisible(accept)
+        XCTAssertTrue(accept.isEnabled)
+        XCTAssertGreaterThanOrEqual(accept.frame.height, 44)
+        XCTAssertFalse(accept.frame.intersects(app.buttons["friend.decline"].frame))
+        capture(app, "inbox-ja")
+        try tapReachable(app.buttons["inbox.readAll"], in: app)
+        XCTAssertTrue(app.buttons["inbox.readAll"].waitForNonExistence(timeout: 5))
+        let count = try await get(messages + "/unread-count", as: guest) as? [String: Int]
+        XCTAssertEqual(count?["unread_count"], 0)
+        try tapReachable(app.buttons["inbox.requests"], in: app)
+        try requireVisible(accept)
+        try tapReachable(app.buttons["friend.decline"], in: app)
+        try requireVisible(app.staticTexts["requests.empty"])
+        capture(app, "requests-empty-ja")
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(app.staticTexts["inbox.empty"])
+        app.navigationBars.buttons.firstMatch.tap()
+        try tapReachable(app.buttons["home.summary"], in: app)
+        try tapReachable(app.buttons["profile.search"], in: app)
+        let field = app.textFields["people.query"]
+        try requireVisible(field)
+        capture(app, "search-ja")
+        field.tap()
+        field.typeText(username + "\n")
+        let send = app.buttons["people.send." + id]
+        try requireVisible(send)
+        XCTAssertGreaterThanOrEqual(send.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        try tapReachable(send, in: app)
+        XCTAssertTrue(send.waitForNonExistence(timeout: 5))
+        try requireVisible(app.buttons["friend.profile." + id])
+        capture(app, "search-requested-ja")
+        let requests = try await get(path + "/received", as: host)
+        XCTAssertEqual((requests as? [Any])?.count, 1)
+    }
+
+    @MainActor
+    func testInboxExpiryAndJoinRemoveOnlyTheirOwnPreview() async throws {
+        try await waitForServer()
+        let first = try await get("fixture")
+        let second = try await get("fixture")
+        let expiring = try XCTUnwrap(first as? [String: String])
+        let future = try XCTUnwrap(second as? [String: String])
+        for data in [expiring, future] {
+            try await mutate(data["path"]! + "/share", as: data["host"], method: "PUT",
+                             body: ["friends_only": false])
+        }
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: expiring)
+        try retainInvitation(app, expiring)
+        try retainInvitation(app, future)
+        try assertCount(app, 2)
+        let bell = app.buttons["home.requests"]
+        try tapReachable(bell, in: app)
+        let early = app.buttons["inbox.invitation." + expiring["id"]!]
+        let later = app.buttons["inbox.invitation." + future["id"]!]
+        try requireVisible(early)
+        try requireVisible(later)
+        try await mutate("fixture/" + expiring["id"]! + "/schedule")
+        try tapReachable(early, in: app)
+        try requireVisible(app.buttons["plan.join"])
+        try tapReachable(app.buttons["plan.cancel"], in: app)
+        XCTAssertTrue(early.waitForNonExistence(timeout: 18))
+        try requireVisible(later)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 1)
+        try tapReachable(bell, in: app)
+        try tapReachable(later, in: app)
+        try assertInvitationPreview(app, fixture: future)
+        let guest = expiring["guest"]
+        let before = try await get("api/plans/arrival-reminders", as: guest)
+        XCTAssertEqual((before as? [Any])?.count, 0)
+        try tapReachable(app.buttons["plan.join"], in: app)
+        try requireVisible(app.buttons["plan.route"])
+        let detail = try await get(future["path"]!, as: guest) as? [String: Any]
+        let participants = try XCTUnwrap(detail?["participants"] as? [[String: Any]])
+        XCTAssertEqual(participants.count, 2)
+        XCTAssertEqual(participants.filter { $0["id"] as? Int == Int(expiring["guestId"]!) }.count, 1)
+        app.navigationBars.buttons.firstMatch.tap()
+        if app.buttons["inbox.requests"].waitForExistence(timeout: 2) {
+            try requireVisible(app.staticTexts["inbox.empty"])
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        try assertCount(app, 0)
+        try tapReachable(bell, in: app)
+        try requireVisible(app.staticTexts["inbox.empty"])
+        XCTAssertFalse(later.exists || early.exists)
+    }
+
+    @MainActor
     func testHostDetailsAndDeletionRecovery() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")

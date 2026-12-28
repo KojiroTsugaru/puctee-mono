@@ -1,17 +1,19 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
-from typing import List
+from sqlalchemy.orm import joinedload, selectinload
 
-from app.core.auth import get_current_username
+from app.core.auth import get_current_username, private_response
 from app.db.db_users import get_current_user
 from app.db.session import get_db
 from app.models import User, FriendInvite as FriendInviteModel, blocked, user_friends
-from app.schemas import FriendInvite, FriendInviteCreate, PublicUserResponse
+from app.schemas import FriendInvite, FriendInviteCreate, PublicUserResponse, ReceivedFriendInvite
 from app.services.push_notification import send_friend_invite_notification
 
-router = APIRouter()
+logger = logging.getLogger(__name__)
+router = APIRouter(dependencies=[Depends(private_response)])
 
 @router.get("/list", response_model=list[PublicUserResponse])
 async def read_friends(
@@ -84,76 +86,39 @@ async def create_friend_invite(
     await db.commit()
     await db.refresh(db_invite)
 
-    # Send push notification if receiver has a device token
-    if receiver.push_token:
-        await send_friend_invite_notification(
-            device_token=receiver.push_token,
-            sender_username=sender.username,
-            invite_id=db_invite.id
-        )
+    # Recheck the current token, block status and outstanding request after commit.
+    pending = pending_requests(receiver.id, incoming=True).where(FriendInviteModel.id == db_invite.id)
+    token = await db.scalar(select(User.push_token).where(User.id == receiver.id, pending.exists()))
+    if token:
+        try:
+            await send_friend_invite_notification(
+                device_token=token, recipient_id=receiver.id, invite_id=db_invite.id)
+        except Exception:
+            logger.warning("Could not deliver a friend request notification")
 
     return db_invite
 
-@router.get("/friend-invites/received", response_model=List[FriendInvite])
-async def read_received_invites(
-    current_user: str = Depends(get_current_username),
-    db: AsyncSession = Depends(get_db),
-):
-    # Get current user with friends relationship loaded
-    result = await db.execute(
-        select(User)
-        .options(selectinload(User.received_invites))
-        .where(User.username == current_user)
-    )
-    user = result.scalar_one_or_none()
-    
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    # Get only pending received invites
-    invite_result = await db.execute(
-        select(FriendInviteModel).where(
-            FriendInviteModel.receiver_id == user.id,
-            ~blocked(user.id, FriendInviteModel.sender_id),
-            FriendInviteModel.status == "pending"  # Filter only pending
-        )
-    )
-    pending_invites = invite_result.scalars().all()
-    return pending_invites
+def pending_requests(user_id: int, *, incoming: bool):
+    invite = FriendInviteModel
+    owner, peer = ((invite.receiver_id, invite.sender_id) if incoming
+                   else (invite.sender_id, invite.receiver_id))
+    return (select(invite)
+            .where(owner == user_id, invite.status == "pending", ~blocked(user_id, peer))
+            .order_by(invite.created_at.desc(), invite.id.desc()))
 
 
-@router.get("/friend-invites/sent", response_model=List[FriendInvite])
-async def read_sent_invites(
-    current_user: str = Depends(get_current_username),
-    db: AsyncSession = Depends(get_db)
-):
-    # Get current user with friends relationship loaded
-    result = await db.execute(
-        select(User)
-        .options(selectinload(User.sent_invites))
-        .where(User.username == current_user)
-    )
-    user = result.scalar_one_or_none()
-    
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    # Get only pending sent invites
-    invite_result = await db.execute(
-        select(FriendInviteModel).where(
-            FriendInviteModel.sender_id == user.id,
-            ~blocked(user.id, FriendInviteModel.receiver_id),
-            FriendInviteModel.status == "pending"  # Filter only pending
-        )
-    )
-    pending_invites = invite_result.scalars().all()
-    return pending_invites
+@router.get("/friend-invites/received", response_model=list[ReceivedFriendInvite])
+async def read_received_invites(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    # Render the inbox without one profile read per invitation. Use exactly
+    # the public profile projection used by search and the roster.
+    query = pending_requests(user.id, incoming=True).options(joinedload(FriendInviteModel.sender))
+    return (await db.scalars(query)).all()
+
+
+@router.get("/friend-invites/sent", response_model=list[FriendInvite])
+async def read_sent_invites(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return (await db.scalars(pending_requests(user.id, incoming=False))).all()
+
 
 @router.post("/friend-invites/{invite_id}/accept")
 async def accept_friend_invite(

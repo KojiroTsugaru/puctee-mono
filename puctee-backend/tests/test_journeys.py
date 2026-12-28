@@ -939,3 +939,113 @@ async def test_P05_only_image_rejected_text_and_delivery_failure(client, pair, m
     await call(client, author, "POST", submit, 400, json=payload)
     assert upload.await_count == notify.await_count == 1
     assert await call(client, host, "GET", submit + "s") == [request]
+
+
+@pytest.mark.parametrize("query", ["", "   ", "_", "%", "missing"])
+async def test_F01_empty_unknown_and_literal_search(client, pair, query):
+    (a, _), _ = pair
+    assert await call(client, a, "GET", "/api/users/filter", params={"query": query}) == []
+
+
+async def test_F01_F02_N01_friends_inbox_uses_one_public_profile(client, pair):
+    (a, aid), (b, bid) = pair
+    first = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+    received = await client.get(FRIENDS + "/received", headers=b)
+    item, = received.json()
+    assert item["id"] == first["id"] and item["receiver_id"] == bid
+    profile = item.get("sender")
+    assert profile and profile["id"] == aid and profile["username"] == "alex"
+    assert profile["email"] == "" and not (profile.keys() & {"push_token", "trust_stats", "hashed_password"})
+    assert "no-store" in received.headers["cache-control"]
+    assert await call(client, a, "GET", FRIENDS + "/received") == []
+    await call(client, b, "POST", f"{FRIENDS}/{item['id']}/decline")
+    second = await call(client, b, "POST", FRIENDS, json={"receiver_id": aid})
+    assert second["id"] != first["id"]
+    await call(client, a, "POST", f"{FRIENDS}/{second['id']}/accept")
+    await call(client, b, "POST", FRIENDS, 400, json={"receiver_id": aid})
+    assert not await call(client, b, "GET", FRIENDS + "/sent")
+    await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    for actor in (a, b):
+        for route in (FRIENDS + "/sent", FRIENDS + "/received", "/api/friends/list"):
+            assert await call(client, actor, "GET", route) == []
+
+
+async def test_N03_messages_have_stable_paging_and_independent_read_counts(client, pair):
+    (a, aid), (b, bid) = pair
+    path = "/api/notifications/notifications"
+    await call(client, b, "POST", path, 403, json=dict(title="Title", content="Body", user_id=aid))
+    ids = [(await call(client, a, "POST", path, json=dict(
+        title="Title", content=str(i), user_id=aid)))["id"] for i in range(3)]
+    await call(client, b, "POST", path, json=dict(title="Elsewhere", content="Body", user_id=bid))
+    messages = []
+    for skip in range(3):
+        one, = await call(client, a, "GET", path, params=dict(skip=skip, limit=1))
+        assert one["user_id"] == aid and not one["is_read"]
+        messages.append(one["id"])
+    assert messages == ids[::-1]
+    counts = path + "/unread-count"
+    response = await client.get(counts, headers=a)
+    assert "no-store" in response.headers["cache-control"]
+    assert response.json() == {"unread_count": 3}
+    await call(client, a, "PUT", f"{path}/{ids[1]}/read")
+    await call(client, a, "PUT", f"{path}/{ids[1]}/read")
+    assert (await call(client, a, "GET", counts))["unread_count"] == 2
+    await call(client, a, "DELETE", f"{path}/{ids[0]}")
+    await call(client, a, "PUT", f"{path}/{ids[0]}/read", 404)
+    assert (await call(client, a, "GET", counts))["unread_count"] == 1
+    await call(client, a, "PUT", path + "/read-all")
+    for actor, unread in ((a, 0), (b, 1)):
+        assert await call(client, actor, "GET", counts) == {"unread_count": unread}
+    assert not await call(client, b, "GET", FRIENDS + "/received")
+
+
+async def test_N02_one_device_registration_follows_the_current_account(client, pair):
+    from app.models import User
+
+    (a, aid), (b, bid) = pair
+    path = "/api/users/me/push-token"
+    token = "fixture-device"
+    await call(client, a, "PUT", path, 422, params={"push_token": token}, json={"push_token": "other"})
+    await call(client, b, "PUT", path, 422, json={"push_token": ""})
+    # Installed clients pass a query item. New clients register in the body.
+    await call(client, a, "PUT", path, params={"push_token": token})
+    await call(client, b, "PUT", path, json={"push_token": token})
+    async with journey_session() as db:
+        assert (await db.get(User, bid)).push_token == token
+        assert (await db.get(User, aid)).push_token is None
+    await call(client, a, "PUT", "/api/users/me", json={"push_token": token})
+    async with journey_session() as db:
+        assert (await db.get(User, aid)).push_token == token
+        assert (await db.get(User, bid)).push_token is None
+
+
+async def test_N01_N02_push_payloads_are_scoped_and_private(client, pair, monkeypatch, caplog):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.models import User
+    from app.services.push_notification import push_notification_client
+
+    (a, aid), (b, bid) = pair
+    transport = AsyncMock()
+    transport.send_notification.return_value = SimpleNamespace(is_successful=True)
+    monkeypatch.setattr(push_notification_client, "client", transport)
+    async with journey_session() as db:
+        (await db.get(User, bid)).push_token = "fixture-device"
+        await db.commit()
+    caplog.set_level("INFO", logger="app.services.push_notification.notificationClient")
+    invite = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+    plan = await meetup(client, pair, monkeypatch)
+    await call(client, a, "POST", plan + "/arrival", json={"latitude": 1, "longitude": 0})
+    proof = await call(client, a, "POST", plan + "/penalty-approval-request", json={"comment": "Done"})
+    first, second = [c.args[0].message for c in transport.send_notification.await_args_list]
+    assert first["aps"].get("category") == "FRIEND_INVITE" and first["invite_id"] == invite["id"]
+    assert second["aps"]["category"] == "PENALTY_APPROVAL_REQUEST" and second["request_id"] == proof["id"]
+    for payload in (first, second):
+        assert payload["recipient_id"] == bid
+        assert not any(value in str(payload).lower() for value in ["alex", "blair", "lunch", "fixture-device"])
+        alert = payload["aps"]["alert"]
+        assert alert["loc-key"] == alert["body"] and alert["title-loc-key"] == alert["title"]
+    assert "fixture-device" not in caplog.text
+    await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    await call(client, a, "POST", FRIENDS, 403, json={"receiver_id": bid})
+    assert transport.send_notification.await_count == 2

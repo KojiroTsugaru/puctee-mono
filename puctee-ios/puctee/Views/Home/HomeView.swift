@@ -17,6 +17,7 @@ struct HomeView: View {
   @State private var pendingCreation: Plan?
   @State private var createdID: Int?
   @ObservedObject private var invitation = Invitation.shared
+  @ObservedObject private var notifications = NotificationManager.shared
   
   @Environment(\.planManager) private var planManager
   @Environment(\.friendManager) private var friendManager
@@ -68,6 +69,7 @@ struct HomeView: View {
       }
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
+      .navigationDestination(isPresented: $notifications.showInbox) { NotificationListView() }
       .navigationDestination(item: $invitation.destination) { id in
         PlanDetailView(id: id)
       }
@@ -130,7 +132,8 @@ struct HomeView: View {
     async let schedule: Void = planManager.fetchPlans()
     async let invites: Void = friendManager.fetchReceivedInvites()
     async let trust: Void = trustStatsManager.fetchTrustStats(for: accountManager, refresh: refresh)
-    _ = await (schedule, invites, trust)
+    async let unread: Void = notifications.messages.fetchUnread()
+    _ = await (schedule, invites, trust, unread)
   }
 }
 

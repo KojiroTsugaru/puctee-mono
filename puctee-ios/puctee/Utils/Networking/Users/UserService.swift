@@ -8,11 +8,6 @@
 import Foundation
 import UIKit
 
-enum UserServiceError: Error {
-  case missingToken
-  case invalidResponse(statusCode: Int)
-}
-
 class UserService {
   static let shared = UserService()
   private init() {}
@@ -76,47 +71,32 @@ class UserService {
     return try SnakeCaseJSONDecoder().decode(ProfileImageResponse.self, from: data)
   }
   
-  /// User search method
+  static func searchURL(query: String) throws -> URL {
+    var parts = URLComponents(string: Env.API.baseURL + "users/filter")
+    parts?.queryItems = [URLQueryItem(name: "query", value: query)]
+    // Form decoding treats a literal plus as a space.
+    let value = parts?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+    parts?.percentEncodedQuery = value
+    guard let url = parts?.url else { throw URLError(.badURL) }
+    return url
+  }
+
   func searchUsers(query: String) async throws -> [User] {
     guard !query.isEmpty else { return [] }
-    
-    // URL construction
-    let baseURL = Env.API.baseURL + "users/filter"
-    guard let url = URL(string: "\(baseURL)?query=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") else {
-      throw URLError(.badURL)
-    }
-    
-    // Execute network request
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    
-    // Json decode
-    let searchResults = try SnakeCaseJSONDecoder().decode([User].self, from: data)
-    return searchResults
+    let (data, _) = try await APIClient.shared.request(url: Self.searchURL(query: query), method: "GET")
+    return try SnakeCaseJSONDecoder().decode([User].self, from: data)
   }
-  
-  /// update push token
+
   func updatePushToken(token: String) async throws {
     guard !token.isEmpty else { return }
-    
-    var components = URLComponents(string: Env.API.baseURL + "users/me/push-token")!
-    components.queryItems = [
-      URLQueryItem(name: "push_token", value: token)
-    ]
-    
-    guard let url = components.url else {
-      throw URLError(.badURL)
-    }
-    
-    // Create request body
+    guard let url = URL(string: Env.API.baseURL + "users/me/push-token") else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.httpMethod = "PUT"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let parameters = ["push_token": token]
-    request.httpBody = try JSONSerialization.data(withJSONObject: parameters)
-    
-    let (_, _) = try await APIClient.shared.request(for: request)
+    request.httpBody = try JSONEncoder().encode(["push_token": token])
+    _ = try await APIClient.shared.request(for: request)
   }
-  
+
   /// fetch user's trust stats
   func fetchTrustStats() async throws -> TrustStats {
     let urlString = Env.API.baseURL + "users/me/trust-stats"

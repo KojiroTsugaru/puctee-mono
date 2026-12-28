@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends
-from ..participation import private_response
+from app.core.auth import private_response
 from .penalties import router as penalties_router
 from .penalty_status import router as penalty_status_router
 from .penalty_requests import router as penalty_requests_router

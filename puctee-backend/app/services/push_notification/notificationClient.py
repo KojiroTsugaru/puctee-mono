@@ -46,8 +46,8 @@ class notificationClient:
             )
 
             logger.info("Successfully initialized APNs client")
-        except Exception as e:
-            logger.error(f"Failed to initialize APNs client: {str(e)}", exc_info=True)
+        except Exception:
+            logger.error("Failed to initialize APNs client")
             raise
 
     async def send_notification(
@@ -79,43 +79,25 @@ class notificationClient:
             if not self.client:
                 self._initialize_client()
 
-            logger.info(f"Sending notification to device token: {device_token}")
-            logger.info(f"Notification content - title: {title}, body: {body}")
-
-            # Create notification request
-            aps_payload = {
-                "alert": {
-                    "title": title,
-                    "body": body
-                },
-                "sound": sound,
-                "badge": badge,
-            }
-            
-            # Add category to aps if provided
+            # Keep the English fallback for older clients. The current app
+            # translates these keys locally, including on the lock screen.
+            alert = {"title": title, "body": body}
+            aps_payload = {"alert": alert, "sound": sound}
+            if badge is not None:
+                aps_payload["badge"] = badge
             if category:
                 aps_payload["category"] = category
-            
+                alert.update({"title-loc-key": title, "loc-key": body})
+
             request = NotificationRequest(
                 device_token=device_token,
-                message={
-                    "aps": aps_payload,
-                    **(data or {})
-                },
-                push_type=PushType.ALERT
+                message={"aps": aps_payload, **(data or {})},
+                push_type=PushType.ALERT,
             )
-
-            # Send notification
-            logger.info("Sending notification request...")
             response = await self.client.send_notification(request)
-            
-            if response.is_successful:
-                logger.info(f"Successfully sent notification to {device_token}")
-                return True
-            else:
-                logger.error(f"Failed to send notification: {response.description}")
-                return False
-
-        except Exception as e:
-            logger.error(f"Error sending push notification: {str(e)}", exc_info=True)
+            if not response.is_successful:
+                logger.warning("APNs rejected a notification")
+            return response.is_successful
+        except Exception:
+            logger.error("Could not send push notification")
             return False

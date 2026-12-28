@@ -61,6 +61,14 @@ final class ModalCoordinator: ObservableObject {
     return true
   }
 
+  @MainActor func dismissReview(_ requestId: Int, plans: PlanManager) async {
+    guard current == .penaltyApprovalRequest(requestId: requestId) else { return }
+    dismissCurrent()
+    // The request may have been decided elsewhere while a push was open.
+    // Reconcile the badge even if Notifications has never been on screen.
+    await plans.refreshProof()
+  }
+
   func dismissCurrent() {
     if case let .penaltyApprovalRequest(id) = current, deepLink.pendingPenaltyRequestId == id {
       deepLink.consume()

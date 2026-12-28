@@ -492,3 +492,18 @@ async def test_P04_P06_block_races_submission_and_review(sessions, monkeypatch, 
         assert not deliveries or (not block_first and action == "submit" and deliveries == [(1, None)])
         stats = await db.scalar(select(UserTrustStats).where(UserTrustStats.user_id == 2))
         assert stats.total_plans == stats.late_plans == 1 and stats.trust_level == original
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_N02_concurrent_first_registration_has_exactly_one_owner(sessions):
+    from app.api.routers.users import update_push_token
+    from app.schemas import PushTokenUpdate
+
+    async def register(user_id):
+        async with sessions() as db:
+            await update_push_token(PushTokenUpdate(push_token="new-device"), None, await db.get(User, user_id), db)
+
+    await asyncio.wait_for(asyncio.gather(register(1), register(2)), timeout=10)
+    async with sessions() as db:
+        owners = (await db.scalars(select(User.id).where(User.push_token == "new-device"))).all()
+        assert len(owners) == 1 and owners[0] in (1, 2)

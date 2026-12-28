@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Optional
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status, WebSocket
+from fastapi import Depends, HTTPException, Response, status, WebSocket
 from fastapi.security import OAuth2PasswordBearer
 from app.core.config import settings
 from app.models import User
@@ -12,6 +12,11 @@ from sqlalchemy import select, text
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+
+def private_response(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+
 
 def verify_password(plain_password: str, hashed_password: str | None) -> bool:
     # Provider-only accounts have no password, including on the legacy token route.

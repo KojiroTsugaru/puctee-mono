@@ -26,6 +26,7 @@ struct HomeHeader: View {
   @Environment(\.accountManager) private var account
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var inbox = InboxSummary()
   @Binding var showSidebar: Bool
   let openProfile: () -> Void
 
@@ -47,12 +48,12 @@ struct HomeHeader: View {
           HomeTrustStatsCardView(openProfile: openProfile)
           Spacer(minLength: 0)
         }
-        NavigationLink {
-          NotificationListView()
-        } label: {
-          HomeNotificationIcon().frame(width: 44, height: 44).contentShape(Rectangle())
+        Button { NotificationManager.shared.showInbox = true } label: {
+          HomeNotificationIcon(pending: inbox.pending, unread: inbox.unread)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Notifications")
+        .accessibilityValue(Text(inbox.value))
         .accessibilityIdentifier("home.requests")
       }
       if typeSize >= .xxLarge { HomeTrustStatsCardView(openProfile: openProfile) }

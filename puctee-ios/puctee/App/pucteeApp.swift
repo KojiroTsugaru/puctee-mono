@@ -48,6 +48,7 @@ struct pucteeApp: App {
   @StateObject private var deepLink = DeepLinkHandler.shared
   @StateObject private var modal = ModalCoordinator.shared
   @Environment(\.scenePhase) private var scenePhase
+  @State private var wasBackgrounded = false
    
     private var boundary: Date? {
       guard scenePhase == .active, accountManager.currentUser != nil else { return nil }
@@ -129,12 +130,13 @@ struct pucteeApp: App {
                 invitation.accountChanged(from: old, to: id)
                 if old != nil && old != id {
                   planManager.reset()
+                  friendManager.invalidate()
                   friendManager = FriendManager()
                   trustStatsManager = TrustStatsManager()
                   modal.clearSession()
                 }
                 arrivals.accountChanged(id)
-                NotificationManager.shared.accountChanged(id)
+                NotificationManager.shared.accountChanged(id, friends: friendManager)
                 if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }
               }
               .task(id: boundary) {
@@ -144,7 +146,19 @@ struct pucteeApp: App {
                 if prior != .active && phase == .active && planManager.hasSnapshot {
                   Task { await planManager.fetchPlans() }
                 }
-                if phase == .active { invitation.expire() }
+                if phase == .background { wasBackgrounded = true }
+                if phase == .active {
+                  invitation.expire()
+                  if wasBackgrounded, accountManager.currentUser != nil {
+                    Task { await friendManager.refreshActivity() }
+                    let messages = NotificationManager.shared.messages
+                    Task {
+                      if messages.list.loaded { await messages.refresh() }
+                      else { await messages.fetchUnread() }
+                    }
+                  }
+                  wasBackgrounded = false
+                }
                 planManager.liveSceneChanged(phase)
                 arrivals.sceneChanged(phase)
                 if phase == .active && !Env.localJourney {
@@ -164,11 +178,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     if Env.localJourney { return true }
     NotificationManager.shared.configure()
-    
-    Task { @MainActor in
-      NotificationManager.shared.registerForAPNs()
-    }
-    
+
     return true
   }
   
@@ -180,11 +190,5 @@ class AppDelegate: NSObject, UIApplicationDelegate {
   ) {
     NotificationManager.shared.didRegister(deviceToken: deviceToken)
   }
-  
-  func application(
-    _ application: UIApplication, 
-    didFailToRegisterForRemoteNotificationsWithError error: Error
-  ) {
-    NotificationManager.shared.didFailToRegister(error: error)
-  }
+
 }

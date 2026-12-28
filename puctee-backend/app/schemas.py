@@ -123,7 +123,6 @@ class FriendInvite(FriendInviteBase):
     def utc_timestamp(cls, value):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
-
     id: int
     sender_id: int
     status: str
@@ -132,7 +131,12 @@ class FriendInvite(FriendInviteBase):
 
     class Config:
         from_attributes = True
-        
+
+
+class ReceivedFriendInvite(FriendInvite):
+    sender: PublicUserResponse
+
+
 # Penalty schemas
 class PenaltyBase(BaseModel):
     content: str

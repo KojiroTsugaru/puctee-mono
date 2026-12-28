@@ -23,9 +23,7 @@ struct UserProfileView: View {
   @Environment(\.planManager) private var plans
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var photoPicker = false
-  @State private var changingFriendship = false
-  @State private var actionFailed = false
-  @State private var alreadyRequested = false
+  private var inbox = InboxSummary()
 
   var body: some View {
     ScrollView {
@@ -40,11 +38,15 @@ struct UserProfileView: View {
             friendship(user)
           }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .task(id: user.id) {
-          if userProfileType.isOwner { await trust.fetchTrustStats(for: account) }
-          if !friends.friendsLoaded { await friends.fetchFriends() }
-          if !userProfileType.isOwner && !friends.sentLoaded { await friends.fetchSentInvites() }
+          if userProfileType.isOwner {
+            await trust.fetchTrustStats(for: account)
+            if !friends.contacts.loaded { await friends.fetchFriends() }
+          } else {
+            await friends.loadRelationships()
+          }
         }
       }
     }
@@ -55,9 +57,6 @@ struct UserProfileView: View {
     .toolbarBackground(Color.passageCanvas, for: .navigationBar)
     .sheet(isPresented: $photoPicker) {
       HomeSideBarProfileIconPicker(isShowingPhotoPicker: $photoPicker)
-    }
-    .alert("Check your friend requests", isPresented: $alreadyRequested) {
-      Button("OK", role: .cancel) {}
     }
   }
 
@@ -84,16 +83,16 @@ struct UserProfileView: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(user.displayName).font(.largeTitle.bold()).accessibilityIdentifier("profile.name")
         if userProfileType.isOwner {
-          if friends.friendsFailed {
+          if friends.contacts.failed {
             Button("Retry loading friends") { Task { await friends.fetchFriends() } }
               .frame(minHeight: 44)
-          } else if friends.friendsLoaded {
+          } else if friends.contacts.loaded {
             NavigationLink {
               UserProfileFriendListView()
             } label: {
               HStack(spacing: 6) {
-                if friends.friends.count == 1 { Text("1 friend") }
-                else { Text("\(friends.friends.count) friends") }
+                if friends.contacts.rows.count == 1 { Text("1 friend") }
+                else { Text("\(friends.contacts.rows.count) friends") }
                 Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
               }
               .font(.headline).foregroundStyle(Color(.accent)).frame(minHeight: 44)
@@ -112,10 +111,9 @@ struct UserProfileView: View {
   private func ownerLinks(_ openPast: @escaping () -> Void) -> some View {
     let pending = plans.schedule(at: plans.scheduleTime).pending
     let reviews = pending.reduce(0) { $0 + ($1.pendingReviewIds?.count ?? 0) }
-    let requests = friends.receivedRequsts.count
     return VStack(spacing: 0) {
       NavigationLink { NotificationListView() } label: {
-        row("Notifications", badge: requests > 0 ? "\(requests) new" : nil)
+        row("Notifications", badge: inbox.badge)
       }
       .accessibilityIdentifier("profile.notifications")
       Divider()
@@ -153,52 +151,36 @@ struct UserProfileView: View {
 
   @ViewBuilder
   private func friendship(_ user: User) -> some View {
-    if friends.friendsFailed || friends.sentFailed {
-      Button("Retry loading friends") {
-        Task {
-          await friends.fetchFriends()
-          await friends.fetchSentInvites()
+    if friends.loadFailed {
+      Button("Retry loading friends") { Task { await friends.loadRelationships(refresh: true) } }
+        .buttonStyle(PassageButtonStyle(.secondary))
+    } else if friends.ready {
+      if let invite = friends.incoming(from: user) {
+        FriendRequestActions(invite: invite)
+      } else {
+        if friends.failed.contains(user.id) {
+          Text("Couldn’t update your friends. Try again.").accessibilityIdentifier("friend.error")
+        }
+        if friends.isUserFriend(user) {
+          Button("Unfriend") { Task { await friends.changeFriendship(user, remove: true) } }
+            .buttonStyle(PassageButtonStyle(.quiet))
+            .accessibilityIdentifier("friend.remove")
+            .disabled(friends.working.contains(user.id))
+        } else if friends.isUserInvited(user) {
+          Text("Requested").font(.subheadline.bold()).foregroundStyle(Color(.accent))
+            .padding(.horizontal, 24).padding(.vertical, 12)
+            .background(Color.passageWash, in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityIdentifier("friend.requested")
+            .frame(maxWidth: .infinity)
+        } else {
+          Button("Send friend request") { Task { await friends.changeFriendship(user, remove: false) } }
+            .buttonStyle(PassageButtonStyle())
+            .accessibilityIdentifier("friend.send")
+            .disabled(friends.working.contains(user.id))
         }
       }
-      .buttonStyle(PassageButtonStyle(.secondary))
-    } else if friends.friendsLoaded && friends.sentLoaded {
-      if actionFailed { Text("Couldn’t update your friends. Try again.") }
-      if friends.isUserFriend(user) {
-        Button("Unfriend") { changeFriendship(user, remove: true) }
-          .buttonStyle(PassageButtonStyle(.secondary))
-          .accessibilityIdentifier("friend.remove")
-          .disabled(changingFriendship)
-      } else if friends.isUserInvited(user) {
-        Text("Requested").font(.headline).foregroundStyle(Color.passageSecondary)
-          .accessibilityIdentifier("friend.requested")
-      } else {
-        Button("Send friend request") { changeFriendship(user, remove: false) }
-          .buttonStyle(PassageButtonStyle())
-          .accessibilityIdentifier("friend.send")
-          .disabled(changingFriendship)
-      }
     } else {
-      ProgressView()
-    }
-  }
-
-  private func changeFriendship(_ user: User, remove: Bool) {
-    guard !changingFriendship, let owner = account.currentUser?.id else { return }
-    changingFriendship = true
-    actionFailed = false
-    Task {
-      defer { changingFriendship = false }
-      do {
-        if remove { try await friends.removeFriend(user) }
-        else { try await friends.sendFriendInvite(to: user) }
-        guard owner == account.currentUser?.id else { return }
-        if remove { await friends.fetchFriends() }
-        else { await friends.fetchSentInvites() }
-      } catch FriendServiceError.inviteAlreadyExist(statusCode: 400) {
-        alreadyRequested = true
-      } catch {
-        actionFailed = true
-      }
+      ProgressView("Loading friends…")
     }
   }
 }
