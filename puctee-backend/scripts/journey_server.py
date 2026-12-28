@@ -67,7 +67,11 @@ async def count_submissions(request: Request, call_next):
     if request.method == "POST" and request.url.path.endswith("/arrival"):
         path = request.url.path.removesuffix("/arrival")
         arrivals[path] = arrivals.get(path, 0) + 1
-    return await call_next(request)
+    response = await call_next(request)
+    # UI interactions can finish just as Uvicorn expires an idle connection.
+    # Tell URLSession to reconnect instead of racing that close on the next POST.
+    response.headers["Connection"] = "close"
+    return response
 
 
 @app.post("/fixture/{plan_id}/schedule")
