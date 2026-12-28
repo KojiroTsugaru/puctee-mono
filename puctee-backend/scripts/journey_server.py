@@ -21,6 +21,7 @@ os.environ.update(DATABASE_URL="postgresql://localhost/unused", SECRET_KEY=secre
 
 from app.api.routers import auth, users, friends, moderation
 from app.api.routers.plans import router as plans
+from app.api.routers.plans.penalty import penalty_requests
 from app.db.base import Base
 from app.models import Plan, UserTrustStats
 from app.core.auth import get_current_username, oauth2_scheme
@@ -31,6 +32,18 @@ from app.db.session import get_db
 @asynccontextmanager
 async def lifespan(app):
     with TemporaryDirectory() as directory:
+        images = {}
+
+        async def store_proof(image_data, user_id, request_id):
+            # Only synthetic proof from the loopback fixture. Exercise the
+            # actual image decoder and compression before replacing storage.
+            key = secrets.token_hex(16)
+            images[key] = image_data
+            return f"http://127.0.0.1:18765/fixture/proof-images/{key}"
+
+        app.state.proof_images = images
+        original_upload = penalty_requests.upload_proof_image
+        penalty_requests.upload_proof_image = store_proof
         db = create_async_engine(f"sqlite+aiosqlite:///{directory}/fixture.db")
         sessions = async_sessionmaker(db, expire_on_commit=False)
         async with db.begin() as conn:
@@ -63,6 +76,7 @@ async def lifespan(app):
             app.state.first_fixture = await create_fixture()
             yield
         finally:
+            penalty_requests.upload_proof_image = original_upload
             await db.dispose()
 
 
@@ -78,6 +92,7 @@ async def ready():
 
 
 fail_once = set()
+missing_once = set()
 lost_creates = set()
 arrivals = {}
 result_reads = {}
@@ -87,6 +102,9 @@ profile_reads = {}
 @app.middleware("http")
 async def count_submissions(request: Request, call_next):
     key = (request.method, request.url.path)
+    if request.method == "GET" and request.url.path in missing_once:
+        missing_once.remove(request.url.path)
+        return Response(status_code=404)
     if key in fail_once:
         fail_once.remove(key)
         return Response(status_code=503)
@@ -110,8 +128,29 @@ async def count_submissions(request: Request, call_next):
 async def fail_plan_action(plan_id: int, action: str):
     path = f"/api/plans/{plan_id}"
     fail_once.add({"delete": ("DELETE", path), "leave": ("DELETE", path + "/leave"),
-                   "read": ("GET", path), "result": ("GET", path + "/me/arrival-result")}[action])
+                   "read": ("GET", path), "result": ("GET", path + "/me/arrival-result"),
+                   "proof": ("POST", path + "/penalty-approval-request"),
+                   "status": ("GET", path + "/me/penalty-status"),
+                   "requests": ("GET", path + "/penalty-approval-requests")}[action])
     return {"scheduled": True}
+
+
+@app.post("/fixture/request/{request_id}/fail/{action}")
+async def fail_request_action(request_id: int, action: str):
+    path = f"/api/plans/penalty-approval-requests/{request_id}"
+    if action == "missing":
+        missing_once.add(path)
+    else:
+        fail_once.add(("GET", path))
+    return {"scheduled": True}
+
+
+@app.get("/fixture/proof-images/{key}")
+async def proof_image(key: str):
+    if key not in app.state.proof_images:
+        raise HTTPException(404)
+    return Response(app.state.proof_images[key], media_type="image/jpeg",
+                    headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/fixture/member")

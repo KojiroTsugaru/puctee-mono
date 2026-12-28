@@ -1,37 +1,54 @@
 import SwiftUI
 
 struct PlanDetailPenaltySection: View {
-  @Environment(\.planManager) private var planManager
   let plan: Plan
-  let penaltyStatus: Penalty.Status?
-  @State private var requests: [PenaltyApprovalRequestResponse] = []
-  @State private var selected: PenaltyApprovalRequestResponse?
+  let proof: PlanDetailModel.ProofState
+  let retry: () -> Void
+  @EnvironmentObject private var modal: ModalCoordinator
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 12) {
       if let penalties = plan.penalties, !penalties.isEmpty {
         Text("Late penalty").font(.subheadline.bold()).foregroundStyle(Color.passageSecondary)
-        ForEach(penalties) { penalty in
-          Text(penalty.content).font(.headline)
+        ForEach(penalties) { Text($0.content).font(.headline) }
+        switch proof {
+        case .idle: EmptyView()
+        case .loading:
+          ProgressView("Loading requests…").accessibilityIdentifier("penalty.loading")
+        case .failed:
+          Text("Couldn’t load the penalty or requests.").foregroundStyle(Color.passageSecondary)
+          Button("Retry", action: retry)
+            .buttonStyle(PassageButtonStyle(.secondary))
+            .accessibilityIdentifier("penalty.retry")
+        case let .loaded(status, rows):
+          Group {
+            switch status {
+            // Completed meetups show these action labels on the ticket.
+            case .required:
+              if plan.status != .completed { Text("Penalty due") }
+            case .pendingApproval:
+              if plan.status != .completed {
+                Text("Awaiting approval").accessibilityIdentifier("penalty.waiting")
+              }
+            case .completed: Text("Penalty completed").accessibilityIdentifier("penalty.completed")
+            case .exempted: Text("Exempt from this penalty").accessibilityIdentifier("penalty.exempt")
+            case .none: Text("No penalty due").accessibilityIdentifier("penalty.none")
+            }
+          }
+          .font(.subheadline.bold())
+          .foregroundStyle(status == .completed ? Color.passageSuccess : Color(.accent))
+          ForEach(rows) { request in
+            let author = plan.participants.first { $0.id == request.penaltyUserId }
+            ApprovalRequestRow(request: request, author: author) {
+              modal.enqueue(.penaltyApprovalRequest(requestId: request.id))
+            }
+            Divider()
+          }
         }
-        if penaltyStatus == .required {
-          Text("Penalty due").font(.subheadline.bold()).foregroundStyle(Color(.accent))
-        }
-      }
-      ForEach(requests) { request in
-        ApprovalRequestRow(request: request) { selected = request }
+      } else if plan.status != .cancelled {
+        Text("No late penalty").font(.subheadline).foregroundStyle(Color.passageSecondary)
+          .accessibilityIdentifier("penalty.none")
       }
     }
-    .task(id: penaltyStatus?.rawValue) { await load() }
-    .sheet(item: $selected, onDismiss: { Task { await load() } }) { request in
-      PlanPenaltyApprovalView(approvalRequestId: request.id)
-        .presentationDetents([.medium, .large])
-    }
-  }
-
-  private func load() async {
-    guard plan.status == .completed, penaltyStatus != nil else { return }
-    let results = await planManager.fetchAllPenaltyApprovalRequests(planId: plan.id)
-    if !Task.isCancelled { requests = results }
   }
 }

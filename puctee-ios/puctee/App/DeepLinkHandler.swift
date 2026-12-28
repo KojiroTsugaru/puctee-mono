@@ -9,13 +9,13 @@ import Combine
 
 final class DeepLinkHandler: ObservableObject {
   static let shared = DeepLinkHandler()
-  @Published var pendingPenaltyRequestId: Int?
+  @Published private(set) var pendingPenaltyRequestId: Int?
 
-  func handlePenaltyApprovalRequest(requestId: Int) {
-   pendingPenaltyRequestId = requestId
+  @MainActor func handlePenaltyApprovalRequest(requestId: Int) {
+    guard requestId > 0 else { return }
+    pendingPenaltyRequestId = requestId
   }
   
-  // clear when displaying UIs
   func consume() {
     pendingPenaltyRequestId = nil
   }

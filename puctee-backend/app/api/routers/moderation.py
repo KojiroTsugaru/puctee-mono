@@ -6,6 +6,7 @@ from sqlalchemy import select, and_, delete
 from datetime import datetime, timezone
 from app.core.auth import get_current_username
 from app.db.session import get_db
+from app.services.penalty_review import complete_without_reviewers, lock_member_plans
 from app.models import (User, ContentReport, BlockedUser, user_friends, FriendInvite,
                         PenaltyApprovalRequest, Plan)
 from app.schemas import (
@@ -182,6 +183,7 @@ async def block_user(
         )
     
     ids = [blocker.id, blocked_user.id]
+    plan_ids = await lock_member_plans(db, *ids)
     await db.execute(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update())
     # Check if already blocked
     result = await db.execute(
@@ -210,6 +212,8 @@ async def block_user(
         FriendInvite.receiver_id.in_(ids), FriendInvite.status == "pending"))
     await db.execute(delete(user_friends).where(user_friends.c.user_id.in_(ids), user_friends.c.friend_id.in_(ids)))
     db.add(blocked_user_entry)
+    await db.flush()
+    await complete_without_reviewers(db, plan_ids, authors=ids)
     await db.commit()
     await db.refresh(blocked_user_entry)
     
@@ -238,6 +242,8 @@ async def unblock_user(
             detail="User not found"
         )
     
+    # Serialize changes to eligibility. A closed request is never reopened.
+    await lock_member_plans(db, user.id, blocked_user_id)
     # Find the block entry
     result = await db.execute(
         select(BlockedUser).where(

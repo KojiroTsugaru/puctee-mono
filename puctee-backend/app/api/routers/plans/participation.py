@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_username
 from app.db.session import get_db
+from app.services.penalty_review import complete_without_reviewers
 from app.models import Location, Penalty, Plan, PlanInvite, User, blocked, plan_participants, plan_removals, user_friends
 
 def private_response(response: Response):
@@ -151,6 +152,7 @@ async def depart(db, plan, member_id, removed):
         plan_participants.c.checked_at.is_(None)))
     if not result.rowcount:
         raise HTTPException(404, "Participant unavailable")
+    await complete_without_reviewers(db, [plan.id])
     if removed:
         await db.execute(plan_removals.insert().values(plan_id=plan.id, user_id=member_id))
     await db.commit()

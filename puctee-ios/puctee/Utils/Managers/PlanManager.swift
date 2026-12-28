@@ -211,22 +211,42 @@ struct PlanSchedule {
     ArrivalCheckCoordinator.shared.deleted(id, account: owner)
   }
 
-  func fetchCurrentUserPenaltyStatus(planId: Int) async -> Penalty.Status? {
-    do {
-      return try await PlanService.shared.fetchCurrentUserPenaltyStatus(planId: planId)
-    } catch {
-      print("error fetching current user's penalty status: \(error)")
-      return nil
+  func fetchProof(planId: Int) async throws -> (Penalty.Status, [PenaltyApprovalRequestResponse]) {
+    guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
+    let session = generation
+    async let status = PlanService.shared.fetchCurrentUserPenaltyStatus(planId: planId)
+    async let requests = PlanService.shared.fetchAllPenaltyApprovalRequests(planId: planId)
+    let (record, rows) = try await (status, requests)
+    guard owner == account.currentUser?.id, generation == session, !Task.isCancelled else {
+      throw CancellationError()
     }
+    guard record.userId == owner, record.planId == planId, rows.allSatisfy({ $0.planId == planId }) else {
+      throw AuthError.invalidResponse
+    }
+    return (record.penaltyStatus, rows)
   }
-  
-  func fetchAllPenaltyApprovalRequests(planId: Int) async -> [PenaltyApprovalRequestResponse] {
-    do {
-      return try await PlanService.shared.fetchAllPenaltyApprovalRequest(planId: planId)
-    } catch {
-      print("error fetching all penalty approval requests: \(error)")
-      return []
+
+  private(set) var proofRevision = UUID()
+
+  /// Reflect the acknowledged mutation even if the next list read fails.
+  func proofChanged(_ proof: PenaltyApprovalRequestResponse, viewer: Int) async {
+    guard viewer == account.currentUser?.id else { return }
+    if let i = myPlans.firstIndex(where: { $0.id == proof.planId }) {
+      if proof.penaltyUserId == viewer {
+        switch proof.status {
+        case .pending: myPlans[i].viewerPenaltyStatus = .pendingApproval
+        case .approved: myPlans[i].viewerPenaltyStatus = .completed
+        case .declined: myPlans[i].viewerPenaltyStatus = .required
+        }
+      }
+      if proof.status != .pending { myPlans[i].pendingReviewIds?.removeAll { $0 == proof.id } }
     }
+    await refreshProof()
+  }
+
+  func refreshProof() async {
+    proofRevision = UUID()
+    await fetchPlans()
   }
 }
 

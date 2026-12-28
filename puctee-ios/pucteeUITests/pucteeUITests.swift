@@ -1135,6 +1135,198 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func openPast(_ app: XCUIApplication, fixture: [String: String]) throws {
+        try tapReachable(app.buttons["schedule.past"], in: app)
+        try tapReachable(app.buttons["schedule.row." + fixture["id"]!], in: app)
+    }
+
+    @MainActor
+    func testProofRetryAndAutomaticCompletionAfterLastBlock() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let host = try await get("api/users/me", as: fixture["host"]) as? [String: Any]
+        let hostID = try XCTUnwrap(host?["id"] as? Int)
+        let guest = fixture["guest"]
+        let clock = "fixture/" + fixture["id"]!
+        let path = "api/plans/" + fixture["id"]!
+        let requests = path + "/penalty-approval-requests"
+        try await mutate(clock + "/expire")
+        try await mutate("api/moderation/block", as: guest, expected: 201, body: ["blocked_user_id": hostID])
+        try await mutate(clock + "/fail/status")
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try openPast(app, fixture: fixture)
+        let all = app.descendants(matching: .any)
+        let retry = app.buttons["penalty.retry"]
+        try requireVisible(retry)
+        XCTAssertFalse(app.buttons["penalty.proof"].exists)
+        try tapReachable(retry, in: app)
+        let start = app.buttons["penalty.proof"]
+        try tapReachable(start, in: app)
+        let comment = all["penalty.comment"]
+        try requireVisible(comment)
+        let photo = app.buttons["penalty.photo"]
+        XCTAssertTrue(photo.exists)
+        XCTAssertGreaterThanOrEqual(photo.frame.height, 44)
+        let close = app.buttons["penalty.close"]
+        let headerY = close.frame.minY
+        capture(app, "proof-form")
+        try tapReachable(comment, in: app)
+        let draft = "Coffee delivered"
+        comment.typeText(draft)
+        let finish = app.buttons["penalty.keyboardDone"]
+        if finish.exists { finish.tap() }
+        try tapReachable(photo, in: app)
+        let cancelChoice = app.navigationBars.buttons["Cancel"]
+        try requireVisible(cancelChoice)
+        cancelChoice.tap()
+        try requireVisible(comment)
+        XCTAssertEqual(comment.value as? String, draft)
+        let submit = app.buttons["penalty.submit"]
+        try await mutate(clock + "/fail/proof")
+        try tapReachable(submit, in: app)
+        try requireVisible(all["penalty.error"])
+        XCTAssertEqual(comment.value as? String, draft)
+        let before = try await get(requests, as: guest)
+        XCTAssertEqual((before as? [Any])?.count, 0)
+        XCTAssertTrue(close.isHittable)
+        XCTAssertGreaterThanOrEqual(close.frame.minY, headerY - 1)
+        XCTAssertLessThan(comment.frame.maxY, all["penalty.error"].frame.minY)
+        capture(app, "proof-retry")
+        try tapReachable(submit, in: app)
+        let success = app.alerts["Penalty completed"]
+        try requireVisible(success)
+        success.buttons["OK"].tap()
+        let resolved = all["penalty.completed"]
+        try requireVisible(resolved)
+        XCTAssertFalse(start.exists)
+        let result = try await get(requests, as: guest) as? [[String: Any]]
+        XCTAssertEqual(result?.count, 1)
+        XCTAssertEqual(result?.first?["comment"] as? String, draft)
+        XCTAssertEqual(result?.first?["status"] as? String, "approved")
+        let id = try XCTUnwrap(result?.first?["id"] as? Int)
+        try tapReachable(app.buttons["penalty.request.\(id)"], in: app)
+        try requireVisible(all["review.approved"])
+        XCTAssertFalse(app.buttons["review.approve"].exists || app.buttons["review.decline"].exists)
+        XCTAssertFalse(app.buttons["review.report"].exists)
+        capture(app, "proof-automatic")
+        try tapReachable(app.buttons["review.close"], in: app)
+        try requireVisible(resolved)
+        let blocked = try await get(requests, as: fixture["host"]) as? [Any]
+        XCTAssertEqual(blocked?.count, 0)
+        let stats = try await get("api/users/me/trust-stats", as: guest) as? [String: Any]
+        XCTAssertEqual(stats?["late_plans"] as? Int, 1)
+        XCTAssertEqual(stats?["total_plans"] as? Int, 1)
+    }
+
+    @MainActor
+    private func submitProof(_ fixture: [String: String], image: Bool) async throws -> Int {
+        let path = "api/plans/" + fixture["id"]! + "/penalty-approval-request"
+        var proof: [String: Any] = ["comment": image ? "Paid at the cafe" : "Receipt confirmed"]
+        if image {
+            // Draw synthetic proof in the test process. No camera roll data.
+            let receipt = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 170)).image { context in
+                UIColor(red: 0.72, green: 0.53, blue: 0.38, alpha: 1).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 170))
+                UIColor.white.setFill()
+                context.fill(CGRect(x: 55, y: 10, width: 190, height: 150))
+                let label = "COFFEE STAND\n\nCoffee    × 2\n\nPaid"
+                (label as NSString).draw(at: CGPoint(x: 72, y: 29), withAttributes: [
+                    .font: UIFont.monospacedSystemFont(ofSize: 16, weight: .medium), .foregroundColor: UIColor.black
+                ])
+            }
+            proof["proof_image_data"] = try XCTUnwrap(receipt.pngData()).base64EncodedString()
+        }
+        try await mutate(path, as: fixture["host"], body: proof)
+        let all = try await get(path + "s", as: fixture["host"]) as? [[String: Any]]
+        let pending = all?.filter { $0["status"] as? String == "pending" }
+        XCTAssertEqual(pending?.count, 1)
+        return try XCTUnwrap(pending?.first?["id"] as? Int)
+    }
+
+    @MainActor
+    func testPeerReviewRevalidationAndDecisions() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let clock = "fixture/" + fixture["id"]!
+        try await mutate(clock + "/expire")
+        let id = try await submitProof(fixture, image: true)
+        let path = "api/plans/" + fixture["id"]!
+        let requests = path + "/penalty-approval-requests"
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try await mutate(clock + "/fail/requests")
+        try openPast(app, fixture: fixture)
+        try tapReachable(app.buttons["penalty.retry"], in: app)
+        let row = app.buttons["penalty.request.\(id)"]
+        try requireVisible(row)
+        XCTAssertTrue(row.label.contains("alex") && row.label.contains("Paid at the cafe"))
+        XCTAssertTrue(row.label.contains("View request"))
+        let all = app.descendants(matching: .any)
+        let close = app.buttons["review.close"]
+        let approve = app.buttons["review.approve"]
+        let decline = app.buttons["review.decline"]
+        try await mutate("fixture/request/\(id)/fail/missing")
+        try tapReachable(row, in: app)
+        try requireVisible(all["review.unavailable"])
+        XCTAssertFalse(approve.exists || decline.exists || all["review.comment"].exists)
+        capture(app, "review-unavailable")
+        try tapReachable(close, in: app)
+        try await mutate("fixture/request/\(id)/fail/read")
+        try tapReachable(row, in: app)
+        try tapReachable(app.buttons["review.retry"], in: app)
+        try requireVisible(all["review.image"])
+        try requireVisible(approve)
+        XCTAssertTrue(app.buttons["review.report"].exists)
+        XCTAssertGreaterThanOrEqual(decline.frame.height, 44)
+        XCTAssertTrue(all["review.comment"].label.contains("Paid at the cafe"))
+        XCTAssertTrue(all["review.author"].label.contains("alex"))
+        let receipt = all["review.image"]
+        XCTAssertEqual(receipt.frame.width / receipt.frame.height, 300.0 / 170.0, accuracy: 0.05)
+        XCTAssertLessThanOrEqual(all["review.comment"].frame.minY - receipt.frame.maxY, 34)
+        capture(app, "review-photo")
+        try tapReachable(decline, in: app)
+        try requireVisible(all["review.declined"])
+        XCTAssertFalse(approve.exists || decline.exists)
+        try tapReachable(close, in: app)
+        try requireVisible(row)
+        XCTAssertTrue(row.label.contains("Declined"))
+        let after = try await get(path + "/me/penalty-status", as: fixture["host"]) as? [String: Any]
+        XCTAssertEqual(after?["penalty_status"] as? String, "required")
+        let nextID = try await submitProof(fixture, image: false)
+        XCTAssertNotEqual(id, nextID)
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        try openPast(app, fixture: fixture)
+        let next = app.buttons["penalty.request.\(nextID)"]
+        try requireVisible(next)
+        try tapReachable(next, in: app)
+        try requireVisible(approve)
+        XCTAssertTrue(all["review.comment"].label.contains("Receipt confirmed"))
+        XCTAssertFalse(all["review.image"].exists)
+        XCTAssertEqual(decline.label, "却下する")
+        capture(app, "review-ja")
+        try tapReachable(approve, in: app)
+        try requireVisible(all["review.approved"])
+        XCTAssertFalse(approve.exists || decline.exists)
+        capture(app, "review-approved-ja")
+        try tapReachable(close, in: app)
+        let records = try await get(requests, as: fixture["guest"]) as? [[String: Any]]
+        XCTAssertEqual(records?.count, 2)
+        XCTAssertEqual(records?.first { ($0["id"] as? Int) == nextID }?["status"] as? String, "approved")
+        XCTAssertEqual(records?.first { ($0["id"] as? Int) == id }?["status"] as? String, "declined")
+        let host = try await get(path + "/me/penalty-status", as: fixture["host"]) as? [String: Any]
+        XCTAssertEqual(host?["penalty_status"] as? String, "completed")
+        try tapReachable(next, in: app)
+        try requireVisible(all["review.approved"])
+        XCTAssertFalse(approve.exists || decline.exists)
+    }
+
+    @MainActor
     func testHostDetailsAndDeletionRecovery() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")
@@ -1432,6 +1624,16 @@ final class SignedInJourneys: XCTestCase {
             let pending = (requests as? [[String: Any]])?.filter { $0["status"] as? String == "pending" }
             XCTAssertEqual(pending?.count, 1)
             let id = try XCTUnwrap(pending?.first?["id"] as? Int)
+            try requireVisible(app.staticTexts["penalty.waiting"])
+            let waiting = NSPredicate(format: "label == %@", "Awaiting approval")
+            XCTAssertEqual(app.staticTexts.matching(waiting).count, 1)
+            if decision == "decline" { capture(app, "proof-waiting") }
+            try tapReachable(app.buttons["penalty.request.\(id)"], in: app)
+            try requireVisible(app.staticTexts["review.pending"])
+            XCTAssertFalse(app.buttons["review.approve"].exists || app.buttons["review.decline"].exists)
+            XCTAssertFalse(app.buttons["review.report"].exists)
+            if decision == "decline" { capture(app, "review-own-pending") }
+            try tapReachable(app.buttons["review.close"], in: app)
             let route = path + "/penalty-" + decision + "/" + String(id)
             var review = URLRequest(url: base.appendingPathComponent(route))
             review.httpMethod = "POST"

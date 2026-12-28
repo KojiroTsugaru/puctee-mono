@@ -1,8 +1,8 @@
 from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, List, Dict, Any, Literal
+from typing import Annotated, Optional, List, Dict, Any, Literal
 from datetime import datetime, timezone
-from pydantic import computed_field, field_serializer, field_validator, AwareDatetime
+from pydantic import AfterValidator, computed_field, field_serializer, field_validator, AwareDatetime
 import re
 from app.core.content_filter import filter_user_input
 # Base schemas
@@ -274,6 +274,13 @@ class NotificationResponse(NotificationBase):
     class Config:
         from_attributes = True
 
+# SQLite returns offset-less UTC values for the same columns PostgreSQL
+# returns with offsets. iOS requires an explicit timezone on every proof date.
+ProofDate = Annotated[datetime, AfterValidator(
+    lambda value: value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+)]
+
+
 # Penalty Status Schemas
 class PenaltyStatusUpdate(BaseModel):
     plan_id: int
@@ -284,7 +291,7 @@ class PenaltyStatusResponse(BaseModel):
     plan_id: int
     user_id: int
     penalty_status: str
-    penalty_completed_at: Optional[datetime] = None
+    penalty_completed_at: Optional[ProofDate] = None
 
     class Config:
         from_attributes = True
@@ -303,9 +310,9 @@ class PenaltyApprovalRequestResponse(BaseModel):
     proof_image_url: Optional[str] = None
     status: str
     approver_user_id: Optional[int] = None
-    approved_at: Optional[datetime] = None
-    created_at: datetime
-    updated_at: Optional[datetime] = None
+    approved_at: Optional[ProofDate] = None
+    created_at: ProofDate
+    updated_at: Optional[ProofDate] = None
 
     class Config:
         from_attributes = True
@@ -315,7 +322,7 @@ class PenaltyApprovalStatus(BaseModel):
     penalty_user_id: int
     has_approval: bool
     approver_user_id: Optional[int] = None
-    approved_at: Optional[datetime] = None
+    approved_at: Optional[ProofDate] = None
 
 class PushTokenUpdate(BaseModel):
     push_token: str 

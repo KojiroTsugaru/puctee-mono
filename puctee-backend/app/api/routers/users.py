@@ -15,6 +15,7 @@ from app.core.auth import (
     get_current_username
 )
 from app.db.session import get_db
+from app.services.penalty_review import complete_without_reviewers, lock_member_plans
 from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest, ProviderIdentity, ProviderAttempt
 from app.schemas import (
     AccountResponse, ProfileImageResponse, PublicUserResponse,
@@ -355,6 +356,7 @@ async def delete_account(
         )
     
     try:
+        plan_ids = await lock_member_plans(db, user.id)
         # A departing host takes the meeting pin with them. Retire their
         # upcoming plans before deleting the account so guests are never charged.
         hosted = await db.scalars(select(Plan).where(
@@ -368,7 +370,10 @@ async def delete_account(
             await db.execute(delete(ProviderAttempt).where(
                 ProviderAttempt.provider == identity.provider, ProviderAttempt.subject == identity.subject))
             await db.delete(identity)
+        await db.execute(delete(PenaltyApprovalRequest).where(PenaltyApprovalRequest.penalty_user_id == user.id))
         await db.delete(user)
+        await db.flush()
+        await complete_without_reviewers(db, plan_ids)
         await db.commit()
     except Exception as e:
         await db.rollback()

@@ -142,75 +142,42 @@ actor PlanService {
 
 // MARK: Penalty
 extension PlanService {
-  /// send penalty approval request to to other participants
-  func requestPenaltyApproval(planId: Int, request: PenaltyApprovalRequest, isSolo: Bool) async throws {
-    let urlString = Env.API.baseURL + (isSolo ? "plans/\(planId)/penalty-approval-request-solo" : "plans/\(planId)/penalty-approval-request")
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let body = try JSONEncoder().encode(request)
-    
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = body
-    
-    let (_, _) = try await APIClient.shared.request(for: req)
+  func requestPenaltyApproval(planId: Int, request: PenaltyApprovalRequest,
+                              isSolo: Bool) async throws -> PenaltyApprovalRequestResponse {
+    let route = isSolo ? "penalty-approval-request-solo" : "penalty-approval-request"
+    return try await proofRequest("\(planId)/\(route)", method: "POST", body: JSONEncoder().encode(request))
   }
-  
-  /// approve penalty approval request
-  func fetchCurrentUserPenaltyStatus(planId: Int) async throws -> Penalty.Status? {
-    let urlString = Env.API.baseURL + "plans/\(planId)/me/penalty-status"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    let response = try SnakeCaseJSONDecoder().decode(PenaltyStatusResponse.self, from: data)
-    return response.penaltyStatus
+
+  func fetchCurrentUserPenaltyStatus(planId: Int) async throws -> PenaltyStatusResponse {
+    try await proofRequest("\(planId)/me/penalty-status")
   }
-  
+
   func fetchPenaltyApprovalRequest(requestId: Int) async throws -> PenaltyApprovalRequestResponse {
-    let urlString = Env.API.baseURL + "plans/penalty-approval-requests/\(requestId)"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    return try SnakeCaseJSONDecoder().decode(PenaltyApprovalRequestResponse.self, from: data)
+    try await proofRequest("penalty-approval-requests/\(requestId)")
   }
-  
-  func fetchAllPenaltyApprovalRequest(planId: Int) async throws -> [PenaltyApprovalRequestResponse] {
-    let urlString = Env.API.baseURL + "plans/\(planId)/penalty-approval-requests"
-    
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    return try SnakeCaseJSONDecoder().decode([PenaltyApprovalRequestResponse].self, from: data)
+
+  func fetchAllPenaltyApprovalRequests(planId: Int) async throws -> [PenaltyApprovalRequestResponse] {
+    try await proofRequest("\(planId)/penalty-approval-requests")
   }
-  
-  func approvePenaltyRequest(planId: Int, requestId: Int) async throws {
-    let urlString = Env.API.baseURL + "plans/\(planId)/penalty-approval/\(requestId)"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (_, _) = try await APIClient.shared.request(url: url, method: "POST")
+
+  func reviewPenalty(planId: Int, requestId: Int, approve: Bool) async throws -> PenaltyApprovalRequestResponse {
+    let route = approve ? "penalty-approval" : "penalty-decline"
+    return try await proofRequest("\(planId)/\(route)/\(requestId)", method: "POST")
   }
-  
-  func declinePenaltyRequest(planId: Int, requestId: Int) async throws {
-    let urlString = Env.API.baseURL + "plans/\(planId)/penalty-decline/\(requestId)"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
+
+  private func proofRequest<Result: Decodable>(_ path: String, method: String = "GET",
+                                               body: Data? = nil) async throws -> Result {
+    guard let url = URL(string: Env.API.baseURL + "plans/" + path) else { throw AuthError.badURL }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.httpMethod = method
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = body
     }
-    
-    let (_, _) = try await APIClient.shared.request(url: url, method: "POST")
+    let (data, _) = try await APIClient.shared.request(for: request)
+    return try SnakeCaseJSONDecoder().decode(Result.self, from: data)
   }
 }
-
 
 // MARK: Websocket
 

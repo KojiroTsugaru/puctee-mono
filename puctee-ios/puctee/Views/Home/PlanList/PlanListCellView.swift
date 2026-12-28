@@ -44,7 +44,9 @@ struct PlanStatusLabel: View {
         Text("Cancelled")
       } else if plan.status == .completed {
         if plan.viewerPenaltyStatus == .required { Text("Penalty due") }
-        if plan.viewerPenaltyStatus == .pendingApproval { Text("Awaiting approval") }
+        if plan.viewerPenaltyStatus == .pendingApproval {
+          Text("Awaiting approval").accessibilityIdentifier("penalty.waiting")
+        }
         if plan.pendingReviewIds?.isEmpty == false { Text("Review needed") }
         if !plan.hasPendingActions { Text("Completed") }
       }

@@ -13,10 +13,10 @@ final class ModalCoordinator: ObservableObject {
     self.deepLink = deepLink
     subscription = deepLink.$pendingPenaltyRequestId
       .compactMap { $0 }
-      .receive(on: DispatchQueue.main)
+      // The producer is on the main actor. Deliver each ID before a second
+      // push can replace the latest published value.
       .sink { [weak self] id in
-        guard let self, self.deepLink.pendingPenaltyRequestId == id else { return }
-        self.enqueue(.penaltyApprovalRequest(requestId: id))
+        self?.enqueue(.penaltyApprovalRequest(requestId: id))
       }
   }
 

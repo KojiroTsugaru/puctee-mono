@@ -1,212 +1,246 @@
-//
-//  PlanPenaltyApprovalView.swift
-//  puctee
-//
-//  Created by kj on 8/24/25.
-//
-
 import SwiftUI
 import Kingfisher
 
+@MainActor @Observable
+final class PenaltyReviewModel {
+  typealias Request = PenaltyApprovalRequestResponse
+  enum Problem { case unavailable, network }
+
+  struct Detail {
+    let plan: Plan
+    let request: Request
+    let viewer: Int
+    let author: User
+
+    var canReview: Bool {
+      request.status == .pending && author.id != viewer
+    }
+
+    init?(plan: Plan, request: Request, viewer: Int) {
+      guard plan.id == request.planId,
+            plan.access(for: viewer, at: .now) != .unavailable,
+            let author = plan.participants.first(where: { $0.id == request.penaltyUserId }) else { return nil }
+      self.plan = plan
+      self.request = request
+      self.viewer = viewer
+      self.author = author
+    }
+  }
+
+  private(set) var detail: Detail?
+  private(set) var problem: Problem?
+  private(set) var sending = false
+  private(set) var decisionFailed = false
+  private var revision = UUID()
+
+  func load(id: Int, account: AccountManager, request: (Int) async throws -> Request,
+            plan: (Int) async throws -> Plan) async {
+    guard !sending else { return }
+    let token = UUID()
+    revision = token
+    detail = nil
+    problem = nil
+    decisionFailed = false
+    guard let owner = account.currentUser?.id, id > 0 else {
+      problem = .unavailable
+      return
+    }
+    do {
+      // Revalidate the ID for both a row tap and a delivered notification.
+      // The request endpoint checks both directions of the block relation.
+      let proof = try await request(id)
+      guard revision == token, !Task.isCancelled, owner == account.currentUser?.id else { return }
+      guard proof.id == id else { throw AuthError.invalidResponse }
+      let membership = try await plan(proof.planId)
+      guard revision == token, !Task.isCancelled, owner == account.currentUser?.id else { return }
+      detail = Detail(plan: membership, request: proof, viewer: owner)
+      if detail == nil { problem = .unavailable }
+    } catch {
+      guard revision == token, !Task.isCancelled, owner == account.currentUser?.id else { return }
+      switch error {
+      case AuthError.serverError(403), AuthError.serverError(404), AuthError.invalidResponse:
+        problem = .unavailable
+      default: problem = .network
+      }
+    }
+  }
+
+  func decide(approve: Bool, account: AccountManager,
+              send: (Int, Int, Bool) async throws -> Request) async -> Request? {
+    guard let detail, detail.canReview, !sending, !decisionFailed,
+          account.currentUser?.id == detail.viewer else { return nil }
+    sending = true
+    defer { sending = false }
+    do {
+      let result = try await send(detail.plan.id, detail.request.id, approve)
+      guard account.currentUser?.id == detail.viewer, !Task.isCancelled else { return nil }
+      guard result.id == detail.request.id, result.penaltyUserId == detail.author.id,
+            result.status == (approve ? .approved : .declined), result.approverUserId == detail.viewer,
+            let updated = Detail(plan: detail.plan, request: result, viewer: detail.viewer)
+      else { throw AuthError.invalidResponse }
+      self.detail = updated
+      return result
+    } catch {
+      guard account.currentUser?.id == detail.viewer, !Task.isCancelled else { return nil }
+      // Another reviewer may already have decided. Always read again
+      // before offering to send a second decision.
+      self.detail = nil
+      switch error {
+      case AuthError.serverError(403), AuthError.serverError(404): problem = .unavailable
+      default: decisionFailed = true
+      }
+      return nil
+    }
+  }
+}
+
 struct PlanPenaltyApprovalView: View {
-  @Environment(\.accountManager) private var account
   let approvalRequestId: Int
-  @Environment(\.dismiss) private var dismiss
-  
-  @State private var request: PenaltyApprovalRequestResponse?
-  @State private var penaltyUser: User?
-  @State private var isProcessing = false
-  @State private var showResultAlert = false
-  @State private var resultMessage = ""
-  @State private var showErrorAlert = false
-  @State private var errorMessage: String = ""
-  @State private var showReportSheet = false
-  
+  let close: () -> Void
+  @Environment(\.accountManager) private var account
+  @Environment(\.planManager) private var plans
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.scenePhase) private var scene
+  @State private var model = PenaltyReviewModel()
+  @State private var reporting = false
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
-      HStack {
-        Button { dismiss() } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 28))
-            .foregroundStyle(.gray)
-        }
-        Spacer()
-        
-        // Report button
-        Button {
-          showReportSheet = true
-        } label: {
-          Image(systemName: "exclamationmark.bubble")
-            .font(.system(size: 20))
-            .foregroundStyle(.red)
-        }
-      }
-      
-      // Title
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          Image(systemName: "tag.fill")
-          Text("Penalty Approval")
-        }
-        .font(.system(size: 16, weight: .semibold))
-        
-        Text(request?.penaltyName ?? "...")
-          .font(.system(size: 22, weight: .bold))
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      .padding(.top, 6)
-      
-      // Requester
+    VStack(alignment: .leading, spacing: 16) {
+      Capsule().fill(Color.passageTrack).frame(width: 36, height: 5)
+        .frame(maxWidth: .infinity).accessibilityHidden(true)
       HStack(spacing: 8) {
-        Image(systemName: "person.crop.circle.fill")
-          .font(.system(size: 20))
-          .foregroundStyle(.secondary)
-        Text(penaltyUser?.displayName ?? "User #\(String(describing: penaltyUser?.id))")
-          .font(.subheadline.weight(.semibold))
-        Spacer()
-        Text(request?.createdAt.description ?? "Unknown date")
-      }
-      
-      // Proof (submitted)
-      if let proof = request?.proofImageUrl {
-        KFImage(proof)
-        .placeholder {
-          Text("Failed to load proof")
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, maxHeight: 240)
-            .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 3)
-        }
-        .resizable()
-        .scaledToFill()
-        .frame(maxWidth: .infinity, maxHeight: 240)
-        .clipped()
-        .cornerRadius(16)
-        .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 3)
-      
-      }
-      // Requester comment
-      if let rc = request?.comment, !rc.isEmpty {
-        LabeledBubble(title: "Comment", text: rc)
-      }
-      
-      Spacer()
-      
-      // Actions
-      VStack(spacing: 12) {
-        if let request, request.status == .pending, let user = account.currentUser, request.penaltyUserId != user.id {
-          Button {
-            Task { await respond(approve: true) }
-          } label: {
-            Label("Approve", systemImage: "checkmark.circle.fill")
-              .font(.system(size: 16, weight: .bold))
+        Text("Penalty approval").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Spacer(minLength: 0)
+        if let detail = model.detail, detail.viewer == account.currentUser?.id, detail.author.id != detail.viewer {
+          Button { reporting = true } label: {
+            Image(systemName: "flag").frame(width: 44, height: 44)
           }
-          .buttonStyle(CapsuleFillButtonStyle(.green))
-          .disabled(isProcessing)
-          .opacity(isProcessing ? 0.6 : 1)
-
-          Button {
-            Task { await respond(approve: false) }
-          } label: {
-            Label("Decline", systemImage: "xmark.octagon.fill")
-              .font(.system(size: 16, weight: .bold))
-          }
-          .buttonStyle(CapsuleFillButtonStyle(.red))
-          .disabled(isProcessing)
-          .opacity(isProcessing ? 0.6 : 1)
-
-        } else if let request {
-          Text(request.status.rawValue.capitalized)
+          .foregroundStyle(Color(.accent))
+          .accessibilityLabel("Report proof")
+          .accessibilityIdentifier("review.report")
+          .disabled(model.sending)
         }
-        Button("Cancel") { dismiss() }
-          .font(.system(size: 16))
-          .foregroundColor(.primary)
-          .padding(.top, 4)
+        Button(action: close) {
+          Image(systemName: "xmark").frame(width: 44, height: 44).background(Color.passageTrack, in: Circle())
+        }
+        .accessibilityLabel("Close").accessibilityIdentifier("review.close").disabled(model.sending)
       }
-    }
-    .padding(20)
-    .alert(resultMessage, isPresented: $showResultAlert) {
-      Button("OK", role: .cancel) { dismiss() }
-    }
-    .alert(errorMessage, isPresented: $showErrorAlert) {
-      Button("Close", role: .cancel) { }
-    }
-    .task {
-      await configure()
-    }
-    .sheet(isPresented: $showReportSheet) {
-      if let penaltyUserId = request?.penaltyUserId {
-        ReportContentSheet(
-          contentType: .penaltyRequest,
-          contentId: approvalRequestId,
-          reportedUserId: penaltyUserId
-        )
-      }
-    }
-    .background(Color.white)
-  }
-  
-  // MARK: - Actions
-  
-  private func configure() async {
-    do {
-      self.request = try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: approvalRequestId)
-      
-      if let penaltyUserId = request?.penaltyUserId {
-        self.penaltyUser = try await UserService.shared.fetchUser(id: penaltyUserId)
-      }
-      self.errorMessage = ""
-    } catch {
-      self.errorMessage = "Network Error occurred. Please try again later."
-      self.showErrorAlert.toggle()
-    }
-  }
-  
-  private func respond(approve: Bool) async {
-    guard !isProcessing, let planId = request?.planId else { return }
-    isProcessing = true
-    UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-    
-    do {
-      if approve {
-        try await PlanService.shared.approvePenaltyRequest(planId: planId, requestId: approvalRequestId)
+
+      if let detail = model.detail, detail.viewer == account.currentUser?.id {
+        content(detail)
+      } else if model.problem == .unavailable {
+        Text("This request is no longer available.").accessibilityIdentifier("review.unavailable")
+      } else if model.problem == .network || model.decisionFailed {
+        Text(model.decisionFailed ? "Couldn’t confirm the decision. Reload to check the result."
+                                  : "Couldn’t load this request. Check your connection and try again.")
+          .foregroundStyle(Color.passageSecondary)
+        Button("Retry") { Task { await load() } }
+          .buttonStyle(PassageButtonStyle(.secondary))
+          .accessibilityIdentifier("review.retry")
       } else {
-        try await PlanService.shared.declinePenaltyRequest(planId: planId, requestId: approvalRequestId)
+        ProgressView("Loading request…").frame(maxWidth: .infinity)
+          .accessibilityIdentifier("review.loading")
       }
-      resultMessage = approve ? "You have approved a penalty" : "You have declined a penalty"
-      UINotificationFeedbackGenerator().notificationOccurred(.success)
-      showResultAlert = true
-      isProcessing = false
-    } catch {
-      self.errorMessage = "Network Error occurred. Please try again later."
-      self.showErrorAlert.toggle()
-      isProcessing = false
+      Button("Cancel", action: close).buttonStyle(PassageButtonStyle(.quiet)).disabled(model.sending)
+    }
+    .padding(.horizontal, 20).padding(.vertical, 16)
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageTicket, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
+    .task(id: approvalRequestId) { await load() }
+    .onChange(of: scene) { _, value in
+      if value == .active && !reporting && !model.sending { Task { await load() } }
+    }
+    .sheet(isPresented: $reporting) {
+      if let detail = model.detail, detail.viewer == account.currentUser?.id, detail.author.id != detail.viewer {
+        ReportContentSheet(contentType: .penaltyRequest, contentId: approvalRequestId, reportedUserId: detail.author.id)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func content(_ detail: PenaltyReviewModel.Detail) -> some View {
+    let request = detail.request
+    Text(detail.plan.title).font(.subheadline).foregroundStyle(Color.passageSecondary)
+    if let name = request.penaltyName { Text(name).font(.title.bold()) }
+    HStack(spacing: 10) {
+      ParticipantsStackView(for: [detail.author], size: 40).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(detail.author.displayName).font(.headline).accessibilityIdentifier("review.author")
+        Text(request.createdAt, format: .dateTime.year().month().day().hour().minute())
+          .font(.subheadline).foregroundStyle(Color.passageSecondary)
+      }
+    }
+    if let url = request.proofImageUrl { ProofImage(url: url).id(url) }
+    if let comment = request.comment, !comment.isEmpty {
+      Text(comment).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).background(Color.passageCanvas, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityIdentifier("review.comment")
+    }
+    if model.sending {
+      ProgressView("Saving decision…").frame(maxWidth: .infinity)
+    } else if detail.canReview {
+      let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+      layout {
+        Button("Decline request") { decide(false) }
+          .buttonStyle(PassageButtonStyle(.secondary)).accessibilityIdentifier("review.decline")
+        Button("Approve") { decide(true) }
+          .buttonStyle(PassageButtonStyle()).accessibilityIdentifier("review.approve")
+      }
+    } else {
+      Text(request.status.title).font(.headline)
+        .foregroundStyle(request.status == .approved ? Color.passageSuccess : Color(.accent))
+        .accessibilityIdentifier("review.\(request.status.rawValue)")
+    }
+  }
+
+  private func load() async {
+    await model.load(id: approvalRequestId, account: account, request: {
+      try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: $0)
+    }, plan: plans.fetchPlan(id:))
+  }
+
+  private func decide(_ approve: Bool) {
+    Task {
+      guard let owner = model.detail?.viewer else { return }
+      let committed = await model.decide(approve: approve, account: account) { plan, id, approval in
+        try await PlanService.shared.reviewPenalty(planId: plan, requestId: id, approve: approval)
+      }
+      guard owner == account.currentUser?.id else { return }
+      if let committed {
+        await plans.proofChanged(committed, viewer: owner)
+      } else if model.decisionFailed || model.problem == .unavailable {
+        await plans.refreshProof()
+      }
     }
   }
 }
 
-// MARK: - Subviews
+private struct ProofImage: View {
+  let url: URL
+  @State private var failed = false
+  @State private var attempt = UUID()
 
-/// 申請者コメントを吹き出しで表示
-private struct LabeledBubble: View {
-  let title: String
-  let text: String
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(title)
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
-      Text(text)
-        .font(.subheadline)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .background(
-          RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color(.secondarySystemBackground))
-        )
+    if failed {
+      Button("Retry loading photo") {
+        failed = false
+        attempt = UUID()
+      }
+      .buttonStyle(PassageButtonStyle(.secondary))
+    } else {
+      KFImage(url)
+        .cacheMemoryOnly()
+        .cancelOnDisappear(true)
+        .placeholder { ProgressView("Loading photo…") }
+        .onFailure { _ in failed = true }
+        .resizable()
+        .scaledToFit()
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, maxHeight: 300)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel("Proof photo")
+        .accessibilityIdentifier("review.image")
+        .id(attempt)
     }
   }
-}
-
-#Preview {
-  PlanPenaltyApprovalView(approvalRequestId: 1)
 }

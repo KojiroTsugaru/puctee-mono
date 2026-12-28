@@ -23,7 +23,17 @@ private enum NotificationPayloadKey {
 
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
   static let shared = NotificationManager()
-  private override init() {}
+  private let links: DeepLinkHandler
+  private let loadReview: (Int) async throws -> PenaltyApprovalRequestResponse
+
+  init(links: DeepLinkHandler = .shared,
+       loadReview: @escaping (Int) async throws -> PenaltyApprovalRequestResponse = {
+         try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: $0)
+       }) {
+    self.links = links
+    self.loadReview = loadReview
+    super.init()
+  }
   
   // Public: call once on app launch
   @MainActor
@@ -61,7 +71,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         completionHandler()
       case NotificationCategory.penaltyApprovalRequest:
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
-          handleReview(content)
+          handleReview(content, tapped: true)
         }
         completionHandler()
       default:
@@ -145,42 +155,63 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
   }
   
   @MainActor private var account: Int?
-  @MainActor private var pending: [Int: Int] = [:]
+  @MainActor private var pending: [(id: Int, recipient: Int, tapped: Bool)] = []
   @MainActor private var handled = Set<Int>()
+  @MainActor private var reads: [Int: Task<Void, Never>] = [:]
 
   @MainActor func accountChanged(_ id: Int?) {
     if account != nil && account != id {
       pending.removeAll()
       handled.removeAll()
+      reads.values.forEach { $0.cancel() }
+      reads.removeAll()
       UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
     account = id
     if let id {
       let waiting = pending
       pending.removeAll()
-      for (request, recipient) in waiting where recipient == id {
-        openReview(request, recipient: recipient)
+      for review in waiting where review.recipient == id {
+        openReview(review.id, recipient: id, tapped: review.tapped)
       }
     }
   }
 
-  private func handleReview(_ content: UNNotificationContent) {
-    guard let request = content.userInfo[NotificationPayloadKey.requestId] as? Int, request > 0,
+  private func handleReview(_ content: UNNotificationContent, tapped: Bool = false) {
+    guard let request = content.userInfo[NotificationPayloadKey.requestId] as? Int,
           let recipient = content.userInfo["recipient_id"] as? Int else { return }
-    Task { @MainActor in self.openReview(request, recipient: recipient) }
+    Task { @MainActor in self.openReview(request, recipient: recipient, tapped: tapped) }
   }
 
-  @MainActor private func openReview(_ id: Int, recipient: Int) {
-    guard let account else { pending[id] = recipient; return }
-    guard account == recipient, handled.insert(id).inserted else { return }
-    Task {
-      do {
-        let request = try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: id)
-        guard self.account == recipient, request.status == .pending,
-              request.penaltyUserId != recipient else { return }
-        DeepLinkHandler.shared.handlePenaltyApprovalRequest(requestId: id)
-      } catch {
-        if self.account == recipient { handled.remove(id) }
+  @MainActor func openReview(_ id: Int, recipient: Int, tapped: Bool) {
+    guard id > 0, recipient > 0 else { return }
+    guard let account else {
+      if let index = pending.firstIndex(where: { $0.id == id && $0.recipient == recipient }) {
+        if tapped { pending[index].tapped = true }
+      } else {
+        pending.append((id, recipient, tapped))
+      }
+      return
+    }
+    guard account == recipient else { return }
+    let first = handled.insert(id).inserted
+    if tapped {
+      // Explicit taps may reopen a completed request. The shared review
+      // screen always revalidates before showing any proof or actions.
+      reads.removeValue(forKey: id)?.cancel()
+      links.handlePenaltyApprovalRequest(requestId: id)
+    } else if first {
+      // Silent recovery should surface outstanding work only.
+      reads[id] = Task {
+        defer { if !Task.isCancelled { reads[id] = nil } }
+        do {
+          let request = try await loadReview(id)
+          guard !Task.isCancelled, self.account == recipient, request.id == id,
+                request.status == .pending, request.penaltyUserId != recipient else { return }
+          links.handlePenaltyApprovalRequest(requestId: id)
+        } catch {
+          if !Task.isCancelled && self.account == recipient { handled.remove(id) }
+        }
       }
     }
   }

@@ -78,10 +78,9 @@ struct GlobalModalHost: View {
       ArrivalNotice(notice: notice)
     } else if case let .penaltyApprovalRequest(requestId) = modal.current {
       let route = ModalRoute.penaltyApprovalRequest(requestId: requestId)
-      PenaltyApprovalModal(approvalRequestId: requestId, isPresented: Binding(
-        get: { modal.current == route },
-        set: { if !$0 && modal.current == route && !arrivals.presenting { modal.dismissCurrent() } }
-      )).id(route.id)
+      PenaltyApprovalModal(approvalRequestId: requestId) {
+        if modal.current == route { modal.dismissCurrent() }
+      }.id(route.id)
     } else if let reading = arrivals.reading, reading.reminder.userId == account.currentUser?.id {
       ArrivalReadStatus(reading: reading)
     } else if case let .arrival(reminder, result) = modal.current, reminder.userId == account.currentUser?.id {

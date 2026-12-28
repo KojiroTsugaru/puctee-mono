@@ -145,6 +145,10 @@ async def test_decline_and_resubmit(client, pair, pending):
     await call(client, a, "POST", decline, 400)
     retry = await call(client, b, "POST", path + "/penalty-approval-request", json={})
     assert retry["id"] != rid and retry["status"] == "pending"
+    for actor in (a, b):
+        items = await client.get(path + "/penalty-approval-requests", headers=actor)
+        assert [row["id"] for row in items.json()] == [retry["id"], rid]
+        assert items.headers.get("cache-control") == "private, no-store"
 
 
 async def test_peer_approval(client, pair, pending):
@@ -446,6 +450,14 @@ async def test_P06_P07_M01(client, pair, pending):
         request = await call(client, actor, "GET", f"{PLANS}/penalty-approval-requests/{rid}")
         assert request["penalty_name"] == "Coffee" and request["penalty_user_id"] == bid
     other, _ = await share(client, pair)
+    await call(client, outsider, "GET", f"{PLANS}/penalty-approval-requests/{rid}", 403)
+    await call(client, a, "GET", f"{other}/penalty-approval-requests/{rid}", 404)
+    await call(client, a, "GET", f"{PLANS}/penalty-approval-requests/999999999", 404)
+    for actor in (a, b):
+        detail = await client.get(f"{path}/penalty-approval-requests/{rid}", headers=actor)
+        push = await client.get(f"{PLANS}/penalty-approval-requests/{rid}", headers=actor)
+        assert detail.status_code == push.status_code == 200 and detail.json() == push.json()
+        assert detail.headers.get("cache-control") == push.headers.get("cache-control") == "private, no-store"
     for action in ("approval", "decline"):
         await call(client, outsider, "POST", f"{path}/penalty-{action}/{rid}", 403)
         await call(client, a, "POST", f"{other}/penalty-{action}/{rid}", 404)
@@ -784,3 +796,146 @@ async def test_R05_R10_stored_result_is_read_only_and_owner_only(client, pair, m
         await db.execute(update(Plan).where(Plan.id == plan_id).values(status="cancelled"))
         await db.commit()
     await call(client, host, "GET", result, 404)
+
+
+@pytest.mark.parametrize("block_before", [True, False])
+async def test_P04_P06_last_block_completes_submitted_proof_only(client, pair, monkeypatch, block_before):
+    from unittest.mock import AsyncMock
+    from app.api.routers.plans.penalty import penalty_requests
+    from app.models import User
+
+    (host, hid), (guest, gid) = pair
+    path = await meetup(client, pair, monkeypatch)
+    for actor in [host, guest]:
+        await call(client, actor, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    stats = "/api/users/me/trust-stats"
+    settled = await call(client, guest, "GET", stats)
+    async with journey_session() as db:
+        (await db.get(User, hid)).push_token = "test"
+        await db.commit()
+    notify = AsyncMock()
+    monkeypatch.setattr(penalty_requests, "send_penalty_approval_request_notification", notify)
+    block = "/api/moderation/block"
+    submit = path + "/penalty-approval-request"
+    status = path + "/me/penalty-status"
+    if block_before:
+        await call(client, guest, "POST", block, 201, json={"blocked_user_id": hid})
+        await call(client, guest, "POST", submit, 400, json={"proof_image_data": "!"})
+        assert await penalty(client, guest, path) == "required"
+        assert await call(client, guest, "GET", submit + "s") == []
+    request = await call(client, guest, "POST", submit, json={"comment": "Done"})
+    rid = request["id"]
+    if block_before:
+        assert request["status"] == "approved"
+        notify.assert_not_awaited()
+    else:
+        assert request["status"] == "pending"
+        assert [x.kwargs["recipient_id"] for x in notify.await_args_list] == [hid]
+        assert (await listed(client, host))[0]["pending_review_ids"] == [rid]
+        await call(client, host, "POST", block, 201, json={"blocked_user_id": gid})
+    current = await call(client, guest, "GET", status)
+    assert current["penalty_status"] == "completed" and current["penalty_completed_at"]
+    assert await penalty(client, host, path) == "required"
+    assert (await listed(client, host))[0]["pending_review_ids"] == []
+    assert (await listed(client, guest))[0]["viewer_penalty_status"] == "completed"
+    only, = await call(client, guest, "GET", submit + "s")
+    assert only["status"] == "approved" and only["id"] == rid and only["approved_at"]
+    assert only["approver_user_id"] == gid
+    for timestamp in [current["penalty_completed_at"], only["approved_at"], only["created_at"], only["updated_at"]]:
+        assert datetime.fromisoformat(timestamp).tzinfo is not None
+    await call(client, guest, "POST", f"{path}/penalty-approval/{rid}", 403)
+    await call(client, guest, "POST", submit, 400, json={})
+    await call(client, host, "GET", f"{PLANS}/penalty-approval-requests/{rid}", 403)
+    await call(client, host, "POST", f"{path}/penalty-decline/{rid}", 403)
+    actor, target = (guest, hid) if block_before else (host, gid)
+    await call(client, actor, "DELETE", f"{block}/{target}", 204)
+    assert await call(client, guest, "GET", status) == current
+    await call(client, host, "POST", f"{path}/penalty-decline/{rid}", 400)
+    assert await call(client, host, "GET", f"{submit}s/{rid}") == only
+    assert await call(client, guest, "GET", stats) == settled
+    assert (await listed(client, host))[0]["pending_review_ids"] == []
+
+
+@pytest.mark.parametrize("remove", ["block", "delete", "approve"])
+async def test_P04_P06_only_eligible_peer_and_removal(client, pair, monkeypatch, remove):
+    from unittest.mock import AsyncMock
+    from app.api.routers.plans.penalty import penalty_requests
+    from app.models import User
+
+    (host, hid), (author, aid) = pair
+    peer = bearer(await call(client, {}, "POST", "/api/auth/signup", json=dict(
+        username="casey", email="casey@example.com", display_name="Casey", password="Password1")))
+    pid = (await call(client, peer, "GET", "/api/users/me"))["id"]
+    path = await meetup(client, pair, monkeypatch)
+    invite = await call(client, host, "GET", path + "/share")
+    await call(client, peer, "POST", path + "/join", json={"code": invite["code"]})
+    for actor in [host, author, peer]:
+        await call(client, actor, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    await call(client, author, "POST", "/api/moderation/block", 201, json={"blocked_user_id": hid})
+    async with journey_session() as db:
+        for user_id in [hid, aid, pid]:
+            (await db.get(User, user_id)).push_token = "test"
+        await db.commit()
+    notify = AsyncMock()
+    monkeypatch.setattr(penalty_requests, "send_penalty_approval_request_notification", notify)
+    proof = path + "/penalty-approval-request"
+    request = await call(client, author, "POST", proof, json={"comment": "Delivered"})
+    rid = request["id"]
+    assert request["status"] == "pending"
+    assert [x.kwargs["recipient_id"] for x in notify.await_args_list] == [pid]
+    assert (await listed(client, host))[0]["pending_review_ids"] == []
+    assert (await listed(client, peer))[0]["pending_review_ids"] == [rid]
+    await call(client, host, "POST", f"{path}/penalty-approval/{rid}", 403)
+    assert await call(client, host, "GET", proof + "s") == []
+    assert (await call(client, peer, "GET", f"{PLANS}/penalty-approval-requests/{rid}")) == request
+    if remove == "block":
+        await call(client, peer, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    elif remove == "delete":
+        await call(client, peer, "DELETE", "/api/users/me")
+    else:
+        await call(client, peer, "POST", f"{path}/penalty-approval/{rid}")
+        await call(client, peer, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    assert await penalty(client, author, path) == "completed"
+    assert await penalty(client, host, path) == "required"
+    final, = await call(client, author, "GET", proof + "s")
+    assert final["status"] == "approved" and final["id"] == rid
+    assert final["approver_user_id"] == (pid if remove == "approve" else aid)
+    assert (await call(client, author, "GET", "/api/users/me/trust-stats"))["total_plans"] == 1
+
+
+async def test_P05_only_image_rejected_text_and_delivery_failure(client, pair, monkeypatch):
+    from base64 import b64encode
+    from io import BytesIO
+    from unittest.mock import AsyncMock
+    from PIL import Image
+    from app.api.routers.plans.penalty import penalty_requests
+    from app.models import User
+
+    (host, hid), (author, _) = pair
+    path = await meetup(client, pair, monkeypatch)
+    await call(client, author, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    submit = path + "/penalty-approval-request"
+    async with journey_session() as db:
+        (await db.get(User, hid)).push_token = "test"
+        await db.commit()
+    image = BytesIO()
+    Image.new("RGB", (16, 16)).save(image, "PNG")
+    payload = {"proof_image_data": b64encode(image.getvalue()).decode()}
+    upload = AsyncMock(return_value="https://example.com/test.jpg")
+    notify = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(penalty_requests, "upload_proof_image", upload)
+    monkeypatch.setattr(penalty_requests, "send_penalty_approval_request_notification", notify)
+    for fields in [{"comment": "x"*501}, {"comment": "shit"}, {"proof_image_data": "AAA="}]:
+        await call(client, author, "POST", submit, 400, json=payload | fields)
+    await call(client, author, "POST", submit, 422, json={"proof_image_data": "a"*14_000_001})
+    assert await penalty(client, author, path) == "required"
+    assert not await call(client, author, "GET", submit + "s")
+    upload.assert_not_awaited()
+    notify.assert_not_awaited()
+    request = await call(client, author, "POST", submit, json=payload)
+    assert request["comment"] is None and request["proof_image_url"] == upload.return_value
+    assert request["status"] == "pending" and await penalty(client, author, path) == "pendingApproval"
+    assert upload.await_count == notify.await_count == 1
+    await call(client, author, "POST", submit, 400, json=payload)
+    assert upload.await_count == notify.await_count == 1
+    assert await call(client, host, "GET", submit + "s") == [request]

@@ -103,7 +103,7 @@ struct PenaltyApprovalRequest: Codable {
   let proof_image_data: String?
 }
 
-struct PenaltyApprovalRequestResponse: Identifiable, Codable {
+struct PenaltyApprovalRequestResponse: Identifiable, Codable, Equatable {
   enum Status: String, Codable {
     case pending
     case approved

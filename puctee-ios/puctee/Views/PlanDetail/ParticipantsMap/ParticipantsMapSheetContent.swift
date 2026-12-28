@@ -22,7 +22,7 @@ struct ParticipantsMapSheetContent: View {
         Capsule()
           .fill(Color.passageSecondary.opacity(0.38))
           .frame(width: 44, height: 5)
-          .frame(maxWidth: .infinity, minHeight: 44)
+          .frame(maxWidth: .infinity, minHeight: 48)
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)

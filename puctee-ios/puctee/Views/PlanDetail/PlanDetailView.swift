@@ -10,6 +10,18 @@ final class PlanDetailModel {
   private(set) var plan: Plan?
   private(set) var loading = true
   private(set) var problem: Problem?
+  private(set) var proof = ProofState.idle
+
+  enum ProofState {
+    case idle, loading, failed
+    case loaded(Penalty.Status, [PenaltyApprovalRequestResponse])
+
+    var status: Penalty.Status? {
+      if case let .loaded(status, _) = self { return status }
+      return nil
+    }
+  }
+  private var viewer: Int?
   private var revision = UUID()
 
   init(id: Int?) { self.id = id }
@@ -18,6 +30,8 @@ final class PlanDetailModel {
   func invalidate() {
     revision = UUID()
     plan = nil
+    viewer = nil
+    proof = .idle
     problem = .unavailable
     loading = false
   }
@@ -27,6 +41,7 @@ final class PlanDetailModel {
     let token = UUID()
     revision = token
     problem = nil
+    proof = .idle
     loading = true
     defer { if revision == token { loading = false } }
     do {
@@ -35,6 +50,7 @@ final class PlanDetailModel {
       guard result.id == id, result.access(for: viewer, at: .now) != .unavailable else {
         return invalidate()
       }
+      self.viewer = viewer
       plan = result
     } catch {
       guard revision == token, !Task.isCancelled else { return }
@@ -44,6 +60,28 @@ final class PlanDetailModel {
         problem = .unavailable
       default: problem = .network
       }
+    }
+  }
+
+  func loadProof(read: (Int) async throws -> (Penalty.Status, [PenaltyApprovalRequestResponse])) async {
+    guard let viewer, let plan, !loading, plan.status == .completed || plan.status == .ongoing,
+          plan.penalties?.isEmpty == false else { return }
+    let token = UUID()
+    revision = token
+    proof = .loading
+    do {
+      let (status, rows) = try await read(plan.id)
+      guard revision == token, !Task.isCancelled else { return }
+      // Detail responses do not include the list projection. Use the same
+      // authorized proof snapshot for the ticket and the rows below it.
+      self.plan?.viewerPenaltyStatus = status
+      self.plan?.pendingReviewIds = rows.compactMap {
+        $0.status == .pending && $0.penaltyUserId != viewer ? $0.id : nil
+      }.sorted()
+      proof = .loaded(status, rows)
+    } catch {
+      guard revision == token, !Task.isCancelled else { return }
+      proof = .failed
     }
   }
 }
@@ -66,7 +104,6 @@ struct PlanDetailView: View {
   @State private var confirming = false
   @State private var sending = false
   @State private var failure: LocalizedStringKey?
-  @State private var penalty: Penalty.Status?
 
   init(plan: Plan) { _detail = State(initialValue: PlanDetailModel(plan: plan)) }
   init(id: Int, confirmCreation: Bool = false) {
@@ -134,6 +171,9 @@ struct PlanDetailView: View {
         Task { await reload() }
       }
     }
+    .onChange(of: plans.proofRevision) { _, _ in
+      if sheet == nil && !editing && !sending { Task { await reload() } }
+    }
     .onChange(of: account.currentUser?.id) { _, _ in revoke() }
     .sheet(item: $sheet, onDismiss: { Task { await reload() } }) { item in
       if let plan = detail.plan, access != .unavailable {
@@ -143,9 +183,11 @@ struct PlanDetailView: View {
         case .share: ManageInvitation(plan: plan)
         case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: nil)
         case .proof:
-          PlanPenaltyApprovalRequestView(plan: plan, isPresented: Binding(
-            get: { sheet == .proof }, set: { if !$0 { sheet = nil } }
-          )).interactiveDismissDisabled()
+          PlanPenaltyApprovalRequestView(plan: plan)
+            .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(640), .large])
+            .presentationContentInteraction(.scrolls)
+            .presentationDragIndicator(.visible)
+            .interactiveDismissDisabled()
         }
       }
     }
@@ -192,26 +234,26 @@ struct PlanDetailView: View {
   }
 
   private func content(_ plan: Plan) -> some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        PlanDetailLocationCard(plan: plan) { roster = true }
-        if let owner = account.currentUser?.id, plan.status != .cancelled,
-           plan.startTime <= max(.now, plans.scheduleTime),
-           (plan.arrivalEnabled ?? plans.myPlans.first { $0.id == plan.id }?.arrivalEnabled) != false {
-          Button("View my check-in result") {
-            ArrivalCheckCoordinator.shared.openResult(ArrivalReminder(
-              planId: plan.id, userId: owner, title: plan.title, startTime: plan.startTime
-            ))
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          PlanDetailLocationCard(plan: plan) { roster = true }
+          if let owner = account.currentUser?.id, plan.status != .cancelled,
+             plan.startTime <= max(.now, plans.scheduleTime),
+             (plan.arrivalEnabled ?? plans.myPlans.first { $0.id == plan.id }?.arrivalEnabled) != false {
+            Button("View my check-in result") {
+              ArrivalCheckCoordinator.shared.openResult(ArrivalReminder(
+                planId: plan.id, userId: owner, title: plan.title, startTime: plan.startTime
+              ))
+            }
+            .buttonStyle(PassageButtonStyle(.secondary))
+            .accessibilityIdentifier("plan.arrivalResult")
           }
-          .buttonStyle(PassageButtonStyle(.secondary))
-          .accessibilityIdentifier("plan.arrivalResult")
+          PlanDetailPenaltySection(plan: plan, proof: detail.proof) { Task { await reload() } }
         }
-        PlanDetailPenaltySection(plan: plan, penaltyStatus: penalty)
+        .padding(20)
       }
-      .padding(20)
-    }
-    .refreshable { await reload() }
-    .safeAreaInset(edge: .bottom) {
+      .refreshable { await reload() }
       if access == .host {
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8))
                                           : AnyLayout(HStackLayout(spacing: 10))
@@ -227,8 +269,8 @@ struct PlanDetailView: View {
         .padding(.vertical, 12)
         .background(Color.passageCanvas)
         .disabled(sending || detail.loading)
-      } else if let penalty, penalty == .required || penalty == .pendingApproval {
-        PlanDetailActionButtonSection(penaltyStatus: penalty) { sheet = .proof }
+      } else if detail.proof.status == .required {
+        PlanDetailActionButtonSection { sheet = .proof }
       }
     }
     .disabled(sending)
@@ -238,19 +280,13 @@ struct PlanDetailView: View {
   private func reload() async {
     let owner = account.currentUser?.id
     await detail.load(viewer: owner, read: plans.fetchPlan(id:))
-    guard !Task.isCancelled, owner == account.currentUser?.id, let plan = detail.plan else { return }
-    if plan.status == .completed {
-      let status = await plans.fetchCurrentUserPenaltyStatus(planId: plan.id)
-      if !Task.isCancelled, owner == account.currentUser?.id, detail.plan?.id == plan.id { penalty = status }
-    } else {
-      penalty = nil
-    }
+    guard !Task.isCancelled, owner == account.currentUser?.id else { return }
+    await detail.loadProof(read: plans.fetchProof(planId:))
   }
 
   private func revoke() {
     detail.invalidate()
     roster = false
-    penalty = nil
     confirming = false
     sheet = nil
     editing = false

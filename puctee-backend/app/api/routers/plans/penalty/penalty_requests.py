@@ -3,7 +3,6 @@ import logging
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 from sqlalchemy import select, update
 from app.core.auth import get_current_username
 from app.db.session import get_db
@@ -13,7 +12,7 @@ from app.schemas import (
     PenaltyApprovalRequestResponse,
     PenaltyApprovalStatus
 )
-from app.services.penalty_review import reviewer_ids
+from app.services.penalty_review import complete_without_reviewers, reviewer_ids
 from app.services.push_notification import send_penalty_approval_request_notification
 from app.core.storage import compress_image, upload_proof_image
 from fastapi import UploadFile
@@ -33,122 +32,42 @@ async def send_penalty_approval_request(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db),
 ):
-    """Send penalty approval request and auto-approve if plan has only 1 participant"""
-    # Get current user (requesting approval)
-    result = await db.execute(
-        select(User).where(User.username == current_user)
-    )
-    requesting_user = result.scalar_one_or_none()
-    if not requesting_user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    # Verify the plan exists and user is a participant
-    result = await db.execute(
-        select(Plan)
-        .options(selectinload(Plan.participants))
-        .where(Plan.id == plan_id).with_for_update()
-    )
-    plan = result.scalar_one_or_none()
+    """The server chooses automatic or peer review for both client routes."""
+    author = await db.scalar(select(User).where(User.username == current_user))
+    if not author:
+        raise HTTPException(404, "User not found")
+    plan = await db.scalar(select(Plan).where(Plan.id == plan_id).with_for_update())
     if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan not found"
-        )
-    
-    # Check if requesting user is a participant
-    if requesting_user not in plan.participants:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only plan participants can request penalty approval"
-        )
-    
-    # Check if requesting user has penalty_status 'required'
-    result = await db.execute(
-        select(plan_participants).where(
-            plan_participants.c.plan_id == plan_id,
-            plan_participants.c.user_id == requesting_user.id
-        )
-    )
-    requesting_participant = result.first()
-    if not requesting_participant or requesting_participant.penalty_status != 'required':
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Can only request approval for penalties with 'required' status"
-        )
-    
-    # Check if there's already a pending approval request
-    result = await db.execute(
-        select(PenaltyApprovalRequest).where(
-            PenaltyApprovalRequest.plan_id == plan_id,
-            PenaltyApprovalRequest.penalty_user_id == requesting_user.id,
-            PenaltyApprovalRequest.status == 'pending'
-        )
-    )
-    existing_request = result.scalar_one_or_none()
-    if existing_request:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="There is already a pending approval request for this user"
-        )
-    
+        raise HTTPException(404, "Plan not found")
+    member = plan_participants.c
+    key = (member.plan_id == plan_id, member.user_id == author.id)
+    participant = (await db.execute(select(member.penalty_status).where(*key))).first()
+    if not participant:
+        raise HTTPException(403, "Only plan participants can request penalty approval")
+    if participant.penalty_status != "required":
+        raise HTTPException(400, "Penalty is not required")
+    proof = PenaltyApprovalRequest
+    if await db.scalar(select(proof.id).where(
+            proof.plan_id == plan_id, proof.penalty_user_id == author.id, proof.status == "pending")):
+        raise HTTPException(400, "There is already a pending approval request for this user")
+
     comment = request_data.comment
     if comment:
         valid, comment, error = filter_user_input(comment, max_length=500)
         if not valid:
             raise HTTPException(400, error)
 
-    # Check number of participants
-    participant_count = len(plan.participants)
-    
-    # Create penalty approval request
-    approval_request = PenaltyApprovalRequest(
-        plan_id=plan_id,
-        penalty_user_id=requesting_user.id,
-        comment=comment,
-        penalty_id=await db.scalar(select(Penalty.id).where(Penalty.plan_id == plan_id).order_by(Penalty.id)),
-        proof_image_url=None  # Set after the image is uploaded, if provided
-    )
-    
-    # If only 1 participant, auto-approve immediately
-    if participant_count == 1:
-        approval_request.status = 'approved'
-        approval_request.approver_user_id = requesting_user.id  # Self-approved
-        approval_request.approved_at = datetime.now(timezone.utc)
-        
-        # Update penalty status to 'completed' immediately
-        penalty_status = 'completed'
-        penalty_completed_at = approval_request.approved_at
-    else:
-        # Multiple participants - keep as pending and update to pendingApproval
-        penalty_status = 'pendingApproval'
-        penalty_completed_at = None
-
-    
-    # Update penalty status
-    stmt = (
-        update(plan_participants)
-        .where(
-            plan_participants.c.plan_id == plan_id,
-            plan_participants.c.user_id == requesting_user.id
-        )
-        .values(
-            penalty_status=penalty_status,
-            penalty_completed_at=penalty_completed_at
-        )
-    )
-    await db.execute(stmt)
-    
-    db.add(approval_request)
+    request = proof(plan_id=plan_id, penalty_user_id=author.id, comment=comment,
+                    penalty_id=await db.scalar(select(Penalty.id).where(Penalty.plan_id == plan_id)
+                                               .order_by(Penalty.id)), status="pending")
+    db.add(request)
     await db.flush()
     if request_data.proof_image_data is not None:
         try:
             raw = base64.b64decode(request_data.proof_image_data, validate=True)
             image = await compress_image(UploadFile(file=BytesIO(raw)))
-            approval_request.proof_image_url = await upload_proof_image(
-                image_data=image, user_id=requesting_user.id, request_id=approval_request.id)
+            request.proof_image_url = await upload_proof_image(
+                image_data=image, user_id=author.id, request_id=request.id)
         except HTTPException:
             await db.rollback()
             raise
@@ -158,27 +77,41 @@ async def send_penalty_approval_request(
         except Exception:
             await db.rollback()
             raise HTTPException(503, "Could not upload proof. Please retry.") from None
-    await db.commit()
-    await db.refresh(approval_request)
 
-    if participant_count > 1:
-        recipients = await db.scalars(select(User).where(
-            User.id.in_(reviewer_ids(plan_id, requesting_user.id)), User.push_token.is_not(None)))
-        for participant in recipients:
-            if participant.push_token:
+    await db.execute(update(plan_participants).where(*key)
+                     .values(penalty_status="pendingApproval", penalty_completed_at=None))
+    await db.flush()
+    await complete_without_reviewers(db, [plan_id], authors=[author.id])
+    await db.commit()
+    if request.status == "pending":
+        # Let any queued block or decision finish before selecting recipients.
+        # Release the database lock before waiting for notification delivery.
+        await db.scalar(select(Plan.id).where(Plan.id == plan_id).with_for_update(read=True))
+        await db.commit()
+    await db.refresh(request)
+    if request.status == "pending":
+        recipients = reviewer_ids(plan_id, author.id)
+        ids = await db.scalars(select(User.id).where(
+            User.id.in_(recipients), User.push_token.is_not(None)).order_by(User.id))
+        for recipient_id in ids:
+            # A block or a decision may arrive while delivering an earlier push.
+            token = await db.scalar(select(User.push_token).where(
+                User.id == recipient_id, User.id.in_(recipients),
+                select(proof.id).where(proof.id == request.id, proof.status == "pending").exists()))
+            if token:
                 try:
                     await send_penalty_approval_request_notification(
-                        device_token=participant.push_token,
-                        recipient_id=participant.id,
-                        requesting_user_name=requesting_user.display_name,
-                        request_id=approval_request.id,
-                        plan_title=plan.title
+                        device_token=token,
+                        recipient_id=recipient_id,
+                        requesting_user_name=author.display_name,
+                        request_id=request.id,
+                        plan_title=plan.title,
                     )
                 except Exception:
                     # The proof is durable. Delivery failure must not turn into a resubmission.
                     logger.warning("Could not deliver a penalty review notification")
+    return request
 
-    return approval_request
 
 async def decide(db, plan_id, request_id, username, approve):
     # All membership mutations and request transitions take the same lock.
@@ -226,63 +159,39 @@ async def decline_penalty(plan_id: int, request_id: int, current_user: str = Dep
     return await decide(db, plan_id, request_id, current_user, False)
 
 
+async def member_id(db, plan_id, username):
+    viewer = await db.scalar(select(User.id).where(User.username == username, User.is_active))
+    if not viewer or not await db.scalar(select(Plan.id).where(Plan.id == plan_id)):
+        raise HTTPException(404, "Plan unavailable")
+    member = plan_participants.c
+    if not await db.scalar(select(member.user_id).where(member.user_id == viewer, member.plan_id == plan_id)):
+        raise HTTPException(403, "Only plan participants can view penalty approval requests")
+    return viewer
+
+
 @router.get("/{plan_id}/penalty-approval-requests", response_model=List[PenaltyApprovalRequestResponse])
 async def get_penalty_approval_requests(
     plan_id: int,
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Get all penalty approval requests for a specific plan
-    
-    Args:
-        plan_id: Plan ID
-        current_user: Current authenticated user
-        db: Database session
-    
-    Returns:
-        List of penalty approval requests
-    """
-    # Get current user
-    result = await db.execute(
-        select(User).where(User.username == current_user)
-    )
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    # Verify the plan exists and user is a participant
-    result = await db.execute(
-        select(Plan)
-        .options(selectinload(Plan.participants))
-        .where(Plan.id == plan_id)
-    )
-    plan = result.scalar_one_or_none()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan not found"
-        )
-    
-    # Check if user is a participant
-    if user not in plan.participants:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only plan participants can view penalty approval requests"
-        )
-    
-    # Get all penalty approval requests for this plan
-    result = await db.execute(
-        select(PenaltyApprovalRequest)
-        .where(PenaltyApprovalRequest.plan_id == plan_id, ~blocked(user.id, PenaltyApprovalRequest.penalty_user_id))
-        .order_by(PenaltyApprovalRequest.created_at.desc())
-    )
-    approval_requests = result.scalars().all()
-    
-    return approval_requests
+    viewer = await member_id(db, plan_id, current_user)
+    proof = PenaltyApprovalRequest
+    return (await db.scalars(select(proof).where(
+        proof.plan_id == plan_id, ~blocked(viewer, proof.penalty_user_id)
+    ).order_by(proof.created_at.desc(), proof.id.desc()))).all()
+
+
+async def read_request(db, plan_id, request_id, username):
+    viewer = await member_id(db, plan_id, username)
+    proof = PenaltyApprovalRequest
+    request = await db.scalar(select(proof).where(proof.id == request_id, proof.plan_id == plan_id))
+    if not request:
+        raise HTTPException(404, "Request not found")
+    if await db.scalar(select(blocked(viewer, request.penalty_user_id))):
+        raise HTTPException(403, "Review unavailable")
+    return request
+
 
 @router.get("/{plan_id}/penalty-approval-requests/{request_id}", response_model=PenaltyApprovalRequestResponse)
 async def get_penalty_approval_request(
@@ -291,66 +200,8 @@ async def get_penalty_approval_request(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Get a specific penalty approval request
-    
-    Args:
-        plan_id: Plan ID
-        request_id: Approval request ID
-        current_user: Current authenticated user
-        db: Database session
-    
-    Returns:
-        Penalty approval request details
-    """
-    # Get current user
-    result = await db.execute(
-        select(User).where(User.username == current_user)
-    )
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    # Verify the plan exists and user is a participant
-    result = await db.execute(
-        select(Plan)
-        .options(selectinload(Plan.participants))
-        .where(Plan.id == plan_id)
-    )
-    plan = result.scalar_one_or_none()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan not found"
-        )
-    
-    # Check if user is a participant
-    if user not in plan.participants:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only plan participants can view penalty approval requests"
-        )
-    
-    # Get the specific approval request
-    result = await db.execute(
-        select(PenaltyApprovalRequest).where(
-            PenaltyApprovalRequest.id == request_id,
-            PenaltyApprovalRequest.plan_id == plan_id
-        )
-    )
-    approval_request = result.scalar_one_or_none()
-    if not approval_request:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Penalty approval request not found"
-        )
-    
-    if await db.scalar(select(blocked(user.id, approval_request.penalty_user_id))):
-        raise HTTPException(403, "Review unavailable")
-    return approval_request
+    return await read_request(db, plan_id, request_id, current_user)
+
 
 @router.get("/penalty-approval-requests/{request_id}", response_model=PenaltyApprovalRequestResponse)
 async def get_penalty_approval_request_by_id(
@@ -358,79 +209,11 @@ async def get_penalty_approval_request_by_id(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Get a specific penalty approval request by ID only
-    
-    Args:
-        request_id: Approval request ID
-        current_user: Current authenticated user
-        db: Database session
-    
-    Returns:
-        Penalty approval request details
-    """
-    # Get current user
-    result = await db.execute(
-        select(User).where(User.username == current_user)
-    )
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
-    
-    # Get the specific approval request with penalty information
-    result = await db.execute(
-        select(PenaltyApprovalRequest)
-        .options(selectinload(PenaltyApprovalRequest.penalty))
-        .where(PenaltyApprovalRequest.id == request_id)
-    )
-    approval_request = result.scalar_one_or_none()
-    if not approval_request:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Penalty approval request not found"
-        )
-    
-    # Verify the plan exists and user is a participant
-    result = await db.execute(
-        select(Plan)
-        .options(selectinload(Plan.participants))
-        .where(Plan.id == approval_request.plan_id)
-    )
-    plan = result.scalar_one_or_none()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan not found"
-        )
-    
-    # Check if user is a participant
-    if user not in plan.participants:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only plan participants can view penalty approval requests"
-        )
-    
-    if await db.scalar(select(blocked(user.id, approval_request.penalty_user_id))):
-        raise HTTPException(403, "Review unavailable")
-    # Create response with penalty_name
-    response_data = {
-        "id": approval_request.id,
-        "plan_id": approval_request.plan_id,
-        "penalty_user_id": approval_request.penalty_user_id,
-        "penalty_name": approval_request.penalty.content if approval_request.penalty else None,
-        "comment": approval_request.comment,
-        "proof_image_url": approval_request.proof_image_url,
-        "status": approval_request.status,
-        "approver_user_id": approval_request.approver_user_id,
-        "approved_at": approval_request.approved_at,
-        "created_at": approval_request.created_at,
-        "updated_at": approval_request.updated_at,
-    }
-    
-    return PenaltyApprovalRequestResponse(**response_data)
+    plan_id = await db.scalar(select(PenaltyApprovalRequest.plan_id).where(PenaltyApprovalRequest.id == request_id))
+    if plan_id is None:
+        raise HTTPException(404, "Request not found")
+    return await read_request(db, plan_id, request_id, current_user)
+
 
 @router.get("/{plan_id}/penalty-approval-status/{penalty_user_id}", response_model=PenaltyApprovalStatus)
 async def get_penalty_approval_status(
