@@ -29,6 +29,7 @@ struct AuthRootView: View {
           .background(Color.accentColor)
           .cornerRadius(16)
       }
+      .accessibilityIdentifier("auth.signup")
       .padding(.bottom)
 
       Text("Do you already have a puctee account?")
@@ -40,6 +41,7 @@ struct AuthRootView: View {
           .foregroundStyle(.accent)
           .font(.headline)
       }
+      .accessibilityIdentifier("auth.login")
       .padding(.bottom, 24)
       
       VStack {

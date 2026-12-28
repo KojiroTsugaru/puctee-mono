@@ -29,7 +29,6 @@ class FriendService {
     let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
     
     let friends = try SnakeCaseJSONDecoder().decode([User].self, from: data)
-    print("Fetched Friends Successfully: ", friends)
     return friends
   }
   

@@ -43,7 +43,6 @@ class UserService {
     let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
     
     let user = try SnakeCaseJSONDecoder().decode(User.self, from: data)
-    print("Fetched User \(id) Successfully: ", user)
     return user
   }
   /// Convert the image to JPEG and send it as multipart/form-data
@@ -89,11 +88,6 @@ class UserService {
     
     // Execute network request
     let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    
-    // For debugging: check the contents of the response
-    if let jsonString = String(data: data, encoding: .utf8) {
-      print("Response JSON: \(jsonString)")
-    }
     
     // Json decode
     let searchResults = try SnakeCaseJSONDecoder().decode([User].self, from: data)

@@ -70,6 +70,7 @@ struct JoinPlan: View {
               .accessibilityIdentifier("plan.code")
           }
           Button("Preview plan") { submit(nil) }
+            .accessibilityIdentifier("plan.preview")
             .disabled(token == nil && code.isEmpty)
         }
         if busy { ProgressView() }
@@ -77,7 +78,7 @@ struct JoinPlan: View {
       }
       .disabled(busy)
       .navigationTitle("Join a plan")
-      .toolbar { Button("Cancel") { dismiss() }.disabled(busy) }
+      .toolbar { Button("Cancel") { dismiss() }.disabled(busy).accessibilityIdentifier("plan.cancel") }
       .interactiveDismissDisabled(busy)
       .onAppear { if token != nil && preview == nil { submit(nil) } }
     }

@@ -5,6 +5,15 @@ import SwiftUI
 import UserNotifications
 @testable import puctee
 
+#if targetEnvironment(simulator)
+struct TestEnvironmentTests {
+  @Test func testHostUsesJourneyServer() {
+    #expect(Env.localJourney)
+    #expect(Env.API.baseURL == "http://127.0.0.1:18765/api/")
+  }
+}
+#endif
+
 struct ArrivalReminderTests {
   private let start = Date(timeIntervalSince1970: 2_000_000_000)
 

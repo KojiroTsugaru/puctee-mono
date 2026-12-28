@@ -49,6 +49,7 @@ struct SignupPasswordView: View {
       
       // Password input field
       SecureField("Password", text: $vm.password)
+        .accessibilityIdentifier("signup.password")
         .focused($isPasswordFocused)
         .padding()
         .background(
@@ -61,6 +62,7 @@ struct SignupPasswordView: View {
       
       // Password confirmation input field
       SecureField("Confirm Password", text: $confirmPassword)
+        .accessibilityIdentifier("signup.confirm")
         .focused($isConfirmFocused)
         .padding()
         .background(
@@ -104,6 +106,7 @@ struct SignupPasswordView: View {
         Text("Next")
           .frame(width: 200)
       }
+      .accessibilityIdentifier("signup.next")
       .buttonStyle(.borderedProminent)
       .controlSize(.large)
       .disabled(!canProceed)

@@ -24,6 +24,7 @@ struct SignupNameView: View {
       // Input field
       HStack {
         TextField("Name", text: $name)
+          .accessibilityIdentifier("signup.name")
           .focused($isFocused)
           .autocorrectionDisabled()
           .textInputAutocapitalization(.words)
@@ -44,6 +45,7 @@ struct SignupNameView: View {
         Text("Next")
           .frame(width: 200)
       }
+      .accessibilityIdentifier("signup.next")
       .buttonStyle(.borderedProminent)
       .controlSize(.large)
       .disabled(name.isEmpty)

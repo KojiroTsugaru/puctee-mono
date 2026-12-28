@@ -38,6 +38,7 @@ struct LoginView: View {
       VStack {
         // Email address input field
         TextField("Enter your email address", text: $vm.loginEmail)
+          .accessibilityIdentifier("login.email")
           .keyboardType(.emailAddress)
           .focused($isEmailFocused)
           .autocorrectionDisabled()
@@ -55,6 +56,7 @@ struct LoginView: View {
         
         // Password input field
         SecureField("Password", text: $vm.loginPassword)
+          .accessibilityIdentifier("login.password")
           .focused($isPasswordFocused)
           .padding()
           .background(
@@ -92,6 +94,7 @@ struct LoginView: View {
         Text("Login")
           .frame(width: 200)
       }
+      .accessibilityIdentifier("login.submit")
       .buttonStyle(.borderedProminent)
       .controlSize(.large)
       .disabled(!isLengthValid)

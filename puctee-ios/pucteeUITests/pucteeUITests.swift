@@ -7,6 +7,27 @@
 
 import XCTest
 
+extension XCUIApplication {
+    @MainActor
+    func launchJourney(fresh: Bool, language: String = "en", contentSize: UIContentSizeCategory = .large) {
+        launchArguments = ["-localJourney", "-AppleLanguages", "(\(language))",
+                           "-AppleLocale", language == "ja" ? "ja_JP" : "en_US",
+                           "-UIPreferredContentSizeCategoryName", contentSize.rawValue]
+        if fresh { launchArguments.append("-freshJourney") }
+        launch()
+    }
+}
+
+extension XCTestCase {
+    @MainActor
+    func capture(_ app: XCUIApplication, _ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+}
+
 final class pucteeUITests: XCTestCase {
 
     override func setUpWithError() throws {
@@ -16,43 +37,43 @@ final class pucteeUITests: XCTestCase {
     @MainActor
     private func startSignedOut(_ action: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launch()
+        app.launchJourney(fresh: true, language: "ja")
         let button = app.buttons[action]
-        XCTAssertTrue(button.waitForExistence(timeout: 12), "Use a signed-out simulator")
-        let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            .alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
-        if deny.waitForExistence(timeout: 2) { deny.tap() }
+        XCTAssertTrue(button.waitForExistence(timeout: 12), "Missing \(action) on fresh launch")
+        XCTAssertFalse(button.label.isEmpty)
+        XCTAssertTrue(button.isHittable)
         button.tap()
         return app
     }
 
     @MainActor
     func testSignupRequiresName() {
-        let app = startSignedOut("Get Started")
-        let name = app.textFields["Name"]
+        let app = startSignedOut("auth.signup")
+        let name = app.textFields["signup.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
-        let next = app.buttons["Next"]
+        let next = app.buttons["signup.next"]
         XCTAssertFalse(next.isEnabled)
         name.tap()
         name.typeText("Alex")
         XCTAssertTrue(next.isEnabled)
         next.tap()
-        XCTAssertTrue(app.textFields["Enter your username"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["signup.username"].waitForExistence(timeout: 5))
     }
 
     @MainActor
     func testLoginStartsDisabled() {
-        let app = startSignedOut("Login")
-        XCTAssertTrue(app.textFields["Enter your email address"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.secureTextFields["Password"].exists)
-        XCTAssertFalse(app.buttons["Login"].isEnabled)
+        let app = startSignedOut("auth.login")
+        XCTAssertTrue(app.textFields["login.email"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.secureTextFields["login.password"].exists)
+        XCTAssertFalse(app.buttons["login.submit"].isEnabled)
     }
 
     @MainActor
     func testLaunchPerformance() throws {
         // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
+            let app = XCUIApplication()
+            app.launchJourney(fresh: true)
         }
     }
 }
@@ -100,23 +121,22 @@ final class SignedInJourneys: XCTestCase {
         let response = try await get("fixture")
         let fixture = try XCTUnwrap(response as? [String: String])
         let app = XCUIApplication()
-        app.launchArguments = ["-localJourney", "-freshJourney"]
-        app.launch()
+        app.launchJourney(fresh: true)
         defer { app.terminate() }
-        let login = app.buttons["Login"]
+        let login = app.buttons["auth.login"]
         try requireVisible(login)
         login.tap()
-        let email = app.textFields["Enter your email address"]
+        let email = app.textFields["login.email"]
         try requireVisible(email)
         email.tap()
         email.typeText(fixture["email"]!)
-        let password = app.secureTextFields["Password"]
+        let password = app.secureTextFields["login.password"]
         password.tap()
         password.typeText(fixture["password"]!)
-        login.tap()
+        app.buttons["login.submit"].tap()
         let entry = app.buttons["plans.enterCode"]
         try requireVisible(entry, timeout: 45)
-        for decision in ["Decline", "Accept"] {
+        for decision in ["friend.decline", "friend.accept"] {
             var invite = URLRequest(url: base.appendingPathComponent("api/friends/friend-invites"))
             invite.httpMethod = "POST"
             invite.setValue(fixture["host"], forHTTPHeaderField: "Authorization")
@@ -141,26 +161,25 @@ final class SignedInJourneys: XCTestCase {
             try requireVisible(code)
             code.tap()
             code.typeText(fixture["code"]!)
-            app.buttons["Preview plan"].tap()
+            app.buttons["plan.preview"].tap()
             let join = app.buttons["plan.join"]
             try requireVisible(join)
             let pending = try await get("api/plans/arrival-reminders", as: fixture["guest"])
             XCTAssertEqual((pending as? [Any])?.count, 0)
             if attempt == 0 {
-                app.buttons["Cancel"].tap()
+                app.buttons["plan.cancel"].tap()
             } else {
                 join.tap()
                 XCTAssertTrue(join.waitForNonExistence(timeout: 8))
             }
         }
         app.terminate()
-        app.launchArguments = ["-localJourney"]
         let clock = base.appendingPathComponent("fixture").appendingPathComponent(fixture["id"]!)
         var schedule = URLRequest(url: clock.appendingPathComponent("schedule"))
         schedule.httpMethod = "POST"
         let (_, scheduled) = try await URLSession.shared.data(for: schedule)
         XCTAssertEqual((scheduled as? HTTPURLResponse)?.statusCode, 200)
-        app.launch()
+        app.launchJourney(fresh: false)
         try requireVisible(entry)
         try requireVisible(app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", fixture["title"]!)).firstMatch)
@@ -175,7 +194,7 @@ final class SignedInJourneys: XCTestCase {
         let counts = "fixture/" + fixture["id"]! + "/submissions"
         let before = try await get(counts) as? [String: Int]
         XCTAssertEqual(before?["count"], 0)
-        app.buttons["Decline"].tap()
+        app.buttons["arrival.decline"].tap()
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
         let after = try await get(counts) as? [String: Int]
         XCTAssertEqual(after?["count"], 0)
@@ -184,16 +203,28 @@ final class SignedInJourneys: XCTestCase {
         expire.httpMethod = "POST"
         let (_, settled) = try await URLSession.shared.data(for: expire)
         XCTAssertEqual((settled as? HTTPURLResponse)?.statusCode, 200)
-        app.launch()
-        let past = app.staticTexts["Past"]
-        try requireVisible(past)
-        past.tap()
+        let past = app.buttons["schedule.past"]
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", fixture["title"]!)).firstMatch
-        try requireVisible(row)
-        row.tap()
-        let complete = app.buttons["I Completed Penalty"]
-        try requireVisible(complete)
+        let complete = app.buttons["penalty.proof"]
+        let appearance = XCUIDevice.shared.appearance
+        defer { XCUIDevice.shared.appearance = appearance }
+        for language in ["ja", "en"] {
+            app.launchJourney(fresh: false, language: language,
+                              contentSize: language == "ja" ? .extraExtraLarge : .large)
+            try requireVisible(past)
+            XCUIDevice.shared.appearance = language == "ja" ? .dark : .light
+            XCTAssertEqual(XCUIDevice.shared.appearance, language == "ja" ? .dark : .light)
+            XCTAssertFalse(past.label.isEmpty)
+            past.tap()
+            try requireVisible(row)
+            row.tap()
+            try requireVisible(complete)
+            XCTAssertFalse(complete.label.isEmpty)
+            XCTAssertTrue(complete.isEnabled)
+            capture(app, "proof-" + language)
+            if language == "ja" { app.terminate() }
+        }
         for decision in ["decline", "approval"] {
             complete.tap()
             let submit = app.buttons["penalty.submit"]
@@ -229,24 +260,23 @@ final class SignedInJourneys: XCTestCase {
     func testSignupAndPasswordRules() async throws {
         try await waitForServer()
         let app = XCUIApplication()
-        app.launchArguments = ["-localJourney", "-freshJourney"]
-        app.launch()
+        app.launchJourney(fresh: true)
         defer { app.terminate() }
-        let start = app.buttons["Get Started"]
+        let start = app.buttons["auth.signup"]
         try requireVisible(start)
         start.tap()
         let name = "case" + UUID().uuidString.prefix(6).lowercased()
-        let next = app.buttons["Next"]
-        for (field, value) in [("Name", "Casey"), ("Enter your username", name),
-                               ("Enter your email address", name + "@example.com")] {
+        let next = app.buttons["signup.next"]
+        for (field, value) in [("signup.name", "Casey"), ("signup.username", name),
+                               ("signup.email", name + "@example.com")] {
             let input = app.textFields[field]
             try requireVisible(input)
             input.tap()
             input.typeText(value)
             next.tap()
         }
-        let password = app.secureTextFields["Password"]
-        let confirm = app.secureTextFields["Confirm Password"]
+        let password = app.secureTextFields["signup.password"]
+        let confirm = app.secureTextFields["signup.confirm"]
         try requireVisible(password)
         password.tap()
         password.typeText("ABCDEF1a")
@@ -256,12 +286,12 @@ final class SignedInJourneys: XCTestCase {
         confirm.typeText("a")
         XCTAssertTrue(next.isEnabled)
         next.tap()
-        let register = app.buttons["Register without setting a photo"]
+        let register = app.buttons["signup.register"]
         try requireVisible(register)
         register.tap()
         try requireVisible(app.buttons["plans.enterCode"])
         app.descendants(matching: .any)["home.account"].tap()
-        let settings = app.buttons["Settings"]
+        let settings = app.buttons["account.settings"]
         try requireVisible(settings)
         settings.tap()
         let logout = app.buttons["settings.logout"]
@@ -272,8 +302,7 @@ final class SignedInJourneys: XCTestCase {
         app.sheets.buttons["Log Out"].tap()
         try requireVisible(start)
         app.terminate()
-        app.launchArguments = ["-localJourney"]
-        app.launch()
+        app.launchJourney(fresh: false)
         try requireVisible(start)
     }
 }

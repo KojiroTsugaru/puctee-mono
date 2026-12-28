@@ -111,6 +111,7 @@ struct pucteeApp: App {
                       Button(reason == nil ? "Check in" : "Retry") { arrivals.respond(to: reminder, confirm: true) }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("arrival.confirm")
                       Button("Decline", role: .cancel) { arrivals.respond(to: reminder, confirm: false) }
+                        .accessibilityIdentifier("arrival.decline")
                     }
                     .multilineTextAlignment(.center).padding(24)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))

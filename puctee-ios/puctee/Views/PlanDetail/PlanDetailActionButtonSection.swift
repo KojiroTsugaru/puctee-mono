@@ -30,6 +30,7 @@ struct PlanDetailActionButtonSection: View {
       }
       .buttonStyle(PlainButtonStyle())
       .shadow(color: Color.accentColor.opacity(0.3), radius: 4, x: 0, y: 2)
+      .accessibilityIdentifier("penalty.proof")
       .disabled(!isPenaltyRequired)
     }
     .padding()

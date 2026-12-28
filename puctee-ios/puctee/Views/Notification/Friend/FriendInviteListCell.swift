@@ -15,7 +15,9 @@ struct FriendInviteListCell: View {
         }
         HStack {
           Button("Accept") { respond(true) }.buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("friend.accept")
           Button("Decline") { respond(false) }.buttonStyle(.bordered)
+            .accessibilityIdentifier("friend.decline")
         }.disabled(busy)
       } else {
         ProgressView("Loading request")

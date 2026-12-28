@@ -25,6 +25,7 @@ struct SignupEmailView: View {
       // Input field
       HStack {
         TextField("Enter your email address", text: $email)
+          .accessibilityIdentifier("signup.email")
           .keyboardType(.emailAddress)
           .focused($isFocused)
           .autocorrectionDisabled()
@@ -54,6 +55,7 @@ struct SignupEmailView: View {
         Text("Next")
           .frame(width: 200)
       }
+      .accessibilityIdentifier("signup.next")
       .buttonStyle(.borderedProminent)
       .controlSize(.large)
       .disabled(email.isEmpty)

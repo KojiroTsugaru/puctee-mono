@@ -66,6 +66,7 @@ struct SignupProfileIconView: View {
           Text(vm.profileImage == nil ? "Register without setting a photo" : "Register")
             .frame(maxWidth: .infinity)
         }
+        .accessibilityIdentifier("signup.register")
         .disabled(vm.loadingMessage != nil)
         .buttonStyle(.borderedProminent)
         .controlSize(.large)

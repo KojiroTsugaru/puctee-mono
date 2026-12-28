@@ -95,7 +95,6 @@ actor AuthService {
   /// Call /auth/login/email to get a token
   func login(email: String, password: String) async throws -> AuthToken {
     let urlString = baseUrl + "/login/email"
-    print(urlString)
     guard let url = URL(string: urlString) else {
       throw AuthError.badURL
     }
@@ -243,7 +242,6 @@ actor AuthService {
     
     let validationResponse = try JSONDecoder().decode(UsernameValidationResponse.self, from: data)
     
-    print("Successfully validated username: \(username)")
     return validationResponse.available
   }
   
@@ -264,7 +262,6 @@ actor AuthService {
     switch httpResponse.statusCode {
       case 200:
         let validationResponse = try JSONDecoder().decode(EmailValidationResponse.self, from: data)
-        print(validationResponse)
         return validationResponse.available
       case 400:
         throw AuthError.invalidEmailFormat

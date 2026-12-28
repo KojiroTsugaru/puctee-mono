@@ -25,6 +25,7 @@ struct SignupUsernameView: View {
       // Input field
       HStack {
         TextField("Enter your username", text: $username)
+          .accessibilityIdentifier("signup.username")
           .focused($isFocused)
           .autocorrectionDisabled()
           .textInputAutocapitalization(.words)
@@ -53,6 +54,7 @@ struct SignupUsernameView: View {
         Text("Next")
           .frame(width: 200)
       }
+      .accessibilityIdentifier("signup.next")
       .buttonStyle(.borderedProminent)
       .controlSize(.large)
       .disabled(username.isEmpty)

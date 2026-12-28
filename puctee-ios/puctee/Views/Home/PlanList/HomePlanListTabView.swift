@@ -57,29 +57,28 @@ struct HomePlanListTabView: View {
         // Buttons + Dot
         HStack(spacing: 0) {
           ForEach(ListTab.allCases) { tab in
-            ZStack {
+            Button {
+              selectedTab = tab
+            } label: {
               Text(tab.rawValue)
                 .font(.system(size: 14, weight: .medium))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .foregroundColor(selectedTab == tab ? .white : .primary.opacity(0.7))
-              
-              // red dot on “Past”
-              if showPastDot && tab == .past && selectedTab != .past {
-                Circle()
-                  .fill(Color.red)
-                  .frame(width: 10, height: 10)
-                  .offset(x: 24, y: -8)
-              }
+                .contentShape(Rectangle())
+                .overlay {
+                  if showPastDot && tab == .past && selectedTab != .past {
+                    Circle().fill(.red).frame(width: 10, height: 10)
+                      .offset(x: 24, y: -8).accessibilityHidden(true)
+                  }
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .contentShape(Rectangle())
-            .onTapGesture {
-              selectedTab = tab
-            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(tab == .past ? "schedule.past" : "schedule.upcoming")
+            .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
           }
         }
       }
-      .frame(height: 36)
+      .frame(height: 44)
       .padding(.horizontal)
       .padding(.top, 8)
       

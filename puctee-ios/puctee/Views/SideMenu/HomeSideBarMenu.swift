@@ -67,6 +67,7 @@ struct HomeSideBarMenu: View {
         } label: {
           Label("Settings", systemImage: "gear")
         }
+        .accessibilityIdentifier("account.settings")
         
         Spacer()
       }
