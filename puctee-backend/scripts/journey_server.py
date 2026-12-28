@@ -42,6 +42,8 @@ async def lifespan(app):
         app.dependency_overrides[get_db] = session
         app.state.sessions = sessions
         try:
+            # Exercise signup and plan creation before Uvicorn accepts /ready.
+            app.state.first_fixture = await create_fixture()
             yield
         finally:
             await db.dispose()
@@ -93,6 +95,11 @@ async def submissions(plan_id: int):
 
 @app.get("/fixture")
 async def fixture():
+    prepared, app.state.first_fixture = app.state.first_fixture, None
+    return prepared if prepared is not None else await create_fixture()
+
+
+async def create_fixture():
     suffix = secrets.token_hex(4)
     password = "Fixture1" + suffix
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:

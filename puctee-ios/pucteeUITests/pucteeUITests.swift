@@ -68,14 +68,28 @@ final class SignedInJourneys: XCTestCase {
         return try JSONSerialization.jsonObject(with: data)
     }
 
+    // A freshly booted simulator can take a few seconds to reach host loopback.
+    // Retry only the read-only readiness probe, never a journey action.
+    private func waitForServer() async throws {
+        let url = base.appendingPathComponent("ready")
+        for attempt in 1...3 {
+            do {
+                let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+                let (_, response) = try await URLSession.shared.data(for: request)
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                return
+            } catch let error as URLError where [.cannotConnectToHost, .timedOut, .networkConnectionLost].contains(error.code) {
+                if attempt == 3 { throw error }
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     @MainActor
     func testPreviewJoinAndRestore() async throws {
         continueAfterFailure = false
-        let response: Any
-        do { response = try await get("fixture") }
-        catch let error as URLError where error.code == .cannotConnectToHost {
-            throw XCTSkip("Run the disposable journey server first")
-        }
+        try await waitForServer()
+        let response = try await get("fixture")
         let fixture = try XCTUnwrap(response as? [String: String])
         let app = XCUIApplication()
         app.launchArguments = ["-localJourney", "-freshJourney"]
@@ -206,10 +220,7 @@ final class SignedInJourneys: XCTestCase {
     @MainActor
     func testSignupAndPasswordRules() async throws {
         continueAfterFailure = false
-        do { _ = try await get("ready") }
-        catch let error as URLError where error.code == .cannotConnectToHost {
-            throw XCTSkip("Run the disposable journey server first")
-        }
+        try await waitForServer()
         let app = XCUIApplication()
         app.launchArguments = ["-localJourney", "-freshJourney"]
         app.launch()
