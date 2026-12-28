@@ -97,13 +97,18 @@ struct pucteeApp: App {
               }
               .overlay {
                 if let reminder = arrivals.prompts.first {
+                  let reason = arrivals.retryReasons[reminder.planId]
                   ZStack {
                     Color.black.opacity(0.4).ignoresSafeArea()
                     VStack(spacing: 16) {
-                      Text("Check in now?").font(.headline)
+                      Text(reason == nil ? "Check in now?" : "Try checking in again?").font(.headline)
                       Text(reminder.title)
-                      Text("Confirm to use your current location for this check-in.").font(.subheadline)
-                      Button("Check in") { arrivals.respond(to: reminder, confirm: true) }
+                      Text(reason ?? "Confirm to use your current location for this check-in.").font(.subheadline)
+                      if reason != nil {
+                        Text(timerInterval: reminder.startTime...reminder.deadline, countsDown: true)
+                          .monospacedDigit().accessibilityLabel("Time left to check in")
+                      }
+                      Button(reason == nil ? "Check in" : "Retry") { arrivals.respond(to: reminder, confirm: true) }
                         .buttonStyle(.borderedProminent).accessibilityIdentifier("arrival.confirm")
                       Button("Decline", role: .cancel) { arrivals.respond(to: reminder, confirm: false) }
                     }
@@ -111,15 +116,25 @@ struct pucteeApp: App {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
                     .padding().accessibilityAddTraits(.isModal)
                   }
+                } else if let active = arrivals.checking.values.min(by: { $0.deadline < $1.deadline }) {
+                  VStack(spacing: 10) {
+                    ProgressView("Checking in…")
+                    Text(active.title).font(.subheadline)
+                  }
+                  .padding(24)
+                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+                  .accessibilityIdentifier("arrival.progress")
                 }
               }
               .alert("Arrival check-in", isPresented: Binding(
-                get: { arrivals.message != nil },
-                set: { if !$0 { arrivals.message = nil } }
-              )) {
+                get: { arrivals.notice != nil },
+                set: { [id = arrivals.notice?.id] presented in
+                  if !presented, let id { arrivals.dismissNotice(id) }
+                }
+              ), presenting: arrivals.notice) { _ in
                 Button("OK", role: .cancel) {}
-              } message: {
-                Text(arrivals.message ?? "")
+              } message: { notice in
+                Text(notice.text)
               }
               .onChange(of: scenePhase, initial: true) { _, phase in
                 arrivals.sceneChanged(phase)
