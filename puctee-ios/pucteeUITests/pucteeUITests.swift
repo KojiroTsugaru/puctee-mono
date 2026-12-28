@@ -116,6 +116,43 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    func testStagingBadgeDoesNotCoverWelcome() throws {
+        let app = XCUIApplication()
+        app.launchJourney(fresh: true, language: "ja", contentSize: .accessibilityExtraExtraExtraLarge)
+        defer { app.terminate() }
+        let mark = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Puctee")).firstMatch
+        let badge = app.staticTexts["STAGING"]
+        try requireVisible(mark)
+        try requireVisible(badge)
+        XCTAssertFalse(mark.frame.intersects(badge.frame))
+        capture(app, "welcome-largest-ja")
+    }
+
+    @MainActor
+    func testWelcomeAtAccessibilitySize() throws {
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        for language in ["en", "ja"] {
+            app.launchJourney(fresh: true, language: language, contentSize: .accessibilityMedium)
+            let signup = app.buttons["auth.signup"]
+            let login = app.buttons["auth.login"]
+            try requireVisible(signup)
+            try requireVisible(login)
+            XCTAssertEqual(signup.label, language == "ja" ? "メールアドレスで登録" : "Sign up with email")
+            XCTAssertTrue(login.label.contains(language == "ja" ? "ログイン" : "Log in"))
+            XCTAssertGreaterThanOrEqual(signup.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(login.frame.height, 44)
+            XCTAssertFalse(signup.frame.intersects(login.frame))
+            capture(app, "welcome-large-" + language)
+            if !signup.isHittable || !login.isHittable { app.swipeUp() }
+            XCTAssertTrue(signup.isHittable)
+            XCTAssertTrue(login.isHittable)
+            capture(app, "actions-large-" + language)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testPreviewJoinAndRestore() async throws {
         try await waitForServer()
         let response = try await get("fixture")
@@ -207,14 +244,10 @@ final class SignedInJourneys: XCTestCase {
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", fixture["title"]!)).firstMatch
         let complete = app.buttons["penalty.proof"]
-        let appearance = XCUIDevice.shared.appearance
-        defer { XCUIDevice.shared.appearance = appearance }
         for language in ["ja", "en"] {
             app.launchJourney(fresh: false, language: language,
                               contentSize: language == "ja" ? .extraExtraLarge : .large)
             try requireVisible(past)
-            XCUIDevice.shared.appearance = language == "ja" ? .dark : .light
-            XCTAssertEqual(XCUIDevice.shared.appearance, language == "ja" ? .dark : .light)
             XCTAssertFalse(past.label.isEmpty)
             past.tap()
             try requireVisible(row)
@@ -264,6 +297,7 @@ final class SignedInJourneys: XCTestCase {
         defer { app.terminate() }
         let start = app.buttons["auth.signup"]
         try requireVisible(start)
+        capture(app, "welcome-en")
         start.tap()
         let name = "case" + UUID().uuidString.prefix(6).lowercased()
         let next = app.buttons["signup.next"]

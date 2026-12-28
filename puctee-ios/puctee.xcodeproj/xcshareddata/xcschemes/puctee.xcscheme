@@ -55,6 +55,7 @@
       </Testables>
       <CommandLineArguments>
          <CommandLineArgument argument = "-localJourney" isEnabled = "YES"/>
+         <CommandLineArgument argument = "-freshJourney" isEnabled = "YES"/>
       </CommandLineArguments>
    </TestAction>
    <LaunchAction

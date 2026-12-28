@@ -383,3 +383,57 @@ struct CheckInConsentTests {
     #expect(body?["participants"] == nil)
   }
 }
+
+struct PassageAppearanceTests {
+  @MainActor @Test func launchScreenUsesTheTicketPalette() throws {
+    let launch = try #require(Bundle.main.object(forInfoDictionaryKey: "UILaunchScreen") as? [String: Any])
+    #expect(launch["UIColorName"] as? String == "PassageCanvas")
+    #expect(launch["UIImageName"] as? String == "PassageMark")
+    for scheme in [ColorScheme.light, .dark] {
+      let renderer = ImageRenderer(content: PassageLaunch()
+        .frame(width: 393, height: 852).environment(\.colorScheme, scheme))
+      let image = try #require(renderer.uiImage)
+      #expect(image.size == CGSize(width: 393, height: 852))
+      #if compiler(>=6.2)
+      let data = try #require(image.pngData())
+      Attachment.record(data, named: scheme == .light ? "launch-light.png" : "launch-dark.png")
+      #endif
+    }
+  }
+
+  @Test func ticketAndPrimaryActionResolveInBothAppearances() throws {
+    let colors: [(String, Int, Int)] = [
+      ("AccentColor", 0xA34326, 0xFFAC86), ("PassageOnAccent", 0xFFFFFF, 0x19191A),
+      ("PassageTicket", 0xFFFDFA, 0x302E2B), ("PassageCanvas", 0xF7F2E9, 0x201F1C),
+      ("PassageInk", 0x2B302E, 0xFFF9F1), ("PassageSecondary", 0x615F59, 0xD0C8BD)
+    ]
+    for (name, light, dark) in colors {
+      let color = try #require(UIColor(named: name))
+      for style in [UIUserInterfaceStyle.light, .dark] {
+        let resolved = color.resolvedColor(with: .init(userInterfaceStyle: style))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        #expect(resolved.getRed(&r, green: &g, blue: &b, alpha: &a))
+        let rgb = [r, g, b].reduce(0) { $0 * 256 + Int(($1 * 255).rounded()) }
+        #expect(rgb == (style == .light ? light : dark))
+        #expect(a == 1)
+      }
+    }
+  }
+
+  @Test func displayDateUsesLocaleAndTimePreference() {
+    let date = Date(timeIntervalSince1970: 1_748_955_600)
+    #expect(formattedDateText(from: date) == date.formatted(date: .abbreviated, time: .shortened))
+
+    let utc = TimeZone(secondsFromGMT: 0)!
+    let instant = DateComponents(calendar: .init(identifier: .gregorian), timeZone: utc,
+                                 year: 2027, month: 1, day: 9, hour: 16, minute: 30).date!
+    func display(_ locale: String) -> String {
+      formattedDateText(from: instant, locale: Locale(identifier: locale), timeZone: utc)
+    }
+    #expect(display("en_US").contains("Jan 9, 2027"))
+    #expect(display("en_US").contains("4:30"))
+    #expect(display("en_GB").contains("16:30"))
+    #expect(display("ja_JP").contains("2027年1月9日"))
+    #expect(display("ja_JP").contains("16:30"))
+  }
+}

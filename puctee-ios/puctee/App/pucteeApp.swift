@@ -45,7 +45,21 @@ struct pucteeApp: App {
    
     var body: some Scene {
         WindowGroup {
-            RootView()
+            VStack(spacing: 0) {
+              #if DEBUG
+              Text("STAGING")
+                .font(.caption2.bold())
+                .foregroundStyle(.black)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.orange, in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 12)
+                .background(Color.passageCanvas.ignoresSafeArea(edges: .top))
+                .allowsHitTesting(false)
+              #endif
+              RootView()
+            }
               .sheet(isPresented: $invitation.presenting, onDismiss: { invitation.credential = nil }) {
                 JoinPlan(token: invitation.credential).id(invitation.credential)
               }
@@ -67,12 +81,6 @@ struct pucteeApp: App {
                   .environmentObject(modal)
                   .environmentObject(deepLink)
               }
-              #if DEBUG
-              .overlay(alignment: .topTrailing) {
-                Text("STAGING").font(.caption2.bold()).padding(4)
-                  .background(.orange, in: Capsule()).allowsHitTesting(false)
-              }
-              #endif
               .onChange(of: modal.current) { _, route in
                 if case .arrival = route {
                   Task {

@@ -1,0 +1,108 @@
+import SwiftUI
+
+struct PassageButtonStyle: ButtonStyle {
+  enum Kind { case primary, secondary, quiet }
+  let kind: Kind
+  @Environment(\.isEnabled) private var enabled
+
+  init(_ kind: Kind = .primary) {
+    self.kind = kind
+  }
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.headline)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
+      .frame(maxWidth: .infinity, minHeight: kind == .quiet ? 44 : 52)
+      .foregroundStyle(kind == .primary ? Color.passageOnAccent : .accentColor)
+      .background(fill, in: RoundedRectangle(cornerRadius: 16))
+      .contentShape(Rectangle())
+      .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.52)
+  }
+
+  private var fill: Color {
+    switch kind {
+    case .primary: .accentColor
+    case .secondary: .passageWash
+    case .quiet: .clear
+    }
+  }
+}
+
+/// One paper surface on both sides of the perforation. Its position follows
+/// the content when labels wrap or the user changes their text size.
+struct PassageTicket<Content: View, Footer: View>: View {
+  @ViewBuilder let content: Content
+  @ViewBuilder let footer: Footer
+
+  var body: some View {
+    VStack(spacing: 0) {
+      content
+      PassageDivider()
+      footer
+    }
+    .frame(maxWidth: .infinity)
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageTicket)
+    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    .shadow(color: .black.opacity(0.045), radius: 2, y: 2)
+  }
+}
+
+private struct PassageDivider: View {
+  var body: some View {
+    Canvas { context, size in
+      let midY = size.height / 2
+      var path = Path()
+      path.move(to: CGPoint(x: 10, y: midY))
+      path.addLine(to: CGPoint(x: size.width - 10, y: midY))
+      context.stroke(path, with: .color(.passageSecondary.opacity(0.32)),
+                     style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+      for x in [0, size.width] {
+        context.fill(Path(ellipseIn: CGRect(x: x - 11, y: midY - 11, width: 22, height: 22)),
+                     with: .color(.passageCanvas))
+      }
+    }
+    .frame(height: 22)
+    .padding(.vertical, -10.5)
+    .accessibilityHidden(true)
+  }
+}
+
+struct PassageMark: View {
+  var size: CGFloat = 35
+
+  var body: some View {
+    Image(.passageMark)
+      .resizable()
+      .frame(width: size, height: size)
+      .accessibilityHidden(true)
+  }
+}
+
+struct PassagePin: View {
+  @Environment(\.colorScheme) private var scheme
+
+  var body: some View {
+    Canvas { context, size in
+      context.scaleBy(x: size.width / 36, y: size.height / 44)
+      var pin = Path()
+      pin.move(to: CGPoint(x: 18, y: 42))
+      pin.addCurve(to: CGPoint(x: 2, y: 18),
+                   control1: CGPoint(x: 18, y: 42), control2: CGPoint(x: 2, y: 29))
+      pin.addArc(center: CGPoint(x: 18, y: 18), radius: 16,
+                 startAngle: .degrees(180), endAngle: .zero, clockwise: false)
+      pin.addCurve(to: CGPoint(x: 18, y: 42),
+                   control1: CGPoint(x: 34, y: 29), control2: CGPoint(x: 18, y: 42))
+      pin.closeSubpath()
+      context.fill(pin, with: .color(scheme == .dark ? Color(red: 0.87, green: 0.47, blue: 0.29) : .accentColor))
+      context.stroke(pin, with: .color(.white), lineWidth: 2.5)
+      context.fill(Path(ellipseIn: CGRect(x: 12, y: 12, width: 12, height: 12)), with: .color(.white))
+    }
+    .frame(width: 34, height: 42)
+    .accessibilityHidden(true)
+  }
+}

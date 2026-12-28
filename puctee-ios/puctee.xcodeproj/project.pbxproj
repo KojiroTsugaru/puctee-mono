@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		C10100000000000000000001 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = C10100000000000000000002 /* Localizable.strings */; };
 		2B0186792E17D2FD003ABDDC /* EmptyFriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */; };
 		2B0C2FD32E5107480085D002 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FD22E5107410085D002 /* NotificationManager.swift */; };
 		AF1234132E5107480085D002 /* ArrivalCheckCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */; };
@@ -97,6 +98,7 @@
 		2BB2F0A12DCF46F500E50585 /* PlanEditorDateSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0A02DCF46E000E50585 /* PlanEditorDateSection.swift */; };
 		2BB2F0A82DCF675200E50585 /* PlanEditorTimeSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0A72DCF674800E50585 /* PlanEditorTimeSection.swift */; };
 		2BB2F0AB2DCF69D200E50585 /* ParticipantsStackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */; };
+		67D1070A7100490DAB51BD01 /* Passage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7789B1CD61E44C89AE3376D9 /* Passage.swift */; };
 		2BB2F0B52DD199AF00E50585 /* BuildEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */; };
 		2BB2F0B72DD19AF400E50585 /* UserService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0B62DD19AF000E50585 /* UserService.swift */; };
 		2BB2F0BF2DD19E9600E50585 /* AuthDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0BE2DD19E9400E50585 /* AuthDTO.swift */; };
@@ -145,6 +147,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		C10100000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C10100000000000000000004 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
 		2B0186782E17D2F4003ABDDC /* EmptyFriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyFriendsView.swift; sourceTree = "<group>"; };
 		2B0C2FD22E5107410085D002 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
 		AF1234122E5107410085D002 /* ArrivalCheckCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalCheckCoordinator.swift; sourceTree = "<group>"; };
@@ -238,6 +242,7 @@
 		2BB2F0A42DCF590100E50585 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		2BB2F0A72DCF674800E50585 /* PlanEditorTimeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorTimeSection.swift; sourceTree = "<group>"; };
 		2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantsStackView.swift; sourceTree = "<group>"; };
+		7789B1CD61E44C89AE3376D9 /* Passage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Passage.swift; sourceTree = "<group>"; };
 		2BB2F0B42DD199A900E50585 /* BuildEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildEnvironment.swift; sourceTree = "<group>"; };
 		2BB2F0B62DD19AF000E50585 /* UserService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserService.swift; sourceTree = "<group>"; };
 		2BB2F0BE2DD19E9400E50585 /* AuthDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthDTO.swift; sourceTree = "<group>"; };
@@ -375,6 +380,7 @@
 				2BB2F08B2DCE2FFA00E50585 /* Mock */,
 				2B16B0B22DCC9364003AC5F7 /* puctee.entitlements */,
 				2B16B0B02DCC9364003AC5F7 /* Assets.xcassets */,
+				C10100000000000000000002 /* Localizable.strings */,
 				2BB2F0A42DCF590100E50585 /* Info.plist */,
 			);
 			path = puctee;
@@ -712,6 +718,7 @@
 				2B0C2FE22E559E8E0085D002 /* CapsuleFillButtonStyle.swift */,
 				2BB2F0DC2DD3A78600E50585 /* PlaceholderInitial.swift */,
 				2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */,
+				7789B1CD61E44C89AE3376D9 /* Passage.swift */,
 				2BB2F09C2DCF454100E50585 /* UnderlinedTextField.swift */,
 				2B1E5C842DF43BDB00E0E3FC /* TrustLevelRingView.swift */,
 				2B1E5D282DF5C73600E0E3FC /* FriendSearchListCell.swift */,
@@ -970,6 +977,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				ja,
 				Base,
 			);
 			mainGroup = 2B16B07C2DCC933D003AC5F7;
@@ -996,6 +1004,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2B16B0B52DCC9364003AC5F7 /* Assets.xcassets in Resources */,
+				C10100000000000000000001 /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1076,6 +1085,7 @@
 				2B0C2FE92E5806240085D002 /* ModalRoute.swift in Sources */,
 				2BB2F09F2DCF465300E50585 /* PlanEditorLocationSection.swift in Sources */,
 				2BB2F0AB2DCF69D200E50585 /* ParticipantsStackView.swift in Sources */,
+				67D1070A7100490DAB51BD01 /* Passage.swift in Sources */,
 				2B1E5D562DF6686F00E0E3FC /* UserProfileTrustStatsView.swift in Sources */,
 				2BB2F0942DCF053500E50585 /* PlanManager.swift in Sources */,
 				2B1E5D0B2DF5C5AA00E0E3FC /* FriendSearchView.swift in Sources */,
@@ -1165,6 +1175,18 @@
 			targetProxy = 2B16B09E2DCC933E003AC5F7 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		C10100000000000000000002 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C10100000000000000000003 /* en */,
+				C10100000000000000000004 /* ja */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		2B16B0A52DCC933E003AC5F7 /* Debug */ = {
@@ -1305,8 +1327,6 @@
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -1350,8 +1370,6 @@
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
