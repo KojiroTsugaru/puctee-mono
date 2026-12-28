@@ -9,6 +9,7 @@ import SwiftUI
 import Kingfisher
 
 struct PlanPenaltyApprovalView: View {
+  @Environment(\.accountManager) private var account
   let approvalRequestId: Int
   @Environment(\.dismiss) private var dismiss
   
@@ -67,21 +68,22 @@ struct PlanPenaltyApprovalView: View {
       }
       
       // Proof (submitted)
-      KFImage(request?.proofImageUrl)
+      if let proof = request?.proofImageUrl {
+        KFImage(proof)
         .placeholder {
           Text("Failed to load proof")
             .foregroundStyle(.secondary)
-            .frame(width: 360, height: 360)
+            .frame(maxWidth: .infinity, maxHeight: 240)
             .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 3)
         }
         .resizable()
         .scaledToFill()
-        .frame(height: 360)
-        .frame(width: 360)
+        .frame(maxWidth: .infinity, maxHeight: 240)
         .clipped()
         .cornerRadius(16)
         .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 3)
       
+      }
       // Requester comment
       if let rc = request?.comment, !rc.isEmpty {
         LabeledBubble(title: "Comment", text: rc)
@@ -91,26 +93,30 @@ struct PlanPenaltyApprovalView: View {
       
       // Actions
       VStack(spacing: 12) {
-        Button {
-          Task { await respond(approve: true) }
-        } label: {
-          Label("Approve", systemImage: "checkmark.circle.fill")
-            .font(.system(size: 16, weight: .bold))
+        if let request, request.status == .pending, let user = account.currentUser, request.penaltyUserId != user.id {
+          Button {
+            Task { await respond(approve: true) }
+          } label: {
+            Label("Approve", systemImage: "checkmark.circle.fill")
+              .font(.system(size: 16, weight: .bold))
+          }
+          .buttonStyle(CapsuleFillButtonStyle(.green))
+          .disabled(isProcessing)
+          .opacity(isProcessing ? 0.6 : 1)
+
+          Button {
+            Task { await respond(approve: false) }
+          } label: {
+            Label("Decline", systemImage: "xmark.octagon.fill")
+              .font(.system(size: 16, weight: .bold))
+          }
+          .buttonStyle(CapsuleFillButtonStyle(.red))
+          .disabled(isProcessing)
+          .opacity(isProcessing ? 0.6 : 1)
+
+        } else if let request {
+          Text(request.status.rawValue.capitalized)
         }
-        .buttonStyle(CapsuleFillButtonStyle(.green))
-        .disabled(isProcessing)
-        .opacity(isProcessing ? 0.6 : 1)
-        
-        Button {
-          Task { await respond(approve: false) }
-        } label: {
-          Label("Decline", systemImage: "xmark.octagon.fill")
-            .font(.system(size: 16, weight: .bold))
-        }
-        .buttonStyle(CapsuleFillButtonStyle(.red))
-        .disabled(isProcessing)
-        .opacity(isProcessing ? 0.6 : 1)
-        
         Button("Cancel") { dismiss() }
           .font(.system(size: 16))
           .foregroundColor(.primary)
@@ -156,11 +162,10 @@ struct PlanPenaltyApprovalView: View {
   }
   
   private func respond(approve: Bool) async {
-    guard let planId = request?.planId else { return }
+    guard !isProcessing, let planId = request?.planId else { return }
     isProcessing = true
     UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
     
-    // TODO: Request Approval/Decline action
     do {
       if approve {
         try await PlanService.shared.approvePenaltyRequest(planId: planId, requestId: approvalRequestId)

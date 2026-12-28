@@ -19,6 +19,14 @@ async def client():
         async with engine.connect() as connection:
             if not url:
                 await connection.run_sync(Base.metadata.create_all)
+                # Migration 57ac810bf9bd uses raw PostgreSQL DDL. Supply the
+                # columns used by refresh/logout for standalone SQLite tests.
+                await connection.exec_driver_sql(
+                    "CREATE TABLE revoked_live_sessions (sid TEXT PRIMARY KEY)"
+                )
+                await connection.exec_driver_sql(
+                    "CREATE TABLE location_shares (user_id INTEGER NOT NULL)"
+                )
                 await connection.commit()
             transaction = await connection.begin()
 
@@ -42,7 +50,7 @@ async def client():
 async def registered(client):
     response = await client.post("/api/auth/signup", json={
         "username": "testuser", "display_name": "Test User",
-        "email": "test@example.com", "password": "testpassword",
+        "email": "test@example.com", "password": "Testpass1",
     })
     assert response.status_code == 200, response.text
     tokens = response.json()

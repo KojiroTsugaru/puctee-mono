@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Location, Plan, PlanInvite, UserTrustStats, plan_participants as members
+from app.models import Location, Penalty, Plan, PlanInvite, UserTrustStats, plan_participants as members
 from app.schemas import LocationCheck, LocationCheckResponse
 from app.services.trust_level import update_trust_level
 
@@ -88,8 +88,13 @@ async def finalize(db: AsyncSession, plan_id: int, user_id: int, now: datetime,
     update_trust_level(stats, status)
     result = LocationCheckResponse(is_arrived=arrived, distance=distance,
                                    prev_trust_level=previous, new_trust_level=stats.trust_level)
+    penalty = "none"
+    if row.penalty_status == "exempted":
+        penalty = "exempted"
+    elif not arrived and await db.scalar(select(Penalty.id).where(Penalty.plan_id == plan_id).limit(1)):
+        penalty = "required"
     await db.execute(update(members).where(*key).values(
-        arrival_status=status, checked_at=now, penalty_status="none" if arrived else "required",
+        arrival_status=status, checked_at=now, penalty_status=penalty,
         distance=distance, prev_trust_level=previous, new_trust_level=stats.trust_level,
     ))
     remaining = await db.scalar(pending().where(members.c.plan_id == plan_id).limit(1))

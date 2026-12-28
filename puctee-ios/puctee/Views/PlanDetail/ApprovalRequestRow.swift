@@ -14,13 +14,13 @@ struct ApprovalRequestRow: View {
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
       // 送信者アイコン（イニシャル）
-      InitialsAvatar(name: request.penaltyName)
+      InitialsAvatar(name: request.penaltyName ?? "Penalty")
         .frame(width: 44, height: 44)
       
       // 吹き出し
       VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 8) {
-          Text(request.penaltyName)
+          Text(request.penaltyName ?? "Penalty")
             .font(.subheadline).fontWeight(.semibold)
           statusBadge
           Spacer()

@@ -1,169 +1,34 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
+import secrets
+
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-import logging
-from datetime import datetime
-import json
 
-from app.core.auth import get_current_username
-from app.core.content_filter import filter_user_input
 from app.db.session import get_db
-from app.models import User, Plan, Location, Penalty, PlanInvite
+from app.models import Location, Penalty, Plan, User
 from app.schemas import Plan as PlanSchema, PlanCreate
-from app.services.push_notification import send_plan_invite_notification
-
-logger = logging.getLogger(__name__)
+from .participation import actor, new_code
 
 router = APIRouter()
 
-def log_operation(operation: str, data: dict, user_id: int = None, plan_id: int = None):
-    """Log a structured plan operation."""
-    log_data = {
-        'timestamp': datetime.utcnow().isoformat(),
-        'operation': operation,
-        'user_id': user_id,
-        'plan_id': plan_id,
-        'data': data
-    }
-    logger.info(json.dumps(log_data, default=str))
 
 @router.post("/create", response_model=PlanSchema)
-async def create_plan(
-    plan: PlanCreate,
-    current_user: str = Depends(get_current_username),
-    db: AsyncSession = Depends(get_db),
-):
-    try:
-        # 1) Get creator
-        result = await db.execute(select(User).where(User.username == current_user))
-        user: User = result.scalar_one_or_none()
-        if not user:
-            error_msg = f"User not found: {current_user}"
-            logger.error(error_msg)
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=error_msg)
+async def create_plan(plan: PlanCreate, user: User = Depends(actor), db: AsyncSession = Depends(get_db)):
+    # Serialize retries for the same creator, including a lost first response.
+    key = str(plan.request_id) if plan.request_id else None
+    if key:
+        await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+        previous = await db.scalar(select(Plan).where(
+            Plan.host_id == user.id, Plan.request_id == key
+        ).options(selectinload(Plan.participants), selectinload(Plan.locations), selectinload(Plan.penalties)))
+        if previous:
+            return previous
 
-        # Validate plan title
-        is_valid, filtered_title, error_msg = filter_user_input(
-            plan.title,
-            max_length=200,
-            allow_profanity=False
-        )
-        if not is_valid:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid plan title: {error_msg}"
-            )
-
-        # 2) Create Plan record
-        db_plan = Plan(title=filtered_title, start_time=plan.start_time)
-        db_plan.participants.append(user)
-        db.add(db_plan)
-        await db.flush()
-        
-        log_operation("plan_created", {"title": plan.title, "start_time": plan.start_time}, user.id, db_plan.id)
-
-        # 3) Invite other participants
-        if plan.participants:
-            other_participant_ids = set(pid for pid in plan.participants if pid != user.id)
-            log_operation("processing_participants", {"count": len(other_participant_ids)}, user.id, db_plan.id)
-            
-            for uid in other_participant_ids:
-                try:
-                    other = await db.get(User, uid)
-                    if other:
-                        invite = PlanInvite(plan_id=db_plan.id, user_id=other.id)
-                        db.add(invite)
-                        log_operation("invite_created", {"invited_user_id": other.id}, user.id, db_plan.id)
-                except Exception as e:
-                    logger.error(f"Error inviting user {uid}: {str(e)}", exc_info=True)
-                    continue
-
-        # 4) Add Location and Penalty
-        try:
-            loc = plan.location
-            db.add(Location(
-                plan_id=db_plan.id,
-                user_id=user.id,
-                name=loc.name,
-                latitude=loc.latitude,
-                longitude=loc.longitude,
-            ))
-            log_operation("location_added", {"name": loc.name}, user.id, db_plan.id)
-
-            if plan.penalty:
-                pen = plan.penalty
-                # Validate penalty content
-                is_valid, filtered_penalty, error_msg = filter_user_input(
-                    pen.content,
-                    max_length=500,
-                    allow_profanity=False
-                )
-                if not is_valid:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Invalid penalty content: {error_msg}"
-                    )
-                
-                db.add(Penalty(
-                    plan_id=db_plan.id,
-                    user_id=user.id,
-                    content=filtered_penalty,
-                ))
-                log_operation("penalty_added", {"content": filtered_penalty}, user.id, db_plan.id)
-
-            # 5) Commit
-            await db.commit()
-            log_operation("db_commit_success", {}, user.id, db_plan.id)
-
-            # 6) Load relations together
-            result = await db.execute(
-                select(Plan)
-                .options(
-                    selectinload(Plan.participants),
-                    selectinload(Plan.penalties),
-                    selectinload(Plan.locations),
-                    selectinload(Plan.invites)
-                )
-                .where(Plan.id == db_plan.id)
-            )
-            full_plan: Plan = result.scalar_one()
-            
-            # 7) Send plan invitation notifications
-            notification_count = 0
-            for invite in full_plan.invites:
-                try:
-                    other = await db.get(User, invite.user_id)
-                    if other and other.push_token:
-                        await send_plan_invite_notification(
-                            device_token=other.push_token,
-                            title="New Plan Invitation",
-                            body=f"{user.display_name} invited you to a new plan: {full_plan.title}"
-                        )
-                        notification_count += 1
-                        log_operation("notification_sent", {"to_user_id": other.id}, user.id, db_plan.id)
-                except Exception as e:
-                    logger.error(f"Error sending notification to user {invite.user_id}: {str(e)}", exc_info=True)
-                    continue
-
-            log_operation("create_plan_complete", {"notifications_sent": notification_count}, user.id, db_plan.id)
-            
-            return full_plan
-
-        except Exception as e:
-            await db.rollback()
-            logger.error(f"Error in plan creation transaction: {str(e)}", exc_info=True)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="An error occurred while creating the plan"
-            )
-
-    except HTTPException as he:
-        logger.error(f"HTTP Error in create_plan: {str(he.detail)}", exc_info=True)
-        raise
-    except Exception as e:
-        logger.error(f"Unexpected error in create_plan: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An unexpected error occurred"
-        )
+    created = Plan(host_id=user.id, request_id=key, title=plan.title, start_time=plan.start_time,
+                   share_code=new_code(), share_token=secrets.token_urlsafe(24), participants=[user],
+                   locations=[Location(user_id=user.id, **plan.location.model_dump())],
+                   penalties=[Penalty(user_id=user.id, content=plan.penalty.content)] if plan.penalty else [])
+    db.add(created)
+    await db.commit()
+    return created

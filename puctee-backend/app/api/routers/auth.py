@@ -5,7 +5,8 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from uuid import uuid4
 from jose import JWTError, jwt
 
@@ -46,7 +47,7 @@ async def signup(
             (UserModel.email == user.email) | (UserModel.username == user.username)
         )
     )
-    if result.scalar_one_or_none():
+    if result.first():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email or username already registered"
@@ -62,7 +63,11 @@ async def signup(
     )
     
     db.add(db_user)
-    await db.flush()  # Flush to get ID
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(400, "Email or username already registered") from None
 
     # Create UserTrustStats for the new user
     trust_stats = UserTrustStats(user_id=db_user.id)
@@ -186,6 +191,7 @@ async def logout(
         await db.execute(text("""
             INSERT INTO revoked_live_sessions (sid) VALUES (:sid) ON CONFLICT DO NOTHING
         """), {"sid": payload["sid"]})
+        await db.execute(update(UserModel).where(UserModel.id == payload["uid"]).values(push_token=None))
         await db.execute(text("DELETE FROM location_shares WHERE user_id=:uid"),
                          {"uid": payload["uid"]})
         await db.commit()

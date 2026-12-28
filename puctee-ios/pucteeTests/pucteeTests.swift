@@ -41,17 +41,17 @@ struct ArrivalReminderTests {
     #expect(plan.identifier != overlap.identifier)
   }
 
-  @Test func foregroundRequiresTap() {
+  @Test func foregroundOffersConfirmation() {
     var events = ArrivalEvents()
     let plan = ArrivalReminder(planId: 10, userId: 2, title: "Lunch", startTime: start)
     _ = events.changed(.active, at: start.addingTimeInterval(-5))
     _ = events.changed(.inactive, at: start)
     _ = events.changed(.active, at: start.addingTimeInterval(1))
     let foreground = events.consume([plan], userId: 2, now: start.addingTimeInterval(2))
-    #expect(foreground.isEmpty)
+    #expect(foreground.count == 1)
     events.taps = [plan]
     let tapped = events.consume([plan], userId: 2, now: start.addingTimeInterval(3))
-    #expect(tapped.count == 1 && !tapped[0].replayOnly)
+    #expect(tapped.isEmpty)
   }
 
   @Test func openingAndTapCoalesceAcrossOverlaps() {
@@ -68,7 +68,7 @@ struct ArrivalReminderTests {
     _ = events.changed(.background, at: start)
     _ = events.changed(.active, at: start.addingTimeInterval(2))
     let reopened = events.consume([second], userId: 2, now: start.addingTimeInterval(3))
-    #expect(reopened.count == 1)
+    #expect(reopened.isEmpty)
   }
 
   @Test func expiredAndRescheduledTapsDoNotRequestGPS() {
@@ -80,7 +80,7 @@ struct ArrivalReminderTests {
     #expect(stale.isEmpty)
     events.taps = [plan]
     let expired = events.consume([], userId: 2, now: plan.deadline)
-    #expect(expired.count == 1 && expired[0].replayOnly)
+    #expect(expired.isEmpty)
   }
 
   @Test func interruptedSubmissionSurvivesRelaunchAndReplaysWithoutGPS() throws {
@@ -123,5 +123,55 @@ struct LiveMapTests {
     #expect(LocationShareWSManager.markers(rows, plan: 2, viewer: 3, now: now).isEmpty)
     #expect(LocationShareWSManager.markers(rows, plan: 1, viewer: 2, now: now).isEmpty)
     #expect(LocationShareWSManager.markers(rows, plan: 1, viewer: 3, now: now.addingTimeInterval(6)).isEmpty)
+  }
+}
+
+struct SharedInvitationTests {
+  @Test func onlyCredentialLinksOpenPreview() {
+    let token = String(repeating: "a", count: 32)
+    #expect(Invitation.token(from: URL(string: "puctee://invite#\(token)")!) == token)
+    for link in ["puctee://plan/10/invite", "puctee://invite#123", "other://invite#\(token)"] {
+      #expect(Invitation.token(from: URL(string: link)!) == nil)
+    }
+  }
+}
+
+@MainActor
+struct CheckInConsentTests {
+  @Test(arguments: [true, false])
+  func directLaunchAndTapRequireConfirmation(tap: Bool) async throws {
+    let plan = ArrivalReminder(planId: 312, userId: 875, title: "Coffee",
+                               startTime: Date().addingTimeInterval(-10))
+    var calls: [String] = []
+    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+      calls.append("location")
+      return LocationCheckRequest(latitude: 0, longitude: 0)
+    }, submit: { id, location in
+      #expect(id == plan.planId)
+      #expect(location?.latitude == 0)
+      calls.append("post")
+      try await Task.sleep(for: .milliseconds(300))
+      return LocationCheckResponse(isArrived: true, distance: 0, prevTrustLevel: 60, newTrustLevel: 68)
+    })
+    defer { checks.accountChanged(nil) }
+    checks.accountChanged(plan.userId)
+    if tap { checks.tapped(plan) }
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.prompts == [plan])
+    #expect(calls.isEmpty)
+    checks.respond(to: plan, confirm: true)
+    checks.respond(to: plan, confirm: true)
+    checks.tapped(plan)
+    for _ in 0..<50 where calls.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(calls == ["location", "post"])
+    #expect(checks.prompts.isEmpty)
+  }
+
+  @Test func editEncodesPenaltyRemoval() throws {
+    let update = PlanUpdateRequest(title: "Lunch", status: nil, start_time: nil, penalty: nil, location: nil)
+    let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)) as? [String: Any]
+    #expect(body?["penalty"] is NSNull)
+    #expect(body?["participants"] == nil)
   }
 }

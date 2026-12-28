@@ -24,6 +24,12 @@ final class ModalCoordinator: ObservableObject {
       .store(in: &cancellables)
   }
 
+  func clearSession() {
+    queue.removeAll()
+    current = nil
+    DeepLinkHandler.shared.consume()
+  }
+
   func clearArrivals() {
     queue.removeAll { if case .arrival = $0 { return true }; return false }
     if case .arrival = current { dismissCurrent() }

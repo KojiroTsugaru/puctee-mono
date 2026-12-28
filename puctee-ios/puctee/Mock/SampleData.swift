@@ -112,13 +112,6 @@ enum SampleData {
     planNightOut
   ]
   
-  // MARK: - PlanInvite
-  static let mockPlanInvite = PlanInvite(
-    id: 5001,
-    status: "pending",
-    plan: planNightOut
-  )
-  
   static let dummyParticipantLocations: [LocationShare] = [
     LocationShare(
       id: 1,

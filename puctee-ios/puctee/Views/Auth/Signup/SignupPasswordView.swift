@@ -10,7 +10,6 @@ import SwiftUI
 struct SignupPasswordView: View {
   @Bindable var vm: AuthViewModel
   @State var confirmPassword: String = ""
-  @State private var showAttemptedSubmit = false
   
   @FocusState private var isPasswordFocused: Bool
   @FocusState private var isConfirmFocused: Bool
@@ -31,7 +30,7 @@ struct SignupPasswordView: View {
   
   // Whether all rules are passed
   private var isPasswordValid: Bool {
-    isLengthValid && hasUppercase && hasDigit
+    isLengthValid && hasUppercase && hasDigit && vm.password.range(of: "[a-z]", options: .regularExpression) != nil
   }
   
   // Condition to enable the Next button
@@ -81,7 +80,7 @@ struct SignupPasswordView: View {
       }
       
       // Error when passwords do not match
-      if showAttemptedSubmit && !passwordsMatch {
+      if !confirmPassword.isEmpty && !passwordsMatch {
         Text("※ Passwords do not match")
           .font(.caption)
           .foregroundColor(.red)
@@ -98,7 +97,6 @@ struct SignupPasswordView: View {
       
       // Next button
       Button {
-        showAttemptedSubmit = true
         if canProceed {
           vm.path.append(.signupProfileIcon)
         }

@@ -17,7 +17,7 @@ actor APIClient {
     body: Data? = nil,
     debugMode: Bool = true
   ) async throws -> (Data, HTTPURLResponse) {
-    var req = URLRequest(url: url)
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = method
     req.httpBody = body
     
@@ -78,7 +78,7 @@ extension APIClient {
     body: Data? = nil,
     headers: [String: String] = [:]
   ) async throws -> URLRequest {
-    var req = URLRequest(url: url)
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = method
     req.httpBody = body
     headers.forEach { k, v in req.setValue(v, forHTTPHeaderField: k) }

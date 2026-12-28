@@ -18,11 +18,11 @@ struct PenaltyCreate: Codable {
 }
 
 struct CreatePlanRequest: Codable {
+  let request_id: UUID
   let title: String
   let penalty: PenaltyCreate?
   let start_time: Date
   let location: LocationCreate
-  let participants: [Int]?
 }
 
 struct PenaltyResponse: Codable {
@@ -39,16 +39,28 @@ struct LocationResponse: Codable {
   let longitude: Double
 }
 
-struct PlanUpdateRequest: Codable {
+struct PlanUpdateRequest: Encodable {
   let title: String?
   let status: Plan.Status?
   let start_time: String?           // ISO8601 format
   let penalty: PenaltyCreate?
   let location: LocationCreate?
-  let participants: [Int]?          // User ID list
+
+  enum CodingKeys: String, CodingKey { case title, status, start_time, penalty, location }
+
+  func encode(to encoder: Encoder) throws {
+    var fields = encoder.container(keyedBy: CodingKeys.self)
+    try fields.encodeIfPresent(title, forKey: .title)
+    try fields.encodeIfPresent(status, forKey: .status)
+    try fields.encodeIfPresent(start_time, forKey: .start_time)
+    try fields.encodeIfPresent(location, forKey: .location)
+    // An explicit null removes the old penalty. An absent field preserves it.
+    try fields.encode(penalty, forKey: .penalty)
+  }
 }
 
 struct PlanResponse: Codable {
+  let hostId: Int?
   let title: String
   let startTime: Date
   let id: Int
@@ -76,12 +88,6 @@ struct LocationCheckResponse: Codable {
   let newTrustLevel: Double
 }
 
-struct PlanInviteResponse: Codable {
-  let id: Int
-  let status: String
-  let plan: PlanResponse
-}
-
 struct PenaltyStatusResponse: Codable {
   let planId: Int
   let userId: Int
@@ -104,7 +110,7 @@ struct PenaltyApprovalRequestResponse: Identifiable, Codable {
   let id: Int
   let planId: Int
   let penaltyUserId: Int
-  let penaltyName: String
+  let penaltyName: String?
   let comment: String?
   let proofImageUrl: URL?
   let status: PenaltyApprovalRequestResponse.Status

@@ -40,9 +40,6 @@ import CoreLocation
     }
   }
   
-  // invites
-  var planInvites: [PlanInvite] = []
-  
   /// Timer for checking plan start time 15 minutes in advance
   private var startCheckTimer: Timer?
   
@@ -57,12 +54,12 @@ import CoreLocation
   
   /// create
   func createPlan(
+    requestId: UUID,
     title: String,
     penaltyContent: String?,
     start_time: Date,
     locationName: String,
-    coordinates: CLLocationCoordinate2D,
-    participants: [Int]?
+    coordinates: CLLocationCoordinate2D
   ) async throws {
     let location = LocationCreate(name: locationName,
                                   latitude: coordinates.latitude,
@@ -73,17 +70,17 @@ import CoreLocation
     }
     
     let request = CreatePlanRequest(
+      request_id: requestId,
       title: title,
       penalty: penalty,
       start_time: start_time,
-      location: location,
-      participants: participants)
+      location: location)
     let owner = account.currentUser?.id
     let plan = try await PlanService.shared.createPlan(planRequest: request)
     
     await MainActor.run {
       guard owner == account.currentUser?.id else { return }
-      myPlans.append(plan)
+      if !myPlans.contains(plan) { myPlans.append(plan) }
       ArrivalCheckCoordinator.shared.planChanged(plan, account: owner)
     }
   }
@@ -91,9 +88,11 @@ import CoreLocation
   /// fetch
   func fetchPlans(by status: [Plan.Status] = [.ongoing, .upcoming]) async {
     do {
+      let owner = account.currentUser?.id
       let plans = try await PlanService.shared.fetchPlans(by: status)
       
       await MainActor.run {
+        guard owner == account.currentUser?.id else { return }
         self.myPlans = plans
         ArrivalCheckCoordinator.shared.refresh()
       }
@@ -122,8 +121,7 @@ import CoreLocation
     penaltyContent: String?,
     startTime: Date,
     locationName: String,
-    coordinates: CLLocationCoordinate2D,
-    participants: [Int]?
+    coordinates: CLLocationCoordinate2D
   ) async throws {
     
     let isoFormatter = ISO8601DateFormatter()
@@ -136,8 +134,7 @@ import CoreLocation
         name: locationName,
         latitude: coordinates.latitude,
         longitude: coordinates.longitude
-      ),
-      participants: participants
+      )
     )
     
     let owner = account.currentUser?.id
@@ -150,7 +147,6 @@ import CoreLocation
       }
       ArrivalCheckCoordinator.shared.planChanged(updatedPlan, account: owner)
     }
-    print("Updated Plan Successfully: \(updatedPlan)")
   }
   
   func deletePlan(id: Int) async {
@@ -165,40 +161,6 @@ import CoreLocation
       print("Deleted Plan Successfully: \(id)")
     } catch {
       print("error deleting plan: \(error)")
-    }
-  }
-  
-  func fetchInvites() async {
-    do {
-      let invites = try await PlanService.shared.fetchPlanInvites()
-      
-      await MainActor.run {
-        self.planInvites = invites
-      }
-    } catch {
-      print("error fetching invites: \(error)")
-    }
-  }
-  
-  func acceptInvite(inviteId: Int) async {
-    do {
-      let owner = account.currentUser?.id
-      let invite = try await PlanService.shared.updatePlanInvite(inviteId: inviteId, newStatus: "accepted")
-      await ArrivalCheckCoordinator.shared.planChanged(invite.plan, account: owner)
-      await fetchInvites()
-      print("Accepted a Invite Successfully: \(invite)")
-    } catch {
-      print("error updating invite: \(error)")
-    }
-  }
-  
-  func declineInvite(inviteId: Int) async {
-    do {
-      let invite = try await PlanService.shared.updatePlanInvite(inviteId: inviteId, newStatus: "rejected")
-      await fetchInvites()
-      print("Declined a Invite Successfully: \(invite)")
-    } catch {
-      print("error updating invite: \(error)")
     }
   }
   

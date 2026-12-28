@@ -12,6 +12,7 @@ import PhotosUI
 @Observable class PlanEditorViewModel {
   // ID to hold when editing an existing plan
   let planId: Int?
+  private let requestId = UUID()
   
   // Input fields
   var titleText: String
@@ -19,14 +20,12 @@ import PhotosUI
   var locationNameText: String
   var selectedCoordinates: CLLocationCoordinate2D?
   var penaltyText: String
-  var participants: [User]
   var isLoading: Bool = false
   
   // Errors
   var titleError: String?
   var dateError: String?
   var locationError: String?
-  var participantsError: String?
   var serverError: String?
   
   // flag for creating a plan
@@ -44,7 +43,6 @@ import PhotosUI
         longitude: plan.location.longitude
       )
       self.penaltyText = plan.penalties?.first?.content ?? ""
-      self.participants = plan.participants
     } else {
       self.planId = nil
       self.titleText = ""
@@ -52,7 +50,6 @@ import PhotosUI
       self.locationNameText = ""
       self.selectedCoordinates = nil
       self.penaltyText = ""
-      self.participants = []
     }
   }
   
@@ -62,22 +59,21 @@ import PhotosUI
     onCreate: @escaping @MainActor () -> Void
   ) async {
     
-    guard validatePlanCreateInput() else { return }
+    guard !isLoading, validatePlanCreateInput() else { return }
     guard planId == nil else { return }
     
     isLoading = true
     defer { isLoading = false }
     
-    let participantsIds = participants.map { $0.id }
     
     do {
       try await planManager.createPlan(
+        requestId: requestId,
         title: titleText,
         penaltyContent: penaltyText.isEmpty ? nil : penaltyText,
         start_time: startTime,
         locationName: locationNameText,
-        coordinates: selectedCoordinates!,
-        participants: participantsIds
+        coordinates: selectedCoordinates!
       )
       await onCreate()
     } catch {
@@ -91,24 +87,22 @@ import PhotosUI
     using planManager: PlanManager,
     onSave: @escaping @MainActor () -> Void
   ) async {
-    guard validatePlanCreateInput() else { return }
+    guard !isLoading, validatePlanCreateInput() else { return }
     guard planId != nil else { return }
     
     isLoading = true
     defer { isLoading = false }
     
-    let participantsIds = participants.map { $0.id }
     
     do {
       try await planManager.updatePlan(
         id: planId!,
         title: titleText,
         status: nil,
-        penaltyContent: penaltyText,
+        penaltyContent: penaltyText.isEmpty ? nil : penaltyText,
         startTime: startTime,
         locationName: locationNameText,
-        coordinates: selectedCoordinates!,
-        participants: participantsIds
+        coordinates: selectedCoordinates!
       )
       await onSave()
     } catch {
@@ -122,7 +116,6 @@ import PhotosUI
     titleError = nil
     dateError = nil
     locationError = nil
-    participantsError = nil
     serverError = nil
     
     var isValid = true

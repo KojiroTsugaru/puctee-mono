@@ -83,6 +83,8 @@ struct PlanPenaltyApprovalRequestView: View {
             .font(.system(size: 16, weight: .bold))
         }
         .buttonStyle(CapsuleFillButtonStyle(.red))
+        .disabled(isLoadingPhoto || isSending)
+        .accessibilityIdentifier("penalty.submit")
         
         Button("Cancel") { isPresented.toggle() }
           .font(.system(size: 16))
@@ -99,7 +101,7 @@ struct PlanPenaltyApprovalRequestView: View {
     .alert(isSolo ? "Approved Penalty!" : "Sent approval request!", isPresented: $showSentAlert) {
       Button("OK", role: .cancel) { isPresented = false }
     }
-    .alert("NetWork Error. Try again later", isPresented: $showErrorAlert) {
+    .alert("Couldn’t send proof. Check your photo and connection, then retry.", isPresented: $showErrorAlert) {
       Button("OK", role: .cancel) { }
     }
     .onChange(of: pickerItem) { _, newValue in
@@ -108,15 +110,17 @@ struct PlanPenaltyApprovalRequestView: View {
       Task {
         defer { isLoadingPhoto = false }
         if let data = try? await item.loadTransferable(type: Data.self) {
-          photoData = data
-        }
+          photoData = UIImage(data: data)?.jpegData(compressionQuality: 0.85)
+          if photoData == nil { showErrorAlert = true }
+        } else { showErrorAlert = true }
       }
     }
   }
   
   private func handleSendApproval() {
+    guard !isSending, plan != nil else { return }
+    isSending = true
     Task {
-      isSending = true
       if let planId = plan?.id {
         do {
           let request = PenaltyApprovalRequest(comment: comment, proof_image_data: photoData?.base64EncodedString())

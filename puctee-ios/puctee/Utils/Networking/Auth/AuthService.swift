@@ -10,7 +10,8 @@ enum AuthError: Error {
   case badURL, invalidResponse, serverError(Int), invalidEmailFormat
 }
 
-class AuthService {
+actor AuthService {
+  private var refreshing: (token: String, task: Task<AuthToken, Error>)?
   static let shared = AuthService()
   private init() {}
   
@@ -75,7 +76,7 @@ class AuthService {
       URLQueryItem(name: "username", value: username),
       URLQueryItem(name: "password", value: password)
     ]
-    request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
+    request.httpBody = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
     
     // Request
     let (data, response) = try await URLSession.shared.data(for: request)
@@ -109,7 +110,7 @@ class AuthService {
       URLQueryItem(name: "email", value: email),
       URLQueryItem(name: "password", value: password)
     ]
-    request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
+    request.httpBody = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
     
     // Request
     let (data, response) = try await URLSession.shared.data(for: request)
@@ -196,10 +197,20 @@ class AuthService {
       guard let refreshToken = KeychainHelper.standard.readStr(service: "refreshToken", account: "com.puctee") else {
         throw AuthError.invalidResponse
       }
-      let newToken = try await self.refresh(refreshToken: refreshToken)
-      
-      // Call the logic to save the new token information to Keychain here
-      saveTokens(newToken)
+      if let existing = refreshing, existing.token == refreshToken {
+        _ = try await existing.task.value
+      } else {
+        let task = Task {
+          let token = try await refresh(refreshToken: refreshToken)
+          guard KeychainHelper.standard.readStr(service: "refreshToken", account: "com.puctee") == refreshToken
+            else { throw AuthError.invalidResponse }
+          saveTokens(token)
+          return token
+        }
+        refreshing = (refreshToken, task)
+        defer { if refreshing?.token == refreshToken { refreshing = nil } }
+        _ = try await task.value
+      }
     }
     // Set the latest access token in the header
     if let accessToken = KeychainHelper.standard.readStr(service: "accessToken", account: "com.puctee") {

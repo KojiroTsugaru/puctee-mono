@@ -1,0 +1,492 @@
+"""Multi-account HTTP journeys using the isolated database in conftest."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import pytest_asyncio
+
+from app.api.routers.plans import arrival
+
+pytestmark = pytest.mark.asyncio
+FRIENDS = "/api/friends/friend-invites"
+PLANS = "/api/plans"
+
+
+def bearer(tokens):
+    return {"Authorization": "Bearer " + tokens["access_token"]}
+
+
+async def call(client, actor, method, path, expected=200, **kwargs):
+    response = await client.request(method, path, headers=actor, **kwargs)
+    assert response.status_code == expected, (method, path, response.text)
+    if response.content:
+        return response.json()
+
+
+@pytest_asyncio.fixture
+async def pair(client):
+    actors = []
+    for name in ("alex", "blair"):
+        tokens = await call(client, {}, "POST", "/api/auth/signup", json={
+            "username": name, "display_name": name.title(),
+            "email": f"{name}@example.com", "password": "Testpass1",
+        })
+        actor = bearer(tokens)
+        profile = await call(client, actor, "GET", "/api/users/me")
+        assert profile["username"] == name
+        actors.append((actor, profile["id"]))
+    return actors
+
+
+async def test_email_session(client, registered):
+    tokens = await call(client, {}, "POST", "/api/auth/login/email", data={
+        "email": "test@example.com", "password": "Testpass1",
+    })
+    rotated = await call(client, {}, "POST", "/api/auth/refresh",
+                         json={"refresh_token": tokens["refresh_token"]})
+    actor = bearer(rotated)
+    assert (await call(client, actor, "GET", "/api/users/me"))["username"] == "testuser"
+    payload = {"refresh_token": rotated["refresh_token"]}
+    await call(client, actor, "POST", "/api/auth/logout", json=payload)
+    await call(client, {}, "POST", "/api/auth/refresh", 401, json=payload)
+    await call(client, actor, "GET", "/api/users/me", 401)
+
+
+async def test_friend_lifecycle(client, pair):
+    (a, aid), (b, bid) = pair
+    for decision in ("decline", "accept"):
+        invite = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+        path = f"{FRIENDS}/{invite['id']}/{decision}"
+        await call(client, a, "POST", FRIENDS, 400, json={"receiver_id": bid})
+        await call(client, a, "POST", path, 404)
+        for actor, box in ((a, "sent"), (b, "received")):
+            pending = await call(client, actor, "GET", f"{FRIENDS}/{box}")
+            assert [item["id"] for item in pending] == [invite["id"]]
+        await call(client, b, "POST", path)
+        await call(client, b, "POST", path, 404)
+        for actor, box, other in ((a, "sent", bid), (b, "received", aid)):
+            assert await call(client, actor, "GET", f"{FRIENDS}/{box}") == []
+            friends = await call(client, actor, "GET", "/api/friends/list")
+            assert [f["id"] for f in friends] == ([other] if decision == "accept" else [])
+    await call(client, b, "DELETE", f"/api/friends/{aid}")
+    for actor in (a, b):
+        assert await call(client, actor, "GET", "/api/friends/list") == []
+
+
+async def meetup(client, pair, monkeypatch, decision="accepted", solo=False):
+    (a, aid), (b, bid) = pair
+    start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=1)
+    plan = await call(client, a, "POST", PLANS + "/create", json={
+        "title": "Lunch", "start_time": start.isoformat(),
+        "location": {"name": "Park", "latitude": 0, "longitude": 0},
+        "penalty": {"content": "Coffee"},
+    })
+    path = f"{PLANS}/{plan['id']}"
+    assert [p["id"] for p in plan["participants"]] == [aid]
+    if not solo:
+        invitation = await call(client, a, "PUT", path + "/share", json={"friends_only": False})
+        credential = {"code": invitation["code"]}
+        await call(client, b, "POST", PLANS + "/preview", json=credential)
+        if decision == "accepted":
+            await call(client, b, "POST", path + "/join", json=credential)
+
+    class CheckInClock:
+        @staticmethod
+        def now(tz):
+            return start.astimezone(tz)
+
+    monkeypatch.setattr(arrival, "datetime", CheckInClock)
+    return path
+
+
+async def test_rejected_plan(client, pair, monkeypatch):
+    path = await meetup(client, pair, monkeypatch, "rejected")
+    b, _ = pair[1]
+    await call(client, b, "GET", path, 404)
+    await call(client, b, "POST", path + "/arrival", 403)
+    assert await call(client, b, "GET", PLANS + "/arrival-reminders") == []
+
+
+async def penalty(client, actor, path):
+    return (await call(client, actor, "GET", path + "/me/penalty-status"))["penalty_status"]
+
+
+@pytest_asyncio.fixture
+async def pending(client, pair, monkeypatch):
+    path = await meetup(client, pair, monkeypatch)
+    (a, aid), (b, bid) = pair
+    plan = await call(client, b, "GET", path)
+    assert {p["id"] for p in plan["participants"]} == {aid, bid}
+    for actor, lat, arrived in ((a, 0, True), (b, 1, False)):
+        result = await call(client, actor, "POST", path + "/arrival",
+                            json={"latitude": lat, "longitude": 0})
+        assert result["is_arrived"] is arrived
+        assert await call(client, actor, "POST", path + "/arrival") == result
+        stats = await call(client, actor, "GET", "/api/users/me/trust-stats")
+        assert (stats["total_plans"], stats["late_plans"]) == (1, int(not arrived))
+        assert await penalty(client, actor, path) == ("none" if arrived else "required")
+    submit = path + "/penalty-approval-request"
+    await call(client, a, "POST", submit, 400, json={})
+    request = await call(client, b, "POST", submit, json={"comment": "Coffee delivered"})
+    assert request["status"] == "pending"
+    assert await penalty(client, b, path) == "pendingApproval"
+    await call(client, b, "POST", submit, 400, json={})
+    reviews = await call(client, a, "GET", submit + "s")
+    assert reviews[0]["penalty_name"] == "Coffee"
+    assert [(r["id"], r["comment"]) for r in reviews] == [(request["id"], "Coffee delivered")]
+    return path, request["id"]
+
+
+async def test_decline_and_resubmit(client, pair, pending):
+    path, rid = pending
+    (a, _), (b, _) = pair
+    decline = f"{path}/penalty-decline/{rid}"
+    await call(client, a, "POST", decline)
+    assert await penalty(client, b, path) == "required"
+    await call(client, a, "POST", decline, 400)
+    retry = await call(client, b, "POST", path + "/penalty-approval-request", json={})
+    assert retry["id"] != rid and retry["status"] == "pending"
+
+
+async def test_peer_approval(client, pair, pending):
+    path, rid = pending
+    (a, aid), (b, _) = pair
+    approve = f"{path}/penalty-approval/{rid}"
+    await call(client, b, "POST", approve, 403)
+    await call(client, b, "POST", f"{path}/penalty-decline/{rid}", 403)
+    review = await call(client, a, "POST", approve)
+    assert review["status"] == "approved" and review["approver_user_id"] == aid
+    assert await penalty(client, b, path) == "completed"
+    await call(client, a, "POST", approve, 400)
+
+
+async def test_solo_completion(client, pair, monkeypatch):
+    path = await meetup(client, pair, monkeypatch, solo=True)
+    a, _ = pair[0]
+    await call(client, a, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    assert await penalty(client, a, path) == "required"
+    review = await call(client, a, "POST", path + "/penalty-approval-request-solo", json={})
+    assert review["status"] == "approved"
+    assert await penalty(client, a, path) == "completed"
+
+
+async def test_report_and_block(client, pair):
+    (a, aid), (b, bid) = pair
+    base = "/api/moderation"
+    report = {"reported_user_id": bid, "content_type": "user_profile",
+              "content_id": bid, "reason": "spam"}
+    created = await call(client, a, "POST", base + "/reports", 201, json=report)
+    assert created["status"] == "pending"
+    await call(client, a, "POST", base + "/reports", 400, json=report)
+    history = base + "/reports/my-reports"
+    assert [r["id"] for r in await call(client, a, "GET", history)] == [created["id"]]
+    assert await call(client, b, "GET", history) == []
+    block = base + "/block"
+    await call(client, a, "POST", block, 400, json={"blocked_user_id": aid})
+    await call(client, a, "POST", block, 201, json={"blocked_user_id": bid})
+    await call(client, a, "POST", block, 400, json={"blocked_user_id": bid})
+    users = await call(client, a, "GET", base + "/blocked-users")
+    assert [user["id"] for user in users] == [bid]
+    await call(client, a, "DELETE", f"{block}/{bid}", 204)
+    assert await call(client, a, "GET", base + "/blocked-users") == []
+
+
+async def share(client, pair):
+    a, _ = pair[0]
+    plan = await call(client, a, "POST", PLANS + "/create", json={
+        "title": "Lunch", "start_time": (datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),
+        "location": {"name": "Park", "latitude": 0, "longitude": 0},
+    })
+    path = f"{PLANS}/{plan['id']}"
+    return path, await call(client, a, "GET", path + "/share")
+
+
+async def absent(client, actor, path):
+    await call(client, actor, "GET", path, 404)
+    await call(client, actor, "POST", path + "/arrival", 403)
+    assert await call(client, actor, "GET", PLANS + "/arrival-reminders") == []
+
+
+@pytest.mark.parametrize("key", ["token", "code"])
+async def test_J01_J02_J04_friendship(client, pair, key):
+    (a, aid), (b, bid) = pair
+    path, invite = await share(client, pair)
+    assert invite["friends_only"]
+    data = {key: invite[key]}
+    preview = PLANS + "/preview"
+    await call(client, {}, "POST", preview, 401, json=data)
+    for decision in ["decline", "accept"]:
+        await call(client, b, "POST", path + "/join", 403, json=data)
+        request = await call(client, b, "POST", FRIENDS, json={"receiver_id": aid})
+        await call(client, b, "POST", path + "/join", 403, json=data)
+        await call(client, a, "POST", f"{FRIENDS}/{request['id']}/{decision}")
+    assert (await call(client, b, "POST", preview, json=data))["title"] == "Lunch"
+    await absent(client, b, path)
+    await call(client, a, "DELETE", f"/api/friends/{bid}")
+    await call(client, b, "POST", path + "/join", 403, json=data)
+    await absent(client, b, path)
+    request = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+    await call(client, b, "POST", f"{FRIENDS}/{request['id']}/accept")
+    await call(client, b, "POST", path + "/join", json=data)
+    await call(client, a, "DELETE", f"/api/friends/{bid}")
+    await call(client, b, "GET", path)
+
+
+@pytest.mark.parametrize("key", ["token", "code"])
+async def test_J03_J05_J07_J08_management(client, pair, key):
+    (a, aid), (b, bid) = pair
+    path, invite = await share(client, pair)
+    settings = path + "/share"
+    data = {key: invite[key]}
+    await call(client, a, "PUT", settings, json={"friends_only": False})
+    await call(client, b, "POST", PLANS + "/preview", json=data)
+    await call(client, a, "PUT", settings, json={"friends_only": True})
+    await call(client, b, "POST", path + "/join", 403, json=data)
+    await absent(client, b, path)
+    await call(client, a, "PUT", settings, json={"friends_only": False})
+    for _ in range(2):
+        await call(client, b, "POST", path + "/join", json=data)
+    for actor in (a, b):
+        assert sorted(p["id"] for p in (await call(client, actor, "GET", path))["participants"]) == sorted([aid, bid])
+        assert len(await call(client, actor, "GET", PLANS + "/arrival-reminders")) == 1
+    for edit in ({"friends_only": True}, {"action": "regenerate"}, {"action": "revoke"}):
+        await call(client, b, "PUT", settings, 403, json=edit)
+    await call(client, b, "DELETE", path, 403)
+    await call(client, b, "DELETE", path + "/leave", 204)
+    await absent(client, b, path)
+    await call(client, b, "POST", path + "/join", json=data)
+    await call(client, a, "DELETE", f"{path}/members/{bid}", 204)
+    await call(client, b, "POST", path + "/join", 403, json=data)
+    await absent(client, b, path)
+    new = await call(client, a, "PUT", settings, json={"action": "regenerate"})
+    await call(client, b, "POST", path + "/join", 404, json=data)
+    data = {key: new[key]}
+    await call(client, b, "POST", path + "/join", json=data)
+    await call(client, a, "PUT", settings, json={"action": "revoke"})
+    await call(client, b, "POST", path + "/join", 404, json=data)
+    await call(client, b, "GET", path)
+
+
+@pytest.mark.parametrize("key", ["token", "code"])
+async def test_J06_expiry(client, pair, key, monkeypatch):
+    (a, _), (b, _) = pair
+    path, invite = await share(client, pair)
+    other, _ = await share(client, pair)
+    data = {key: invite[key]}
+    await call(client, b, "POST", other + "/join", 404, json=data)
+    await call(client, b, "POST", path + "/join", 422, json={})
+    await call(client, b, "POST", path + "/join", 422, json={key: "!"})
+    await call(client, a, "PUT", path + "/share", json={"friends_only": False})
+    start = datetime.fromisoformat((await call(client, a, "GET", path))["start_time"])
+    monkeypatch.setattr("app.api.routers.plans.participation.now", lambda: start)
+    await call(client, b, "POST", path + "/join", 410, json=data)
+    await absent(client, b, path)
+    monkeypatch.setattr("app.api.routers.plans.participation.now", lambda: start - timedelta(seconds=1))
+    await call(client, b, "POST", path + "/join", json=data)
+    await call(client, a, "DELETE", path, 204)
+    await call(client, b, "POST", path + "/join", 404, json=data)
+
+
+@pytest.mark.parametrize("key", ["token", "code"])
+@pytest.mark.parametrize("reverse", [True, False])
+async def test_J04_M02_block(client, pair, key, reverse):
+    (a, aid), (b, bid) = pair
+    path, invite = await share(client, pair)
+    req = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+    await call(client, b, "POST", f"{FRIENDS}/{req['id']}/accept")
+    await call(client, b if reverse else a, "POST", "/api/moderation/block", 201,
+               json={"blocked_user_id": aid if reverse else bid})
+    for restricted in (True, False):
+        await call(client, a, "PUT", path + "/share", json={"friends_only": restricted})
+        await call(client, b, "POST", path + "/join", 403, json={key: invite[key]})
+        await absent(client, b, path)
+
+
+async def test_J09_retired(client, pair):
+    (a, _), (_, bid) = pair
+    data = {"title": "Lunch", "start_time": (datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),
+            "location": {"name": "Park", "latitude": 0, "longitude": 0}, "participants": [bid]}
+    plan = await call(client, a, "POST", PLANS + "/create", json=data)
+    assert "invites" not in plan
+    assert "invites" not in await call(client, a, "PUT", f"{PLANS}/{plan['id']}", json=data)
+    await call(client, a, "GET", PLANS + "/invites/list", 404)
+    await call(client, a, "PUT", PLANS + "/invites/1?status=accepted", 404)
+
+
+async def test_F05_landing(client):
+    response = await client.get("/invite")
+    assert response.status_code == 200
+    assert "puctee://invite#" in response.text
+    assert "your-app-id" not in response.text
+
+
+async def test_A04_password(client):
+    for password in ("Abcdef1", "ABCDEFG1", "abcdefg1", "Abcdefgh", "Abcdefg1"):
+        await call(client, {}, "POST", "/api/auth/signup", 200 if password == "Abcdefg1" else 422,
+                   json=dict(username="case", display_name="Case", email="case@example.com", password=password))
+
+
+async def test_P05_failed_proof(client, pair, monkeypatch):
+    from io import BytesIO
+    from base64 import b64encode
+    from PIL import Image
+    from unittest.mock import AsyncMock
+    from app.api.routers.plans.penalty import penalty_requests
+    path = await meetup(client, pair, monkeypatch)
+    (a, _), (b, _) = pair
+    await call(client, b, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    submit = path + "/penalty-approval-request"
+    image = BytesIO()
+    Image.new("RGB", (2, 2)).save(image, "PNG")
+    data = {"comment": "Coffee", "proof_image_data": b64encode(image.getvalue()).decode()}
+    upload = AsyncMock(side_effect=[TimeoutError(), "https://example.com/proof.jpg"])
+    monkeypatch.setattr(penalty_requests, "upload_proof_image", upload)
+    await call(client, b, "POST", submit, 400, json={"proof_image_data": "!"})
+    await call(client, b, "POST", submit, 503, json=data)
+    assert await penalty(client, b, path) == "required"
+    assert await call(client, a, "GET", submit + "s") == []
+    result = await call(client, b, "POST", submit, json=data)
+    assert result["proof_image_url"] == "https://example.com/proof.jpg"
+    assert len(await call(client, a, "GET", submit + "s")) == 1
+
+
+async def test_N03_notifications(client, pair):
+    (a, aid), (b, _) = pair
+    path = "/api/notifications/notifications"
+    ids = [(await call(client, a, "POST", path, json=dict(
+        title="Test", content=str(i), user_id=aid)))["id"] for i in range(2)]
+    for actor, count in [(b, 0), (a, 2)]:
+        assert len(await call(client, actor, "GET", path)) == count
+        assert (await call(client, actor, "GET", path + "/unread-count"))["unread_count"] == count
+    item = f"{path}/{ids[0]}"
+    await call(client, b, "PUT", item + "/read", 404)
+    await call(client, a, "PUT", item + "/read")
+    assert (await call(client, a, "GET", path + "/unread-count"))["unread_count"] == 1
+    await call(client, a, "PUT", path + "/read-all")
+    assert all(n["is_read"] for n in await call(client, a, "GET", path))
+    await call(client, b, "DELETE", item, 404)
+    await call(client, a, "DELETE", item)
+    await call(client, a, "DELETE", item, 404)
+
+
+async def test_G02_G04_G06_G07(client, pair):
+    (a, _), (b, _) = pair
+    data = dict(title="Lunch", start_time=(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),
+                location=dict(name="Park", latitude=0, longitude=0))
+    for edit in (dict(title="  "), dict(location={}), dict(location=dict(data["location"], name=" ")),
+                 dict(start_time="2020-01-01T00:00:00Z")):
+        await call(client, a, "POST", PLANS + "/create", 422, json=data | edit)
+    assert not await call(client, a, "POST", PLANS + "/list", json={})
+    path, invite = await share(client, pair)
+    for value in ("Coffee", "Tea", None):
+        await call(client, a, "PUT", path, json=data | dict(penalty={"content": value} if value else None))
+        plan = await call(client, a, "GET", path)
+        assert [p["content"] for p in plan["penalties"]] == ([value] if value else [])
+    await call(client, a, "PUT", path, json=data | dict(status="cancelled"))
+    await call(client, b, "POST", path + "/join", 410, json={"code": invite["code"]})
+    assert not await call(client, a, "GET", PLANS + "/arrival-reminders")
+
+
+async def test_A09_host_deletes_account(client, pair, monkeypatch):
+    (a, _), (b, _) = pair
+    path = await meetup(client, pair, monkeypatch)
+    await call(client, a, "DELETE", "/api/users/me")
+    await call(client, {}, "POST", "/api/auth/login/email", 401, data={
+        "email": "alex@example.com", "password": "Testpass1"})
+    await call(client, b, "GET", "/api/users/me")
+    await call(client, b, "GET", path, 404)
+    await call(client, b, "POST", path + "/arrival", 404)
+    assert await call(client, b, "GET", PLANS + "/arrival-reminders") == []
+
+
+async def test_X01_create_retry(client, pair):
+    from uuid import uuid4
+    (a, _), (b, _) = pair
+    data = dict(title="Lunch", start_time=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),
+                location=dict(name="Park", latitude=0, longitude=0), request_id=str(uuid4()))
+    plan = await call(client, a, "POST", PLANS + "/create", json=data)
+    retry = await call(client, a, "POST", PLANS + "/create", json=data)
+    assert retry["id"] == plan["id"]
+    assert len(await call(client, a, "GET", PLANS + "/arrival-reminders")) == 1
+    other = await call(client, b, "POST", PLANS + "/create", json=data)
+    assert other["id"] != retry["id"]
+
+
+async def test_R06_streak(client, pair, monkeypatch):
+    actor = pair[0][0]
+    for index, latitude in enumerate((0, 0, 1, 0), start=1):
+        path = await meetup(client, pair, monkeypatch, solo=True)
+        result = await call(client, actor, "POST", path + "/arrival", json=dict(latitude=latitude, longitude=0))
+        stats = await call(client, actor, "GET", "/api/users/me/trust-stats")
+        assert stats["trust_level"] == result["new_trust_level"]
+        assert stats["total_plans"] == index
+    assert (stats["late_plans"], stats["on_time_streak"], stats["best_on_time_streak"]) == (1, 1, 2)
+
+
+async def test_F01_F04_M02(client, pair):
+    (a, aid), (b, bid) = pair
+    await call(client, a, "POST", FRIENDS, 400, json={"receiver_id": aid})
+    for query in ("blair", "lai"):
+        rows = await call(client, a, "GET", "/api/users/filter", params={"query": query})
+        assert [row["id"] for row in rows] == [bid]
+    req = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+    await call(client, b, "POST", FRIENDS, 400, json={"receiver_id": aid})
+    await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    await call(client, b, "POST", f"{FRIENDS}/{req['id']}/accept", 404)
+    for actor, target, query in ((a, bid, "blair"), (b, aid, "alex")):
+        await call(client, actor, "POST", FRIENDS, 403, json={"receiver_id": target})
+        assert not await call(client, actor, "GET", "/api/users/filter", params={"query": query})
+
+
+async def test_P06_P07_M01(client, pair, pending):
+    (a, aid), (b, bid) = pair
+    path, rid = pending
+    outsider = bearer(await call(client, {}, "POST", "/api/auth/signup", json=dict(
+        username="casey", email="casey@example.com", display_name="Casey", password="Password1")))
+    for actor in (a, b):
+        request = await call(client, actor, "GET", f"{PLANS}/penalty-approval-requests/{rid}")
+        assert request["penalty_name"] == "Coffee" and request["penalty_user_id"] == bid
+    other, _ = await share(client, pair)
+    for action in ("approval", "decline"):
+        await call(client, outsider, "POST", f"{path}/penalty-{action}/{rid}", 403)
+        await call(client, a, "POST", f"{other}/penalty-{action}/{rid}", 404)
+    for kind, item, actor, author in (("plan", int(path.split("/")[-1]), b, a), ("penalty_request", rid, a, b)):
+        report = dict(content_type=kind, content_id=item, reason="other", description="Fixture")
+        await call(client, author, "POST", "/api/moderation/reports", 400, json=report)
+        await call(client, actor, "POST", "/api/moderation/reports", 201, json=report)
+
+
+async def test_A03_M03_invalid_identity(client, pair):
+    base = dict(username="casey", email="casey@example.com", display_name="Casey", password="Password1")
+    for fields, code in (({"username": ""}, 422), ({"email": "alex@example.com"}, 400),
+                         ({"email": "no-at-sign"}, 422), ({"username": "alex"}, 400)):
+        await call(client, {}, "POST", "/api/auth/signup", code, json=base | fields)
+    actor = pair[0][0]
+    await call(client, actor, "PUT", "/api/users/me", 422, json={"display_name": "shit"})
+    assert (await call(client, actor, "GET", "/api/users/me"))["display_name"] == "Alex"
+
+
+@pytest.mark.parametrize("method", ["token", "code"])
+async def test_J02_J04_friend_of_guest_and_block_after_join(client, pair, method):
+    (host, host_id), (guest, guest_id) = pair
+    third = bearer(await call(client, {}, "POST", "/api/auth/signup", json=dict(
+        username="casey", email="casey@example.com", display_name="Casey", password="Password1")))
+    third_id = (await call(client, third, "GET", "/api/users/me"))["id"]
+
+    async def befriend(sender, receiver, receiver_id):
+        request = await call(client, sender, "POST", FRIENDS, json={"receiver_id": receiver_id})
+        await call(client, receiver, "POST", f"{FRIENDS}/{request['id']}/accept")
+
+    await befriend(guest, host, host_id)
+    await befriend(guest, third, third_id)
+    path, settings = await share(client, pair)
+    data = {method: settings[method]}
+    await call(client, guest, "POST", path + "/join", json=data)
+    await call(client, third, "POST", path + "/join", 403, json=data)
+    await absent(client, third, path)
+    await befriend(third, host, host_id)
+    await call(client, third, "POST", path + "/join", json=data)
+    await call(client, host, "POST", "/api/moderation/block", 201, json={"blocked_user_id": guest_id})
+    for actor in (guest, host, third):
+        plan = await call(client, actor, "GET", path)
+        assert {p["id"] for p in plan["participants"]} == {host_id, guest_id, third_id}
+        assert len(await call(client, actor, "GET", PLANS + "/arrival-reminders")) == 1

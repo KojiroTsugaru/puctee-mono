@@ -17,6 +17,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: puctee-backend/requirements*.txt
+      - name: Install journey server dependencies
+        run: python -m pip install -r ../puctee-backend/requirements-dev.txt
       - name: Configure simulator fixtures
         run: |
           python3 configure.py <<'JSON'
@@ -25,7 +32,7 @@ jobs:
             "production": {"project":"tfpaghmrfsmdllfajdfu","key":"sb_publishable_zyxwvutsrqponmlkjihgf"}
           }
           JSON
-      - name: Run unit tests and build Release
+      - name: Run unit and onboarding tests and build Release
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -34,4 +41,13 @@ jobs:
                      if d["name"].startswith("iPhone") and d["isAvailable"]))')
           options=(-project puctee.xcodeproj -scheme puctee -destination "platform=iOS Simulator,id=$device" -disableAutomaticPackageResolution)
           xcodebuild "${options[@]}" -only-testing:pucteeTests test
+          (cd ../puctee-backend && exec python -m scripts.journey_server) &
+          server=$!
+          trap 'kill -TERM "$server" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/ready
+          kill -0 "$server"
+          xcodebuild "${options[@]}" -parallel-testing-enabled NO \
+            -only-testing:pucteeUITests/SignedInJourneys \
+            -only-testing:pucteeUITests/pucteeUITests/testSignupRequiresName \
+            -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled test
           xcodebuild "${options[@]}" -configuration Release build

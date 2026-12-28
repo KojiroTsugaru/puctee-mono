@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 2080" width="960" height="2080" role="img" aria-labelledby="title desc">
+<title id="title">Puctee · From signup to penalty review</title>
+<desc id="desc">A host and guest become friends and schedule a meetup. Every check-in requires confirmation, whether the app is active at the start, opened directly or opened from a reminder. Staying away for 60 seconds counts as missed. A declined request can be resubmitted. Peer approval completes the penalty.</desc>
+<defs><marker id="arrow0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425872"/></marker><marker id="arrow1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#087965"/></marker><marker id="arrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#a54120"/></marker></defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;fill:#162d46;font-size:17px;font-weight:550;text-anchor:middle}.phase{font-size:15px;letter-spacing:1.5px;font-weight:700;fill:#38587b;text-anchor:start}.label{font-size:15px;font-weight:650;paint-order:stroke;stroke:#f6f9fc;stroke-width:6px;stroke-linejoin:round}</style>
+<rect width="960" height="2080" fill="#f6f9fc"/>
+<text x="36" y="47" style="font-size:30px;font-weight:750;text-anchor:start">Puctee  /  Meetup journey</text>
+<text x="36" y="77" style="text-anchor:start;fill:#48617a">A hosts · B joins · C stays outside the plan</text>
+<text x="36" y="122" class="phase">01   ACCOUNT   /   A01–A10</text>
+<rect x="67" y="145" width="246" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="190" y="181">Sign up</text>
+<rect x="647" y="145" width="246" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="770" y="181">Log in</text>
+<rect x="357" y="145" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="480" y="181">Open home</text>
+<path d="M313 175H357" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M647 175H603" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="36" y="244" class="phase">02   FRIENDS   /   F01–F04</text>
+<rect x="357" y="250" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="480" y="286">A sends a friend request</text>
+<path d="M480 205V250" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M336 390l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="480" y="396">B accepts?</text>
+<path d="M480 310V344" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="67" y="360" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="190" y="396">No friendship</text>
+<path d="M336 390H313" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="320" y="377" class="label" style="fill:#425872">No</text>
+<path d="M190 360V280H357" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="273" y="269" class="label" style="fill:#425872">Invite again</text>
+<rect x="647" y="360" width="246" height="60" rx="14" fill="#dcf5ed" stroke="#259982" stroke-width="1.6"/><text x="770" y="385.5">Both see each other</text>
+<text x="770" y="406.5">as friends</text>
+<path d="M624 390H647" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow1)"/>
+<text x="637" y="377" class="label" style="fill:#087965">Yes</text>
+<text x="36" y="476" class="phase">03   PLANS   /   G01–G08, J01–J09</text>
+<rect x="357" y="495" width="246" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="480" y="520.5">A creates Lunch with</text>
+<text x="480" y="541.5">Coffee as the penalty</text>
+<path d="M770 420V458H480V495" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow1)"/>
+<rect x="67" y="495" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="190" y="531">Solo plan</text>
+<path d="M357 525H313" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="647" y="495" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="770" y="531">A shares a link or code</text>
+<path d="M603 525H647" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M626 633l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="770" y="639">B taps Join?</text>
+<path d="M770 555V587" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="357" y="603" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="480" y="639">B stays outside the plan</text>
+<path d="M626 633H603" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="615" y="620" class="label" style="fill:#425872">No</text>
+<rect x="647" y="715" width="246" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="770" y="740.5">A and B can share</text>
+<text x="770" y="761.5">location before start</text>
+<path d="M770 679V715" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow1)"/>
+<text x="792" y="703" class="label" style="fill:#087965">Yes</text>
+<text x="36" y="706" class="phase">04   CHECK-IN TARGET   /   R07–R12</text>
+<path d="M336 805l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="480" y="811">App active at start?</text>
+<path d="M190 555V670H22V805H336" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M770 775V805H624" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M480 851V870H130V899" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="310" y="870" class="label" style="fill:#425872">Yes</text>
+<path d="M480 870H598V899" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="539" y="870" class="label" style="fill:#425872">No</text>
+<rect x="24" y="899" width="212" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="130" y="935">Foreground</text>
+<rect x="256" y="899" width="680" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="598" y="935">Away at start · 60 seconds to check in</text>
+<path d="M130 959V1005" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M598 980H362V1005" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M598 959V1005" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M598 980H830V1005" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="24" y="1005" width="212" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="130" y="1030.5">R08 · In app</text>
+<text x="130" y="1051.5">Show modal at start</text>
+<rect x="256" y="1005" width="212" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="362" y="1030.5">R09 · Open directly</text>
+<text x="362" y="1051.5">Show modal on open</text>
+<rect x="492" y="1005" width="212" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="598" y="1030.5">R07 · Tap notification</text>
+<text x="598" y="1051.5">Open app → modal</text>
+<rect x="724" y="1005" width="212" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="830" y="1030.5">R10 · Stay away</text>
+<text x="830" y="1051.5">No check-in for 60 s</text>
+<path d="M362 1065V1090" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M598 1065V1090H480" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"/>
+<path d="M336 1160l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="480" y="1166">Check in now?</text>
+<path d="M336 1160H230V1220" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow1)"/>
+<text x="279" y="1149" class="label" style="fill:#087965">Yes</text>
+<path d="M624 1160H730V1220" fill="none" stroke="#a54120" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow2)"/>
+<text x="683" y="1149" class="label" style="fill:#a54120">No / expires</text>
+<path d="M130 1065V1090H480V1114" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<path d="M830 1065V1220" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="52" y="1220" width="276" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="190" y="1245.5">Send location to API</text>
+<text x="190" y="1266.5">One check-in per person</text>
+<rect x="632" y="1220" width="276" height="60" rx="14" fill="#fff0e7" stroke="#d27649" stroke-width="1.6"/><text x="770" y="1245.5">No submission by 60 s</text>
+<text x="770" y="1266.5">Server records a miss</text>
+<path d="M328 1250H632" fill="none" stroke="#a54120" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow2)"/>
+<text x="480" y="1240" class="label" style="fill:#a54120">No valid request in time</text>
+<path d="M190 1280V1360H336" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="257" y="1349" class="label" style="fill:#425872">In time</text>
+<path d="M336 1360l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="480" y="1366">Within 100 m?</text>
+<path d="M480 1406V1430H190V1463" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow1)"/>
+<text x="324" y="1430" class="label" style="fill:#087965">Yes</text>
+<path d="M480 1430H700V1463" fill="none" stroke="#a54120" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow2)"/>
+<text x="564" y="1430" class="label" style="fill:#a54120">No · late</text>
+<path d="M770 1280V1463" fill="none" stroke="#a54120" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow2)"/>
+<g transform="translate(0 570)"><rect x="67" y="893" width="246" height="60" rx="14" fill="#dcf5ed" stroke="#259982" stroke-width="1.6"/><text x="190" y="918.5">On time · update trust</text>
+<text x="190" y="939.5">No penalty</text>
+<rect x="647" y="893" width="246" height="60" rx="14" fill="#fff0e7" stroke="#d27649" stroke-width="1.6"/><text x="770" y="918.5">Late or missed · update</text>
+<text x="770" y="939.5">trust once · Coffee due</text>
+<text x="36" y="990" class="phase">05   PENALTIES   /   P01–P08</text>
+<path d="M336 1042l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="480" y="1048">Solo plan?</text>
+<path d="M770 953V1042H624" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="67" y="1012" width="246" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="190" y="1037.5">Submit for automatic</text>
+<text x="190" y="1058.5">approval</text>
+<path d="M336 1042H313" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="324" y="1028" class="label" style="fill:#425872">Yes</text>
+<rect x="357" y="1127" width="246" height="60" rx="14" fill="#e4edff" stroke="#6385c6" stroke-width="1.6"/><text x="480" y="1152.5">Submit comment or proof</text>
+<text x="480" y="1173.5">Review pending</text>
+<path d="M480 1088V1127" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="503" y="1111" class="label" style="fill:#425872">No</text>
+<path d="M336 1274l144 -46 144 46 -144 46Z" fill="#fff5ce" stroke="#b48b25" stroke-width="1.7"/><text x="480" y="1280">Peer approves?</text>
+<path d="M480 1187V1228" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<rect x="647" y="1244" width="246" height="60" rx="14" fill="#fff" stroke="#8ea6bf" stroke-width="1.6"/><text x="770" y="1280">Declined · penalty due</text>
+<path d="M624 1274H647" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="636" y="1261" class="label" style="fill:#425872">No</text>
+<path d="M770 1244V1157H603" fill="none" stroke="#425872" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow0)"/>
+<text x="690" y="1145" class="label" style="fill:#425872">Resubmit</text>
+<rect x="357" y="1370" width="246" height="60" rx="14" fill="#dcf5ed" stroke="#259982" stroke-width="1.6"/><text x="480" y="1406">Penalty completed</text>
+<path d="M190 1072V1400H357" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round"  marker-end="url(#arrow1)"/>
+<path d="M480 1320V1370" fill="none" stroke="#087965" stroke-width="2.1" stroke-linejoin="round" marker-end="url(#arrow1)"/>
+<text x="400" y="1351" class="label" style="fill:#087965">Yes · P02</text>
+<text x="480" y="1480" style="fill:#48617a;font-size:16px">Also test notifications, account privacy, moderation and recovery across these steps.</text>
+</g></svg>

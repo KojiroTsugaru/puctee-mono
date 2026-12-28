@@ -38,29 +38,28 @@ actor PlanService {
   
   /// Fetch a Plan by specifying its Status
   func fetchPlans(by status: [Plan.Status]) async throws -> [Plan] {
-    // Build the JSON body
-    let body: [String: Any] = [
-      "skip": 0,
-      "limit": 20,
-      "plan_status": status.map { $0.rawValue }
-    ]
-    let urlString = "\(Env.API.baseURL)plans/list"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
+    guard let url = URL(string: Env.API.baseURL + "plans/list") else { throw AuthError.badURL }
+    var plans: [Plan] = []
+    var seen = Set<Int>()
+    var offset = 0
+    let size = 50
+    while !Task.isCancelled {
+      var request = URLRequest(url: url)
+      request.httpMethod = "POST"
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: [
+        "skip": offset, "limit": size, "plan_status": status.map(\.rawValue)
+      ])
+      let (data, _) = try await APIClient.shared.request(for: request)
+      let rows = try SnakeCaseJSONDecoder().decode([PlanResponse].self, from: data)
+      let fresh = rows.filter { seen.insert($0.id).inserted }
+      plans.append(contentsOf: fresh.map(Plan.init(from:)))
+      if rows.count < size || fresh.isEmpty { return plans }
+      offset += rows.count
     }
-    let jsonData = try JSONSerialization.data(withJSONObject: body)
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = jsonData
-    
-    let (data, _) = try await APIClient.shared.request(for: request)
-    let result = try SnakeCaseJSONDecoder().decode([PlanResponse].self, from: data)
-    let plans = result.map(Plan.init(from:))
-    return plans
+    throw CancellationError()
   }
-  
+
   /// Fetch a Plan by specifying its id
   func fetchPlan(id: Int) async throws -> Plan {
     // Build query parameters
@@ -103,9 +102,12 @@ actor PlanService {
       throw AuthError.badURL
     }
     
-    let body = try? JSONEncoder().encode(updateRequest)
-    let (data, _) = try await APIClient.shared.request(url: url, method: "PUT", body: body)
-    
+    var request = URLRequest(url: url)
+    request.httpMethod = "PUT"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try encoder.encode(updateRequest)
+    let (data, _) = try await APIClient.shared.request(for: request)
+
     // 6. Decode the response
     let response = try SnakeCaseJSONDecoder().decode(PlanResponse.self, from: data)
     let updatedPlan = Plan(from: response)
@@ -123,43 +125,6 @@ actor PlanService {
     let (_, _) = try await APIClient.shared.request(url: url, method: "DELETE")
   }
   
-  /// Fetch only planInvites with "pending" status
-  func fetchPlanInvites() async throws -> [PlanInvite] {
-    let urlString = Env.API.baseURL + "plans/invites/list"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    
-    let response = try SnakeCaseJSONDecoder().decode([PlanInviteResponse].self, from: data)
-    return response.map { PlanInvite.init(from: $0) }
-  }
-  
-  /// Fetch PlanInvite by specifying Status
-  /// If Status is not specified, it will default to returning only PlanInvites with "pending" status.
-  func updatePlanInvite(inviteId: Int, newStatus: String) async throws -> PlanInvite {
-    let urlString = Env.API.baseURL + "plans/invites/\(inviteId)"
-    guard var comps = URLComponents(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    comps.queryItems = [
-      URLQueryItem(name: "status", value: newStatus)
-    ]
-    guard let url = comps.url else {
-      throw AuthError.badURL
-    }
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "PUT"
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-    
-    let (data, _) = try await APIClient.shared.request(for: request)
-    
-    let response = try SnakeCaseJSONDecoder().decode(PlanInviteResponse.self, from: data)
-    return PlanInvite(from: response)
-  }
 }
 
 // MARK: Penalty

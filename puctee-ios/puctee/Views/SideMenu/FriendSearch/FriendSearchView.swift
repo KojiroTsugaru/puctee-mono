@@ -37,19 +37,17 @@ struct FriendSearchView: View {
           .listRowBackground(Color.clear)
       }
     })
-    .onChange(of: query) { _, newQuery in
-      Task {
-        if newQuery.isEmpty {
-          // Clear search results if search query is empty
-          searchResults = []
-        } else {
-          do {
-            searchResults = try await UserService.shared.searchUsers(query: newQuery)
-          } catch {
-            print("SearchUsers error: \(error)")
-            searchResults = []
-          }
-        }
+    .task(id: query) {
+      let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      searchResults = []
+      guard !value.isEmpty else { return }
+      do {
+        try await Task.sleep(for: .milliseconds(200))
+        let results = try await UserService.shared.searchUsers(query: value)
+        guard !Task.isCancelled else { return }
+        searchResults = results
+      } catch {
+        if !Task.isCancelled { searchResults = [] }
       }
     }
   }

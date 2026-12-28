@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.routers.plans.arrival import reminders
 from app.db.base import Base
-from app.models import Location, Plan, PlanInvite, User, UserTrustStats, plan_participants
+from app.models import Location, Penalty, Plan, PlanInvite, User, UserTrustStats, plan_participants
 from app.schemas import LocationCheck
 from app.services.arrival import arrival_service as service
 from app.services.arrival.missed_arrival_worker import sweep
@@ -36,8 +36,10 @@ async def sessions():
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with factory.begin() as db:
-            users = [User(id=i, username=str(i), display_name=str(i), email=f"u{i}@example.com", trust_stats=[UserTrustStats()]) for i in (1, 2)]
-            db.add(Plan(title="Lunch", start_time=START, participants=users,
+            users = [User(username=str(i), display_name=str(i), email=f"u{i}@example.com", trust_stats=[UserTrustStats()]) for i in (1, 2)]
+            db.add_all(users)
+            await db.flush()
+            db.add(Plan(title="Lunch", start_time=START, participants=users, penalties=[Penalty(content="Coffee", user_id=1)],
                         locations=[Location(name="Cafe", user_id=1, latitude=0, longitude=0)]))
         yield factory
     finally:
@@ -128,12 +130,12 @@ async def test_reminder_lifecycle(sessions):
             created = await client.post("create", json={
                 "title": "Park", "start_time": (START + timedelta(days=1)).isoformat(),
                 "location": {"name": "Park", "latitude": 0, "longitude": 0},
-                "participants": [2], "penalty": {"content": "Coffee"},
+                "penalty": {"content": "Coffee"},
             })
             assert created.is_success, created.text
             plan = created.json()
             pid = plan["id"]
-            invite = plan["invites"][0]["id"]
+            invite = (await client.put(f"{pid}/share", json={"friends_only": False})).json()
 
             async def snapshot():
                 return [r for r in (await client.get("arrival-reminders")).json() if r["plan_id"] == pid]
@@ -141,9 +143,9 @@ async def test_reminder_lifecycle(sessions):
             assert len(await snapshot()) == 1
             account = "2"
             assert not await snapshot()
-            response = await client.put(f"invites/{invite}?status=accepted")
+            response = await client.post(f"{pid}/join", json={"code": invite["code"]})
             assert response.is_success, response.text
-            assert len(response.json()["plan"]["participants"]) == 2
+            assert len((await client.get(str(pid))).json()["participants"]) == 2
             assert len(await snapshot()) == 1
             account = "1"
             edit = {"title": "Lunch", "start_time": (START + timedelta(days=2)).isoformat(),
@@ -152,7 +154,7 @@ async def test_reminder_lifecycle(sessions):
             response = await client.put(str(pid), json=edit)
             assert response.is_success, response.text
             assert (await snapshot())[0]["title"] == "Lunch"
-            assert (await client.put(str(pid), json=dict(edit, participants=[1]))).is_success
+            assert (await client.delete(f"{pid}/members/2")).is_success
             account = "2"
             assert not await snapshot()
             account = "1"
@@ -191,35 +193,24 @@ async def test_overlapping_plans_and_first_location_win(sessions):
 
 
 @pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
-async def test_conflicting_invite_responses_keep_membership_and_reminders_consistent(sessions):
-    from app.api.routers.plans.invites import update_plan_invite
+async def test_J07_join_race(sessions):
+    from app.api.routers.plans.participation import Code, Link, join_plan
 
     async with sessions.begin() as db:
-        plan = Plan(title="Park", start_time=START + timedelta(days=1),
-                    locations=[Location(name="Park", user_id=1, latitude=0, longitude=0)],
-                    invites=[PlanInvite(user_id=2)])
+        plan = Plan(title="Park", host_id=1, friends_only=False, share_code="A"*16, share_token="a"*32,
+                    start_time=START + timedelta(days=1), participants=[await db.get(User, 1)],
+                    locations=[Location(name="Park", user_id=1, latitude=0, longitude=0)])
         db.add(plan)
         await db.flush()
-        pid, iid = plan.id, plan.invites[0].id
+        pid = plan.id
 
-    async def answer(status):
+    async def join(credential):
         async with sessions() as db:
-            try:
-                return (await update_plan_invite(iid, status, "2", db)).status
-            except HTTPException as error:
-                assert error.status_code == 409
-                return None
+            return await join_plan(pid, credential, await db.get(User, 2), db)
 
-    results = await asyncio.gather(answer("accepted"), answer("rejected"))
-    assert results.count(None) == 1
-    winner = next(result for result in results if result)
-    assert await answer(winner) == winner
+    assert await asyncio.gather(join(Code(code="A"*16)), join(Link(token="a"*32))) == [{"id": pid}]*2
     async with sessions() as db:
-        assert (await db.get(PlanInvite, iid)).status == winner
-        member = await db.scalar(select(plan_participants.c.user_id).where(
-            plan_participants.c.plan_id == pid, plan_participants.c.user_id == 2))
-        scheduled = any(row["plan_id"] == pid for row in await reminders("2", db))
-        assert (member == 2) == scheduled == (winner == "accepted")
+        assert sum(row["plan_id"] == pid for row in await reminders("2", db)) == 1
 
 
 async def test_api_lifespan_starts_and_stops_missed_arrival_scan(monkeypatch):
@@ -240,3 +231,130 @@ async def test_api_lifespan_starts_and_stops_missed_arrival_scan(monkeypatch):
     async with app.router.lifespan_context(app):
         await asyncio.wait_for(started.wait(), timeout=2)
     assert stopped.is_set()
+
+
+async def test_away_until_deadline_then_open_notification(sessions):
+    """R07/R10: an ignored reminder stays actionable until the exclusive deadline."""
+    async with sessions.begin() as db:
+        # A opens the notification and confirms just in time. B stays away.
+        confirmed = await service.finalize(db, 1, 1, END - timedelta(seconds=1), HERE)
+        assert confirmed.is_arrived
+
+    await sweep(END - timedelta(microseconds=1), sessions)
+    async with sessions.begin() as db:
+        stats = await db.scalar(select(UserTrustStats).where(UserTrustStats.user_id == 2))
+        assert stats.total_plans == 0
+        assert (await db.get(Plan, 1)).status == "ongoing"
+
+    await sweep(END, sessions)
+    async with sessions.begin() as db:
+        assert (await db.get(Plan, 1)).status == "completed"
+        missed = await service.finalize(db, 1, 2, END + timedelta(seconds=5))
+        assert not missed.is_arrived and missed.distance is None
+        assert await service.finalize(db, 1, 1, END) == confirmed
+        stats = await db.scalar(select(UserTrustStats).where(UserTrustStats.user_id == 2))
+        assert (stats.total_plans, stats.late_plans) == (1, 1)
+
+
+@pytest.mark.parametrize("exempt", [True, False])
+async def test_P08_no_obligation(sessions, exempt):
+    from sqlalchemy import update, delete
+    async with sessions.begin() as db:
+        if exempt:
+            await db.execute(update(plan_participants).where(plan_participants.c.user_id == 2)
+                             .values(penalty_status="exempted"))
+        else:
+            await db.execute(delete(Penalty))
+        result = await service.finalize(db, 1, 2, START, AWAY)
+        assert not result.is_arrived
+        assert await service.finalize(db, 1, 2, END) == result
+        assert await db.scalar(select(plan_participants.c.penalty_status).where(
+            plan_participants.c.user_id == 2)) == ("exempted" if exempt else "none")
+        stats = await db.scalar(select(UserTrustStats).where(UserTrustStats.user_id == 2))
+        assert stats.total_plans == stats.late_plans == 1
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_P06_concurrent_review(sessions):
+    from app.api.routers.plans.penalty.penalty_requests import (
+        approve_penalty, decline_penalty, send_penalty_approval_request)
+    from app.schemas import PenaltyApprovalRequestCreate
+    from app.models import PenaltyApprovalRequest
+
+    async with sessions.begin() as db:
+        plan = await db.get(Plan, 1)
+        plan.host_id = 1
+        await service.finalize(db, 1, 2, END)
+        db.add(User(id=3, username="peer", display_name="Peer", email="peer@example.com"))
+        await db.flush()
+        await db.execute(plan_participants.insert().values(plan_id=1, user_id=3))
+    async with sessions() as db:
+        rid = (await send_penalty_approval_request(1, PenaltyApprovalRequestCreate(), "2", db)).id
+
+    async def decide(action, reviewer):
+        async with sessions() as db:
+            try:
+                result = await action(1, rid, reviewer, db)
+                return result.status
+            except HTTPException as error:
+                assert error.status_code == 400
+                return None
+
+    results = await asyncio.gather(decide(approve_penalty, "peer"), decide(decline_penalty, "1"))
+    assert results in (["approved", None], [None, "declined"])
+    async with sessions() as db:
+        request = await db.get(PenaltyApprovalRequest, rid)
+        assert request.status == (results[0] or results[1])
+        assert request.approver_user_id == (3 if results[0] else 1)
+        status = await db.scalar(select(plan_participants.c.penalty_status).where(plan_participants.c.user_id == 2))
+        assert status == ("completed" if results[0] else "required")
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_A03_F04_G08_races(sessions):
+    from app.api.routers.auth import signup
+    from app.api.routers.friends import create_friend_invite
+    from app.api.routers.plans.participation import Code, join_plan
+    from app.api.routers.plans.update import update_plan
+    from app.schemas import UserCreate, FriendInviteCreate, PlanUpdate
+
+    async def race(action):
+        async def attempt(i):
+            async with sessions() as db:
+                try:
+                    await action(i, db)
+                    return 200
+                except HTTPException as exc:
+                    return exc.status_code
+        return sorted(await asyncio.gather(attempt(1), attempt(2)))
+
+    async def register(i, db):
+        await signup(UserCreate(username="casey", display_name="Casey", password="Testpass1",
+                                email="casey@example.com"), db)
+
+    async def request(i, db):
+        await create_friend_invite(FriendInviteCreate(receiver_id=3-i), await db.get(User, i), db)
+
+    assert await race(register) == [200, 400]
+    assert await race(request) == [200, 400]
+    async with sessions.begin() as db:
+        plan = Plan(title="Lunch", host_id=1, participants=[await db.get(User, 1)],
+                    start_time=START+timedelta(days=1), share_code="C"*16, friends_only=False,
+                    locations=[Location(name="Cafe", user_id=1, latitude=0, longitude=0)])
+        db.add(plan)
+        await db.flush()
+        pid = plan.id
+
+    async def change(i, db):
+        if i == 1:
+            await update_plan(pid, PlanUpdate(title="Dinner", start_time=START+timedelta(days=2),
+                              location=dict(name="Park", latitude=1, longitude=1)), "1", db)
+        else:
+            await join_plan(pid, Code(code="C"*16), await db.get(User, 2), db)
+
+    assert await race(change) == [200, 200]
+    async with sessions() as db:
+        assert (await db.get(Plan, pid)).title == "Dinner"
+        assert set(await db.scalars(select(plan_participants.c.user_id).where(
+            plan_participants.c.plan_id == pid))) == {1, 2}
+        assert any(row["title"] == "Dinner" for row in await reminders("2", db))

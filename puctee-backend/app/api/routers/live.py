@@ -85,6 +85,9 @@ READ = text(ELIGIBLE + """
     FROM viewer v LEFT JOIN location_shares s ON s.plan_id = v.plan_id
         AND s.user_id <> v.user_id AND s.expires_at > statement_timestamp()
         AND s.plan_start = v.start_time
+        AND NOT EXISTS (SELECT FROM blocked_users b WHERE
+            (b.blocker_user_id=v.user_id AND b.blocked_user_id=s.user_id) OR
+            (b.blocker_user_id=s.user_id AND b.blocked_user_id=v.user_id))
     LEFT JOIN users u ON u.id = s.user_id AND u.is_active
     GROUP BY v.user_id
 """)

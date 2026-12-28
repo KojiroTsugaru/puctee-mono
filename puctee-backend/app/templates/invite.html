@@ -1,31 +1,27 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <title>プラン招待</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            // テンプレートから埋め込まれた planId, appStoreUrl を取得
-            const planId = "{{ planId }}";
-            const schemeURL = `puctee://plan/${planId}/invite`;
-            const appStoreURL = "{{ app_store_url }}";
-
-            const start = Date.now();
-            // 1) カスタムスキームでアプリ起動を試みる
-            window.location = schemeURL;
-
-            // 2) フォールバック判定（1.2秒後に App Store へ）
-            setTimeout(() => {
-                if (Date.now() - start < 1500) {
-                    window.location = appStoreURL;
-                }
-            }, 1200);
-        });
-    </script>
-</head>
-<body>
-    <h1>プランの招待にようこそ！</h1>
-    <p>しばらくお待ちください…</p>
-</body>
-</html> 
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a plan · Puctee</title>
+<style>
+body {max-width:28rem;margin:12vh auto;padding:1.5rem;font:1.15rem/1.5 system-ui;color:#192646}
+a {display:inline-block;padding:.8rem 1.4rem;border-radius:2rem;background:#4338ca;color:white}
+</style>
+<main>
+  <h1>Join a plan</h1>
+  <p id="status">This invitation is incomplete. Ask the host for a new link or code.</p>
+  <div hidden id="valid">
+    <a id="open">Open Puctee</a>
+    <p>Need the app? <a href="https://apps.apple.com/us/search?term=puctee">Find Puctee</a>
+    and return to this link after installing.</p>
+  </div>
+</main>
+<script>
+const token = location.hash.slice(1);
+if (/^[a-zA-Z0-9_-]{32}$/.test(token)) {
+  document.getElementById("status").textContent = "Sign in to review the details before joining.";
+  document.getElementById("valid").hidden = false;
+  document.getElementById("open").href = "puctee://invite#" + token;
+}
+</script>
+</html>

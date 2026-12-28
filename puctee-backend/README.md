@@ -60,11 +60,11 @@ flowchart LR
 
 - **User Authentication**: JWT-based secure authentication and user management
 - **Friend System**: Send/accept friend requests with bidirectional relationship management
-- **Plan Management**: Create events, invite participants, track attendance status
+- **Plan Management**: Create events, share a link or code, track attendance status
 - **Location Services**: GPS-based check-ins for plan verification
 - **Accountability System**: Penalty management with proof submission for tardiness
 - **Trust Scoring**: Gamified reliability tracking based on punctuality history
-- **Real-time Notifications**: Local iOS arrival reminders and APNs for invitations and penalty requests
+- **Real-time Notifications**: Local iOS arrival reminders and APNs for friend requests and penalty reviews
 - **Complex Relationships**: Advanced SQLAlchemy patterns with eager loading optimization
 
 ### Supabase Storage setup
@@ -141,9 +141,15 @@ This is a portfolio project demonstrating advanced FastAPI development patterns,
 
 **Built with ❤️ using FastAPI, SQLAlchemy, and modern Python development practices**
 
+## Shared invitations
+
+Create a plan with `POST /api/plans/create`. Reuse the same optional UUID `request_id` when retrying a save. Only the creator joins at creation. Legacy participant lists are ignored. Read or change credentials through `GET` or `PUT /api/plans/{id}/share` as host. The update accepts `friends_only` and an optional `action` of `regenerate` or `revoke`. Legacy plans with one uninvited participant use that participant as host and require generation before sharing. Verify ambiguous legacy ownership before rollout.
+
+Share `/invite#TOKEN` or the code. Send exactly one of `token` and `code` as JSON to `POST /api/plans/preview`, then to `POST /api/plans/{id}/join` after explicit consent. Only active plans before their start accept joins. Leave through `DELETE /api/plans/{id}/leave`. Host removal uses `DELETE /api/plans/{id}/members/{user_id}` and prevents rejoining until regeneration. Old invitation endpoints are retired. Coordinate the iOS and server release.
+
 ## Arrival check-in rollout
 
-The app schedules a local notification at the confirmed plan start. Sound and vibration follow the device settings. Opening Puctee within the first minute starts check-in even if notifications are disabled. When the app is already open, the user must tap the reminder. A participant’s device needs a successful refresh to learn about edits on another device.
+The app schedules a local notification at the confirmed plan start. Sound and vibration follow the device settings. Opening Puctee within the first minute, tapping a reminder or keeping the app active at the start presents a confirmation prompt. Only confirmation starts location collection for check-in. A participant’s device needs a successful refresh to learn about edits on another device.
 
 - Coordinate the client and server release. Before deployment, check for future plans and make sure participants can update and sync before the start time. The worker can penalize participants even if their phones have never scheduled a reminder. Keep APNs configured for invitations and penalty requests.
 - Apply `alembic upgrade head` before starting the new server. Railway already does this. Revision `ae91fb0123cd` excludes existing plans that have started at migration time. Existing future plans and new plans are eligible.
@@ -155,7 +161,7 @@ Before release, verify alert presentation, haptics, cold launch, dismissal, deni
 
 ## Live location sharing
 
-The staging migration head `9bc7150ae421` joins the arrival and live location revisions.
+Revision `9bc7150ae421` joins the arrival and live location revisions. Revision `b271dc0817ca` adds plan ownership and shared invitations.
 Apply migrations as the backend table owner. Verify that the runtime database role
 can read and write the protected tables before enabling the service. Keep
 `location_shares` out of the Realtime publication. The app uses its Puctee

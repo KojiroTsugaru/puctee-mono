@@ -42,7 +42,7 @@ struct PlanEditorView: View {
           PlanEditorDateSection(vm: $vm)
           PlanEditorTimeSection(vm: $vm)
           PlanEditorLocationSection(vm: $vm, showCoordinatePicker: $showCoordinatePicker)
-          PlanEditorParticipantsSection(vm: vm)
+
         }
         .padding(.horizontal)
       }
@@ -60,12 +60,7 @@ struct PlanEditorView: View {
           .cornerRadius(12)
       }
     }
-    .task {
-      if let currentUser = accountManager.currentUser,
-        !vm.participants.contains(where: { $0.id == currentUser.id }) {
-        vm.participants.append(currentUser)
-      }
-    }
+
   }
 }
 

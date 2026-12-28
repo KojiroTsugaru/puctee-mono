@@ -38,6 +38,11 @@ struct ArrivalEvents {
   private(set) var background = true
   private(set) var openedAt: Date?
   var taps: [ArrivalReminder] = []
+  private(set) var offered: [Int: Date] = [:]
+
+  mutating func retry(_ reminder: ArrivalReminder) {
+    offered.removeValue(forKey: reminder.planId)
+  }
 
   mutating func changed(_ phase: ScenePhase, at now: Date) -> Bool {
     if phase == .background {
@@ -59,21 +64,14 @@ struct ArrivalEvents {
     }
     let pending = snapshot.filter { $0.userId == userId }
     var actions: [(ArrivalReminder, Bool)] = []
-    if let open = openedAt {
-      for reminder in pending where reminder.contains(open) {
-        actions.append((reminder, !reminder.contains(now)))
-      }
+    for reminder in pending where reminder.contains(now) && offered[reminder.planId] != reminder.startTime {
+      actions.append((reminder, false))
+      offered[reminder.planId] = reminder.startTime
     }
-    // Retry interrupted submissions on a real opening only. As for taps,
-    // use the latest schedule and replay without GPS if already finalized.
-    let retries = openedAt == nil ? [] : unconfirmed
-    for tap in taps + retries where tap.userId == userId {
-      guard !actions.contains(where: { $0.0.planId == tap.planId }) else { continue }
-      if let current = pending.first(where: { $0.planId == tap.planId }) {
-        if now >= current.startTime { actions.append((current, !current.contains(now))) }
-      } else {
-        // Already settled, expired, removed or cancelled. Never request GPS.
-        actions.append((tap, true))
+    // Only previously confirmed interrupted submissions can be replayed.
+    if openedAt != nil {
+      for retry in unconfirmed where retry.userId == userId && !pending.contains(where: { $0.planId == retry.planId }) {
+        actions.append((retry, true))
       }
     }
     return actions
@@ -83,6 +81,28 @@ struct ArrivalEvents {
 @MainActor
 final class ArrivalCheckCoordinator: ObservableObject {
   static let shared = ArrivalCheckCoordinator()
+  private let loadReminders: () async throws -> [ArrivalReminder]
+  private let locate: (ArrivalReminder) async throws -> LocationCheckRequest
+  private let submit: (Int, LocationCheckRequest?) async throws -> LocationCheckResponse
+
+  init(loadReminders: @escaping () async throws -> [ArrivalReminder] = {
+    try await PlanService.shared.arrivalReminders()
+  }, locate: @escaping (ArrivalReminder) async throws -> LocationCheckRequest = { reminder in
+    let point = try await LocationManager.shared.getUserCoordinate(
+      timeout: min(8, max(0, reminder.deadline.timeIntervalSinceNow)),
+      desiredAccuracy: kCLLocationAccuracyNearestTenMeters, fresh: true)
+    return LocationCheckRequest(latitude: point.latitude, longitude: point.longitude)
+  }, submit: @escaping (Int, LocationCheckRequest?) async throws -> LocationCheckResponse = { id, location in
+    try await PlanService.shared.checkArrival(planId: id, location: location)
+  }) {
+    self.loadReminders = loadReminders
+    self.locate = locate
+    self.submit = submit
+  }
+
+  @Published private(set) var prompts: [ArrivalReminder] = []
+  private var nextStart: Task<Void, Never>?
+  private var expiry: Task<Void, Never>?
   @Published var message: String?
   private let scheduler = ArrivalNotificationScheduler()
   private var userId: Int?
@@ -102,7 +122,10 @@ final class ArrivalCheckCoordinator: ObservableObject {
       checks.removeAll()
       finished.removeAll()
       unconfirmed?.clear()
-      events.taps.removeAll()
+      events = ArrivalEvents(background: events.background)
+      prompts.removeAll()
+      expiry?.cancel()
+      nextStart?.cancel()
       message = nil
       scheduler.reconcile([])
       ModalCoordinator.shared.clearArrivals()
@@ -113,7 +136,10 @@ final class ArrivalCheckCoordinator: ObservableObject {
 
   func sceneChanged(_ phase: ScenePhase) {
     if events.changed(phase, at: Date()) { refresh() }
-    if events.background { refreshTask?.cancel() }
+    if events.background {
+      refreshTask?.cancel()
+      nextStart?.cancel()
+    }
   }
 
   func tapped(_ reminder: ArrivalReminder) {
@@ -134,6 +160,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
 
   func deleted(_ planId: Int, account: Int?) {
     guard let id = userId, account == id else { return }
+    prompts.removeAll { $0.planId == planId }
     unconfirmed?.remove(planId)
     scheduler.cancel(Env.name + ".arrival-\(id)-\(planId)")
     refresh()
@@ -143,18 +170,33 @@ final class ArrivalCheckCoordinator: ObservableObject {
     guard let id = userId, !events.background else { return }
     refreshTask?.cancel()
     refreshTask = Task {
-      // Never use the time the fetch finishes as the opening time. A reminder
-      // that fired while the app was already open still needs an explicit tap.
       var attempts = 0
       while !Task.isCancelled && userId == id && !events.background {
         do {
-          let snapshot = try await PlanService.shared.arrivalReminders().filter { $0.userId == id }
+          let snapshot = try await loadReminders().filter { $0.userId == id }
           guard !Task.isCancelled, userId == id, !events.background else { return }
           scheduler.reconcile(snapshot.filter { !finished.contains($0.planId) })
+          let now = Date()
+          prompts = prompts.compactMap { prior in
+            snapshot.first { $0.planId == prior.planId && $0.startTime == prior.startTime && $0.contains(now) }
+          }
+          nextStart?.cancel()
+          if let next = snapshot.map(\.startTime).filter({ $0 > now }).min() {
+            nextStart = Task {
+              try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+              guard !Task.isCancelled, userId == id, !events.background else { return }
+              refresh()
+            }
+          }
           for action in events.consume(snapshot, userId: id, now: Date(),
                                        unconfirmed: unconfirmed?.reminders ?? []) {
-            start(action.reminder, replayOnly: action.replayOnly)
+            if action.replayOnly {
+              start(action.reminder, replayOnly: true)
+            } else if checks[action.reminder.planId] == nil && !finished.contains(action.reminder.planId) {
+              prompts.append(action.reminder)
+            }
           }
+          scheduleExpiry()
           return
         } catch {
           guard !Task.isCancelled else { return }
@@ -170,7 +212,25 @@ final class ArrivalCheckCoordinator: ObservableObject {
     }
   }
 
-  private func start(_ reminder: ArrivalReminder, replayOnly: Bool = false) {
+  private func scheduleExpiry() {
+    expiry?.cancel()
+    guard let end = prompts.map(\.deadline).min() else { return }
+    expiry = Task {
+      try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+      guard !Task.isCancelled else { return }
+      prompts.removeAll { !$0.contains(Date()) }
+      scheduleExpiry()
+    }
+  }
+
+  func respond(to reminder: ArrivalReminder, confirm: Bool) {
+    guard prompts.first == reminder else { return }
+    prompts.removeFirst()
+    guard confirm, userId == reminder.userId, !events.background, reminder.contains(Date()) else { return }
+    start(reminder, replayOnly: false)
+  }
+
+  private func start(_ reminder: ArrivalReminder, replayOnly: Bool) {
     let key = reminder.planId
     guard checks[key] == nil, !finished.contains(key) else { return }
     checks[key] = Task {
@@ -180,16 +240,12 @@ final class ArrivalCheckCoordinator: ObservableObject {
       while !Task.isCancelled && userId == reminder.userId && !events.background {
         do {
           if !replayOnly && reminder.contains(Date()) && coordinates == nil {
-            let location = try await LocationManager.shared.getUserCoordinate(
-              timeout: min(8, max(0, reminder.deadline.timeIntervalSinceNow)),
-              desiredAccuracy: kCLLocationAccuracyNearestTenMeters, fresh: true)
-            coordinates = LocationCheckRequest(latitude: location.latitude, longitude: location.longitude)
+            coordinates = try await locate(reminder)
           }
           guard !Task.isCancelled, userId == reminder.userId, !events.background else { return }
           if replayOnly || Date() >= reminder.deadline { replayAttempts += 1 }
           unconfirmed?.record(reminder)
-          let result = try await PlanService.shared.checkArrival(
-            planId: key, location: reminder.contains(Date()) ? coordinates : nil)
+          let result = try await submit(key, reminder.contains(Date()) ? coordinates : nil)
           guard !Task.isCancelled, userId == reminder.userId else { return }
           unconfirmed?.remove(key)
           finished.insert(key)
@@ -199,6 +255,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           return
         } catch LocationManager.LocationError.notAuthorized, LocationManager.LocationError.servicesDisabled {
           guard !Task.isCancelled else { return }
+          events.retry(reminder)
           message = "To check in, enable Location Services and allow Puctee to use your location while using the app in Settings. Return within one minute of the start."
           return
         } catch AuthError.serverError(let code) where [403, 404, 409].contains(code) {

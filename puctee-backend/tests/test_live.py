@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.api.routers import live, auth as account
+from app.api.routers.plans import participation
 from app.db.session import get_db
 from app.core.auth import create_access_token
 
@@ -25,6 +26,7 @@ def group(monkeypatch):
     monkeypatch.setattr(live, "AsyncSessionLocal", sessionmaker(engine, class_=AsyncSession))
     app = FastAPI()
     app.include_router(live.router)
+    app.include_router(participation.router, prefix="/api/plans")
     app.include_router(account.router, prefix="/api/auth")
 
     async def session():
@@ -44,16 +46,25 @@ def group(monkeypatch):
             users.append(cursor.fetchone()[0])
             auth.append({"Authorization": "Bearer " + create_access_token(
                 {"sub": name, "uid": users[-1], "sid": name, "kind": "access"})})
-        for _ in range(2):
-            cursor.execute("INSERT INTO plans(title,status,start_time) VALUES "
-                           "('Test','upcoming',now()+interval '10 minutes') RETURNING id")
-            plan = cursor.fetchone()[0]
-            plans.append(plan)
-            for user in users[:2]:
-                cursor.execute("INSERT INTO plan_participants(plan_id,user_id) VALUES (%s,%s)", (plan, user))
-        cursor.execute("INSERT INTO plan_invites(plan_id,user_id,status) VALUES (%s,%s,'pending')",
-                       (plans[0], users[2]))
         with TestClient(app) as client:
+            for method in ("code", "token"):
+                cursor.execute("INSERT INTO plans(title,status,start_time,host_id) VALUES "
+                               "('Test','upcoming',now()+interval '10 minutes',%s) RETURNING id", (users[0],))
+                plan = cursor.fetchone()[0]
+                plans.append(plan)
+                cursor.execute("INSERT INTO plan_participants(plan_id,user_id) VALUES (%s,%s)", (plan, users[0]))
+                path = f"/api/plans/{plan}"
+                settings = client.put(path + "/share", headers=auth[0],
+                                      json={"action": "regenerate", "friends_only": False})
+                assert settings.is_success, settings.text
+                credential = {method: settings.json()[method]}
+                assert client.post("/api/plans/preview", headers=auth[1], json=credential).is_success
+                for actor in auth:
+                    assert client.put(path + "/live", headers=actor, json=sample()).status_code == 403
+                assert client.post(path + "/join", headers=auth[1], json=credential).is_success
+                assert client.put(path + "/share", headers=auth[0], json={"friends_only": True}).is_success
+                assert client.post(path + "/join", headers=auth[2], json=credential).status_code == 403
+                assert client.put(path + "/live", headers=auth[2], json=sample()).status_code == 403
             yield client, cursor, users, plans, auth
     finally:
         cursor.execute("DELETE FROM plan_invites WHERE plan_id=ANY(%s)", (plans,))
@@ -110,8 +121,7 @@ def test_duplex_reconnect_and_revocation(group):
         assert stream.receive_json()
         assert client.delete(path, headers=auth[0]).status_code == 204
         assert stream.receive_json() == []
-        cursor.execute("DELETE FROM plan_participants WHERE plan_id=%s AND user_id=%s",
-                       (plans[0], users[1]))
+        assert client.delete(f"/api/plans/{plans[0]}/members/{users[1]}", headers=auth[0]).status_code == 204
         with pytest.raises(WebSocketDisconnect):
             stream.receive_json()
     cursor.execute("SELECT count(*) FROM location_shares WHERE plan_id=%s", (plans[0],))
@@ -168,7 +178,7 @@ def test_expiry_and_reschedule(group):
 
 
 def test_private_tables_reject_direct_clients():
-    tables = ("users", "plans", "plan_participants", "plan_invites",
+    tables = ("users", "plans", "plan_participants", "plan_invites", "plan_removals",
               "alembic_version", "location_shares", "revoked_live_sessions")
     conn = psycopg2.connect(URL.replace("+asyncpg", ""))
     try:
@@ -218,3 +228,16 @@ async def test_snapshot_burst(group, capsys):
             print(f"100 concurrent snapshot reads in {perf_counter() - start:.3f}s")
     finally:
         await engine.dispose()
+
+
+def test_L02_block_filters_both_streams(group):
+    client, cursor, users, plans, auth = group
+    path = f"/api/plans/{plans[0]}/live"
+    for headers in auth[:2]:
+        assert client.put(path, json=sample(), headers=headers).status_code == 204
+    with client.websocket_connect(path, headers=auth[1]) as stream:
+        assert stream.receive_json()
+        cursor.execute("INSERT INTO blocked_users(blocker_user_id, blocked_user_id) VALUES (%s,%s)", users[:2])
+        assert stream.receive_json() == []
+    with client.websocket_connect(path, headers=auth[0]) as stream:
+        assert stream.receive_json() == []
