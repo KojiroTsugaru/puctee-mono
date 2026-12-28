@@ -490,3 +490,149 @@ async def test_J02_J04_friend_of_guest_and_block_after_join(client, pair, method
         plan = await call(client, actor, "GET", path)
         assert {p["id"] for p in plan["participants"]} == {host_id, guest_id, third_id}
         assert len(await call(client, actor, "GET", PLANS + "/arrival-reminders")) == 1
+
+
+async def listed(client, actor, **filters):
+    return await call(client, actor, "POST", PLANS + "/list", json=filters)
+
+
+async def test_viewer_actions_before_and_after_review(client, pair, pending):
+    (a, _), (b, _) = pair
+    path, rid = pending
+    host, = await listed(client, a)
+    guest, = await listed(client, b)
+    assert host.get("pending_review_ids") == [rid]
+    assert guest["pending_review_ids"] == []
+    assert host["status"] == guest["status"] == "completed"
+    assert host["viewer_penalty_status"] == "none"
+    assert guest["viewer_penalty_status"] == "pendingApproval"
+    assert host["arrival_enabled"] is True
+    for timestamp in ("start_time", "created_at"):
+        assert host[timestamp].endswith("Z") and len(host[timestamp]) == 20
+    assert "Coffee delivered" not in str(host) and "proof_image_url" not in str(host)
+    detail = await call(client, a, "GET", path)
+    assert set(host) - set(detail) == {"arrival_enabled", "viewer_penalty_status", "pending_review_ids"}
+    assert all(host[field] == value for field, value in detail.items())
+    await call(client, a, "POST", f"{path}/penalty-decline/{rid}")
+    assert (await listed(client, a))[0]["pending_review_ids"] == []
+    assert (await listed(client, b))[0]["viewer_penalty_status"] == "required"
+    retry = await call(client, b, "POST", path + "/penalty-approval-request",
+                       json={"comment": "Delivered"})
+    assert (await listed(client, a))[0]["pending_review_ids"] == [retry["id"]]
+    await call(client, a, "POST", f"{path}/penalty-approval/{retry['id']}")
+    assert (await listed(client, a))[0]["pending_review_ids"] == []
+    assert (await listed(client, b))[0]["viewer_penalty_status"] == "completed"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_viewer_actions_eligibility(client, pair, reverse):
+    (a, aid), (b, bid) = pair
+    c = bearer(await call(client, {}, "POST", "/api/auth/signup", json=dict(
+        username="c-owner", email="casey@example.com", display_name="Casey", password="Password1")))
+    cid = (await call(client, c, "GET", "/api/users/me"))["id"]
+    path, settings = await share(client, pair)
+    assert await listed(client, c) == []
+    await call(client, c, "GET", path, 404)
+    await call(client, a, "PUT", path + "/share", json={"friends_only": False})
+    for actor in (b, c):
+        await call(client, actor, "POST", path + "/join", json={"code": settings["code"]})
+    await set_obligations(int(path.split("/")[-1]), {aid: "exempted", bid: "required", cid: "required"})
+    assert (await listed(client, a))[0]["viewer_penalty_status"] == "exempted"
+    assert (await listed(client, b))[0]["viewer_penalty_status"] == "required"
+    assert (await listed(client, a))[0]["pending_review_ids"] == []
+    proof = path + "/penalty-approval-request"
+    first = (await call(client, b, "POST", proof, json={"comment": "Done"}))["id"]
+    second = (await call(client, c, "POST", proof, json={"comment": "Done too"}))["id"]
+    assert (await listed(client, a))[0]["pending_review_ids"] == [first, second]
+    assert (await listed(client, b))[0]["pending_review_ids"] == [second]
+    assert (await listed(client, c))[0]["pending_review_ids"] == [first]
+    blocker, target = (b, aid) if reverse else (a, bid)
+    await call(client, blocker, "POST", "/api/moderation/block", 201, json={"blocked_user_id": target})
+    assert (await listed(client, a))[0]["pending_review_ids"] == [second]
+    assert (await listed(client, c))[0]["pending_review_ids"] == [first]
+    await call(client, a, "POST", f"{path}/penalty-approval/{first}", 403)
+    await call(client, a, "GET", f"{proof}s/{first}", 403)
+    await call(client, a, "GET", f"{PLANS}/penalty-approval-requests/{first}", 403)
+    await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": cid})
+    assert (await listed(client, c))[0]["pending_review_ids"] == []
+    assert (await listed(client, b))[0]["pending_review_ids"] == []
+    assert (await listed(client, a))[0]["pending_review_ids"] == [second]
+    await call(client, a, "POST", f"{path}/penalty-approval/{second}")
+
+
+def journey_session():
+    from contextlib import asynccontextmanager
+    from app.main import app
+    from app.db.session import get_db
+
+    return asynccontextmanager(app.dependency_overrides[get_db])()
+
+
+async def set_obligations(plan_id, statuses):
+    from sqlalchemy import update
+    from app.models import Plan, plan_participants
+
+    async with journey_session() as db:
+        await db.execute(update(Plan).where(Plan.id == plan_id).values(status="completed"))
+        for uid, status in statuses.items():
+            await db.execute(update(plan_participants).where(
+                plan_participants.c.plan_id == plan_id, plan_participants.c.user_id == uid
+            ).values(penalty_status=status))
+        await db.commit()
+
+
+async def test_viewer_actions_constant_queries_across_pages(client, pair):
+    from sqlalchemy import event
+    from app.models import User, Plan, Location, PenaltyApprovalRequest
+
+    (a, aid), (b, bid) = pair
+    start = datetime.now(timezone.utc).replace(microsecond=0)
+    async with journey_session() as db:
+        user = await db.get(User, aid)
+        other = await db.get(User, bid)
+        rows = [Plan(title=f"Meetup {i}", start_time=start - timedelta(minutes=i),
+                     status="ongoing" if i < 2 else "completed", host_id=aid, arrival_enabled=i != 1,
+                     locations=[Location(user_id=aid, name="Park", latitude=0, longitude=0)],
+                     participants=[user] if i < 49 else [user, other]) for i in range(51)]
+        db.add_all(rows)
+        await db.flush()
+        ids = [p.id for p in rows]
+        requests = [PenaltyApprovalRequest(plan_id=pid, penalty_user_id=bid, comment="Private")
+                    for pid in ids[-2:]]
+        db.add_all(requests)
+        await db.commit()
+        rids = [r.id for r in requests]
+        connection = db.bind.sync_connection
+
+    for pid in ids[-2:]:
+        await set_obligations(pid, {bid: "pendingApproval"})
+
+    async def count_page(limit, skip=0):
+        selects = []
+
+        def count(_connection, _cursor, statement, *_args):
+            if statement.lstrip().upper().startswith("SELECT"):
+                selects.append(statement)
+
+        event.listen(connection, "before_cursor_execute", count)
+        try:
+            page = await listed(client, a, limit=limit, skip=skip)
+        finally:
+            event.remove(connection, "before_cursor_execute", count)
+        assert 1 <= len(selects) <= 9
+        assert all("penalty_approval_requests.comment" not in query for query in selects)
+        return page, len(selects)
+
+    one, cost = await count_page(1)
+    assert one[0]["status"] == "ongoing" and one[0]["viewer_penalty_status"] == "none"
+    assert one[0]["pending_review_ids"] == [] and one[0]["arrival_enabled"] is True
+    page, page_cost = await count_page(50)
+    tail, tail_cost = await count_page(50, skip=50)
+    assert page_cost == cost == tail_cost
+    assert [p["id"] for p in page + tail] == ids
+    assert page[1]["arrival_enabled"] is False
+    assert all(not p["pending_review_ids"] for p in page[:-1])
+    assert page[-1]["pending_review_ids"] == [rids[0]]
+    assert tail[0]["pending_review_ids"] == [rids[1]]
+    assert await listed(client, a, skip=51) == []
+    assert [p["id"] for p in await listed(client, b)] == ids[-2:]

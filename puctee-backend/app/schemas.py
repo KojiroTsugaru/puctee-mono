@@ -2,7 +2,7 @@ from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime, timezone
-from pydantic import field_validator, AwareDatetime
+from pydantic import field_serializer, field_validator, AwareDatetime
 import re
 from app.core.content_filter import filter_user_input
 # Base schemas
@@ -244,13 +244,20 @@ class Plan(PlanBase):
     host_id: Optional[int] = None
     penalties: List[Penalty] = []
 
-    class Config: 
-        from_attributes = True
-        # Output all datetime in seconds-precision ISO8601 (no fractional)
-        json_encoders = {
-            datetime: lambda v: v.strftime("%Y-%m-%dT%H:%M:%SZ")
-        }
-        
+    model_config = {"from_attributes": True}
+
+    @field_serializer("created_at", "updated_at", "start_time", when_used="json-unless-none")
+    def iso_seconds(self, value: datetime) -> str:
+        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+
+class PlanListItem(Plan):
+    viewer_penalty_status: str
+    pending_review_ids: list[int]
+    arrival_enabled: bool
+
+
 class NotificationBase(BaseModel):
     title: str
     content: str

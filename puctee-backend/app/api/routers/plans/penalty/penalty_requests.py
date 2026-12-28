@@ -1,4 +1,5 @@
 # Penalty approval request endpoints
+import logging
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,7 @@ from app.schemas import (
     PenaltyApprovalRequestResponse,
     PenaltyApprovalStatus
 )
+from app.services.penalty_review import reviewer_ids
 from app.services.push_notification import send_penalty_approval_request_notification
 from app.core.storage import compress_image, upload_proof_image
 from fastapi import UploadFile
@@ -20,6 +22,7 @@ from app.core.content_filter import filter_user_input
 from datetime import datetime, timezone
 import base64
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 @router.post("/{plan_id}/penalty-approval-request", response_model=PenaltyApprovalRequestResponse)
@@ -118,14 +121,11 @@ async def send_penalty_approval_request(
         # Update penalty status to 'completed' immediately
         penalty_status = 'completed'
         penalty_completed_at = approval_request.approved_at
-        
-        print(f"Auto-approving penalty for single participant {requesting_user.username} in plan {plan.id}")
     else:
         # Multiple participants - keep as pending and update to pendingApproval
         penalty_status = 'pendingApproval'
         penalty_completed_at = None
-        
-        print(f"Penalty approval requested by {requesting_user.username} for plan {plan.id} with {participant_count} participants")
+
     
     # Update penalty status
     stmt = (
@@ -161,32 +161,23 @@ async def send_penalty_approval_request(
     await db.commit()
     await db.refresh(approval_request)
 
-    # Send notifications only if multiple participants and not auto-approved
     if participant_count > 1:
-        # Get all participants except the requesting user
-        other_participants = [p for p in plan.participants if p.id != requesting_user.id]
-        
-        # Send push notifications to all other participants
-        notification_count = 0
-        
-        for participant in other_participants:
-            if participant.push_token and not await db.scalar(select(blocked(participant.id, requesting_user.id))):
+        recipients = await db.scalars(select(User).where(
+            User.id.in_(reviewer_ids(plan_id, requesting_user.id)), User.push_token.is_not(None)))
+        for participant in recipients:
+            if participant.push_token:
                 try:
-                    success = await send_penalty_approval_request_notification(
+                    await send_penalty_approval_request_notification(
                         device_token=participant.push_token,
                         recipient_id=participant.id,
                         requesting_user_name=requesting_user.display_name,
                         request_id=approval_request.id,
                         plan_title=plan.title
                     )
-                    if success:
-                        notification_count += 1
-                        print(f"Penalty approval notification sent to {participant.username}")
-                    else:
-                        print(f"Failed to send notification to {participant.username}")
-                except Exception as e:
-                    print(f"Failed to send notification to {participant.username}: {str(e)}")
-    
+                except Exception:
+                    # The proof is durable. Delivery failure must not turn into a resubmission.
+                    logger.warning("Could not deliver a penalty review notification")
+
     return approval_request
 
 async def decide(db, plan_id, request_id, username, approve):
@@ -202,9 +193,7 @@ async def decide(db, plan_id, request_id, username, approve):
     reviewer = await db.scalar(select(User.id).where(User.username == username))
     members = plan_participants.c
     author = request.penalty_user_id
-    if (not reviewer or reviewer == author or await db.scalar(select(blocked(reviewer, author)))
-            or not await db.scalar(select(members.user_id).where(
-                members.plan_id == plan_id, members.user_id == reviewer))):
+    if not reviewer or not await db.scalar(reviewer_ids(plan_id, author).where(members.user_id == reviewer)):
         raise HTTPException(403, "Only another participant can review this request")
     if request.status != "pending":
         raise HTTPException(400, "Request already reviewed")

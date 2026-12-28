@@ -437,3 +437,28 @@ struct PassageAppearanceTests {
     #expect(display("ja_JP").contains("16:30"))
   }
 }
+
+
+struct PlanListCompatibilityTests {
+  @Test func viewerFieldsPreserveExistingPlanAndRosterDecoding() throws {
+    let json = #"""
+      [{
+        "id": 7, "host_id": 1, "title": "Meetup", "status": "completed",
+        "start_time": "2026-01-02T12:00:00Z", "created_at": "2026-01-01T12:00:00Z",
+        "updated_at": null,
+        "participants": [{"id": 1, "username": "alex", "display_name": "Alex", "email": ""}],
+        "locations": [{"id": 2, "name": "Park", "latitude": 0, "longitude": 0}],
+        "penalties": [{"id": 3, "plan_id": 7, "user_id": 1, "content": "Coffee"}],
+        "arrival_enabled": false, "viewer_penalty_status": "exempted", "pending_review_ids": [5, 6]
+      }]
+      """#
+    let decoder = SnakeCaseJSONDecoder()
+    let responses = try decoder.decode([PlanResponse].self, from: Data(json.utf8))
+    let plan = Plan(from: try #require(responses.first))
+    #expect(plan.id == 7 && plan.hostId == 1 && plan.status == .completed)
+    #expect(plan.title == "Meetup" && plan.location.name == "Park")
+    #expect(plan.startTime.timeIntervalSince(plan.createdAt) == 86400)
+    #expect(plan.participants.map(\.username) == ["alex"] && plan.participants.first?.email == "")
+    #expect(plan.penalties?.first?.content == "Coffee")
+  }
+}
