@@ -152,37 +152,4 @@ struct AuthForm<Fields: View, Actions: View>: View {
   }
 }
 
-struct AuthField: View {
-  let label: LocalizedStringKey
-  let id: String
-  @Binding var value: String
-  var secure = false
-  @FocusState private var focused: Bool
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(label).font(.subheadline.weight(.semibold))
-        .foregroundStyle(Color.passageSecondary)
-        .accessibilityHidden(true)
-      Group {
-        if secure {
-          SecureField(label, text: $value)
-        } else {
-          TextField(label, text: $value)
-        }
-      }
-      .accessibilityIdentifier(id)
-      .focused($focused)
-      .autocorrectionDisabled()
-      .textInputAutocapitalization(.never)
-      .padding(.horizontal, 14)
-      .padding(.vertical, 10)
-      .frame(minHeight: 48)
-      .overlay(RoundedRectangle(cornerRadius: 11)
-        .stroke(focused ? Color.accentColor : .passageSecondary.opacity(0.55),
-                lineWidth: focused ? 2 : 1))
-    }
-  }
-}
-
 #Preview { AuthView() }

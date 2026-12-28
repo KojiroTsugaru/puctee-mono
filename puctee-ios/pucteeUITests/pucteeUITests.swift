@@ -437,6 +437,146 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func tapReachable(_ element: XCUIElement, in app: XCUIApplication,
+                              file: StaticString = #filePath, line: UInt = #line) throws {
+        try requireVisible(element, file: file, line: line)
+        // A full-screen flick can send a short row past the pinned header.
+        // Move it toward the center in small increments on compact phones.
+        for _ in 0..<6 where !element.isHittable {
+            let point = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.56))
+            let distance = max(-app.frame.height * 0.23, min(app.frame.height * 0.23,
+                                                            app.frame.midY - element.frame.midY))
+            point.press(forDuration: 0.05, thenDragTo: point.withOffset(CGVector(dx: 0, dy: distance)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(element.isHittable, file: file, line: line)
+        element.tap()
+    }
+
+    @MainActor
+    private func chooseMapPin(_ app: XCUIApplication) throws {
+        let map = app.maps.firstMatch
+        try requireVisible(map)
+        map.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.45)).tap()
+    }
+
+    @MainActor
+    func testCreateRetryEditAndReload() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/editor")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try requireVisible(app.buttons["schedule.ticket"])
+        app.buttons["plans.create"].tap()
+        let location = app.buttons["editor.location"], submit = app.buttons["editor.submit"]
+        let title = app.textFields["editor.title"]
+        try requireVisible(location)
+        let date = app.buttons["editor.date"], time = app.buttons["editor.time"]
+        XCTAssertLessThan(location.frame.maxY, date.frame.minY)
+        XCTAssertLessThan(time.frame.maxY, title.frame.minY)
+        XCTAssertFalse(date.frame.intersects(time.frame))
+        capture(app, "editor-en")
+        for control in [date, time] {
+            control.tap()
+            let done = app.buttons["editor.done"]
+            try requireVisible(done)
+            done.tap()
+            try requireVisible(control)
+        }
+        try tapReachable(submit, in: app)
+        try requireVisible(app.descendants(matching: .any)["editor.locationError"])
+        try requireVisible(app.descendants(matching: .any)["editor.titleError"])
+        location.tap()
+        let use = app.buttons["picker.use"]
+        try requireVisible(use)
+        XCTAssertFalse(use.isEnabled)
+        try chooseMapPin(app)
+        XCTAssertTrue(use.isEnabled)
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(location)
+        location.tap()
+        try requireVisible(use)
+        XCTAssertFalse(use.isEnabled)
+        try chooseMapPin(app)
+        use.tap()
+        let name = app.textFields["editor.place"]
+        try requireVisible(name)
+        name.tap()
+        name.typeText("West gate\n")
+        try tapReachable(title, in: app)
+        title.typeText("Club walk\n")
+        try tapReachable(app.buttons["editor.addPenalty"], in: app)
+        let penalty = app.textFields["editor.penalty"]
+        try tapReachable(penalty, in: app)
+        penalty.typeText("Coffee\n")
+        try tapReachable(submit, in: app)
+        try requireVisible(app.descendants(matching: .any)["editor.saveError"])
+        let actor = try XCTUnwrap(fixture["guest"])
+        let first = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
+        let id = try XCTUnwrap(first?.first { $0["title"] as? String == "Club walk" }?["plan_id"] as? Int)
+        XCTAssertEqual(first?.first?["plan_id"] as? Int, Int(try XCTUnwrap(fixture["day1"])))
+        try tapReachable(submit, in: app)
+        let created = app.staticTexts["created.title"]
+        try requireVisible(created)
+        XCTAssertEqual(created.label, "Club walk")
+        capture(app, "created-en")
+        let reminders = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
+        XCTAssertEqual(reminders?.count, 5)
+        XCTAssertEqual(reminders?.filter { $0["title"] as? String == "Club walk" }.count, 1)
+        let path = "api/plans/\(id)"
+        let original = try await get(path, as: actor) as? [String: Any]
+        XCTAssertEqual((original?["penalties"] as? [[String: Any]])?.first?["content"] as? String, "Coffee")
+        let originalPlace = try XCTUnwrap((original?["locations"] as? [[String: Any]])?.first)
+        XCTAssertEqual(originalPlace["name"] as? String, "West gate")
+        let access = try await get(path + "/share", as: actor) as? [String: Any]
+        let code = try XCTUnwrap(access?["code"] as? String)
+        try tapReachable(app.buttons["created.share"], in: app)
+        let shared = app.staticTexts["share.code"]
+        try requireVisible(shared)
+        XCTAssertTrue(shared.label == code)
+        app.buttons["Done"].tap()
+        let edit = app.buttons["plan.edit"]
+        try requireVisible(edit)
+        edit.tap()
+        try requireVisible(title)
+        try tapReachable(title, in: app)
+        title.typeText(" updated\n")
+        XCTAssertEqual(title.value as? String, "Club walk updated")
+        try tapReachable(app.buttons["editor.removePenalty"], in: app)
+        XCTAssertFalse(penalty.exists)
+        try tapReachable(submit, in: app)
+        try requireVisible(edit)
+        let revision = try await get(path, as: actor) as? [String: Any]
+        XCTAssertEqual(revision?["title"] as? String, "Club walk updated")
+        capture(app, "details-edited-en")
+        try requireVisible(app.staticTexts["Club walk updated"])
+        XCTAssertFalse(created.exists)
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        let row = app.buttons["schedule.row.\(id)"]
+        try requireVisible(row)
+        XCTAssertTrue(row.label.contains("Club walk updated") && row.label.contains("West gate"))
+        try tapReachable(row, in: app)
+        try requireVisible(edit)
+        edit.tap()
+        try requireVisible(location)
+        capture(app, "editor-ja")
+        XCTAssertFalse(penalty.exists)
+        let saved = try await get(path, as: actor) as? [String: Any]
+        XCTAssertEqual((saved?["penalties"] as? [[String: Any]])?.count, 0)
+        let persisted = try XCTUnwrap((saved?["locations"] as? [[String: Any]])?.first)
+        for key in ["latitude", "longitude"] {
+            let expected = try XCTUnwrap(originalPlace[key] as? Double)
+            XCTAssertTrue(persisted[key] as? Double == expected)
+        }
+        app.buttons["editor.cancel"].tap()
+        try requireVisible(edit)
+        XCTAssertFalse(created.exists)
+    }
+
+    @MainActor
     func testHostDetailsAndDeletionRecovery() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")

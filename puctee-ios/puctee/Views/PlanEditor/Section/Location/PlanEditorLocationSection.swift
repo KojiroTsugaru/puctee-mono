@@ -1,44 +1,43 @@
-//
-//  PlanEditorLocationSection.swift
-//  puctee
-//
-//  Created by kj on 5/10/25.
-//
-
 import SwiftUI
+import MapKit
 
 struct PlanEditorLocationSection: View {
-  @Binding var vm: PlanEditorViewModel
-  @Binding var showCoordinatePicker: Bool
-  
+  @Bindable var vm: PlanEditorViewModel
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Image(systemName: "mappin").foregroundStyle(.gray)
-        UnderlinedTextField("Enter location name",
-                            text: $vm.locationNameText,
-                            font: .preferredFont(forTextStyle: .body))
-      }
-      
-      Button {
-        showCoordinatePicker = true
-      } label: {
-        if let coordinate = vm.selectedCoordinates {
-          MeetingPointPreview(coordinate: coordinate)
+    NavigationLink {
+      PlanEditorLocationPicker(coordinate: vm.selectedCoordinates) { vm.selectedCoordinates = $0 }
+    } label: {
+      VStack(spacing: 0) {
+        if let point = vm.selectedCoordinates, CLLocationCoordinate2DIsValid(point) {
+          MeetingPointPreview(coordinate: point)
         } else {
-          Label("Choose a meeting point", systemImage: "plus.circle")
-            .frame(maxWidth: .infinity, minHeight: 112)
-            .background(Color.passageWash)
+          Map(position: .constant(.region(PlanEditorLocationPicker.fallback)), interactionModes: [])
+            .mapControlVisibility(.hidden)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .frame(height: 96)
         }
+        HStack(spacing: 10) {
+          Image(systemName: "mappin.and.ellipse").foregroundStyle(Color(.accent))
+          Text(vm.selectedCoordinates == nil ? "Choose a meeting point" : "Change pin")
+            .multilineTextAlignment(.leading)
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          Image(systemName: "chevron.right").foregroundStyle(Color(.accent))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 46)
       }
-      .clipShape(RoundedRectangle(cornerRadius: 12))
-      .accessibilityLabel("Choose a meeting point")
-      .accessibilityValue(vm.locationNameText)
-      if let err = vm.locationError {
-        Text(err)
-          .font(.caption)
-          .foregroundColor(.red)
-      }
+      .contentShape(Rectangle())
+      .clipShape(RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.passageSecondary.opacity(0.3)))
     }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("editor.location")
+    PassageField(label: "Meeting point", id: "editor.place", value: $vm.locationNameText, capitalization: .words)
+      .submitLabel(.done)
+    if let error = vm.locationError { EditorError(error, id: "editor.locationError") }
   }
 }

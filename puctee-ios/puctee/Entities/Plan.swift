@@ -9,10 +9,6 @@ import Foundation
 import CoreLocation
 
 struct Plan: Codable, Equatable {
-  static func == (lhs: Plan, rhs: Plan) -> Bool {
-    lhs.id == rhs.id
-  }
-  
   var hostId: Int? = nil
   let id: Int
   let title: String

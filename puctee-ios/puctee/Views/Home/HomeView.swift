@@ -15,7 +15,8 @@ struct HomeView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var showProfile = false
   @State private var showSidebar = false
-  @State private var showCelebrateModal = false
+  @State private var pendingCreation: Plan?
+  @State private var createdID: Int?
   @State private var showLocationPermissionModal = false
   
   @Environment(\.planManager) private var planManager
@@ -51,8 +52,8 @@ struct HomeView: View {
           .refreshable { await load(refresh: true) }
           .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
-        .disabled(showSidebar || showCelebrateModal || showLocationPermissionModal)
-        .accessibilityHidden(showSidebar || showCelebrateModal || showLocationPermissionModal)
+        .disabled(showSidebar || showLocationPermissionModal)
+        .accessibilityHidden(showSidebar || showLocationPermissionModal)
 
         if showSidebar {
           Color.black.opacity(0.4)
@@ -74,13 +75,6 @@ struct HomeView: View {
           .animation(reduceMotion ? nil : .easeInOut, value: showSidebar)
           .accessibilityHidden(!showSidebar)
         
-        // MARK: Show modals
-        if showCelebrateModal {
-          CelebratePlanCreationModal(isPresented: $showCelebrateModal)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .zIndex(1)
-        }
-        
         if showLocationPermissionModal {
           LocationAlwaysPermissionModal(isPresented: $showLocationPermissionModal)
             .transition(.opacity)
@@ -89,6 +83,9 @@ struct HomeView: View {
       }
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
+      .navigationDestination(item: $createdID) { id in
+        PlanDetailView(id: id, confirmCreation: true)
+      }
       .navigationDestination(isPresented: $showProfile) {
         UserProfileView(userProfileType: .me {
           selectedTab = .past
@@ -119,20 +116,17 @@ struct HomeView: View {
         }
       }
     }
-    .sheet(isPresented: $showCreatePlanSheet) {
-      PlanEditorView {
-        // Called by PlanEditorView when a NEW plan is created
-        showCreatePlanSheet = false
-        // slight delay to make dismissal feel smooth before showing celebration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-          withAnimation(.easeInOut) {
-            showCelebrateModal = true
-          }
-        }
+    .sheet(isPresented: $showCreatePlanSheet, onDismiss: {
+      if let pendingCreation {
+        selectedTab = .upcoming
+        createdID = pendingCreation.id
+        self.pendingCreation = nil
       }
+    }) {
+      PlanEditorView { pendingCreation = $0 }
     }
   }
-  
+
   private var header: some View {
     HomeHeader(showSidebar: $showSidebar) { showProfile = true }
   }

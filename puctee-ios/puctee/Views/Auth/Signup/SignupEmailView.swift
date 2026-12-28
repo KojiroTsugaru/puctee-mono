@@ -5,7 +5,7 @@ struct SignupEmailView: View {
 
   var body: some View {
     AuthForm(vm: vm, title: "What’s your email?", hint: "You’ll use it to log in.", step: 3) {
-      AuthField(label: "Email", id: "signup.email", value: $vm.email)
+      PassageField(label: "Email", id: "signup.email", value: $vm.email)
         .keyboardType(.emailAddress).textContentType(.emailAddress)
         .onChange(of: vm.email) { vm.clearError() }
         .submitLabel(.next).onSubmit(check)

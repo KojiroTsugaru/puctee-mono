@@ -50,7 +50,7 @@ final class PlanDetailModel {
 
 struct PlanDetailView: View {
   private enum Sheet: Int, Identifiable {
-    case share, report, proof
+    case created, share, report, proof
     var id: Int { rawValue }
   }
   @Environment(\.accountManager) private var account
@@ -60,6 +60,7 @@ struct PlanDetailView: View {
   @Environment(\.scenePhase) private var scene
   @State private var detail: PlanDetailModel
   @State private var sheet: Sheet?
+  @State private var confirmation: Int?
   @State private var editing = false
   @State private var roster = false
   @State private var confirming = false
@@ -68,7 +69,10 @@ struct PlanDetailView: View {
   @State private var penalty: Penalty.Status?
 
   init(plan: Plan) { _detail = State(initialValue: PlanDetailModel(plan: plan)) }
-  init(id: Int) { _detail = State(initialValue: PlanDetailModel(id: id)) }
+  init(id: Int, confirmCreation: Bool = false) {
+    _detail = State(initialValue: PlanDetailModel(id: id))
+    _confirmation = State(initialValue: confirmCreation ? id : nil)
+  }
 
   private var access: Plan.Access {
     detail.plan?.access(for: account.currentUser?.id, at: max(Date(), plans.scheduleTime)) ?? .unavailable
@@ -111,6 +115,12 @@ struct PlanDetailView: View {
       if let plan = detail.plan { PlanRoster(plan: plan) }
     }
     .task { await reload() }
+    .onChange(of: detail.plan?.id) { _, id in
+      if let id, id == confirmation, access == .host {
+        confirmation = nil
+        sheet = .created
+      }
+    }
     .onChange(of: scene) { _, phase in
       if phase == .active && !sending && !editing && sheet == nil {
         Task { await reload() }
@@ -128,6 +138,8 @@ struct PlanDetailView: View {
     .sheet(item: $sheet, onDismiss: { Task { await reload() } }) { item in
       if let plan = detail.plan, access != .unavailable {
         switch item {
+        case .created:
+          CelebratePlanCreationModal(plan: plan, share: { sheet = .share }, close: { sheet = nil })
         case .share: ManageInvitation(plan: plan)
         case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: nil)
         case .proof:

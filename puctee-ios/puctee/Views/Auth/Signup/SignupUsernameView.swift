@@ -5,7 +5,7 @@ struct SignupUsernameView: View {
 
   var body: some View {
     AuthForm(vm: vm, title: "Choose a username", hint: "Friends can find you with this name.", step: 2) {
-      AuthField(label: "Username", id: "signup.username", value: $vm.username)
+      PassageField(label: "Username", id: "signup.username", value: $vm.username)
         .onChange(of: vm.username) { vm.clearError() }
         .submitLabel(.next).onSubmit(check)
     } actions: {

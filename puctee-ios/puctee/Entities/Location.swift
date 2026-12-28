@@ -8,7 +8,7 @@
 import Foundation
 import CoreLocation
 
-struct Location: Codable {
+struct Location: Codable, Equatable {
   let name: String
   let latitude: Double
   let longitude: Double

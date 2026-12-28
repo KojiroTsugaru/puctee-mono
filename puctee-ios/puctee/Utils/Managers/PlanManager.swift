@@ -99,40 +99,29 @@ struct PlanSchedule {
     wsCoordinator.getWebsocket(planId: planId)
   }
   
-  /// create
-  @MainActor func createPlan(
-    requestId: UUID,
-    title: String,
-    penaltyContent: String?,
-    start_time: Date,
-    locationName: String,
-    coordinates: CLLocationCoordinate2D
-  ) async throws {
-    let location = LocationCreate(name: locationName,
-                                  latitude: coordinates.latitude,
-                                  longitude: coordinates.longitude)
-    var penalty: PenaltyCreate? {
-      guard let content = penaltyContent else { return nil }
-      return PenaltyCreate(content: content)
-    }
-    
-    let request = CreatePlanRequest(
-      request_id: requestId,
-      title: title,
-      penalty: penalty,
-      start_time: start_time,
-      location: location)
+  @MainActor func save(_ submission: PlanSubmission) async throws -> Plan {
     let session = generation
     guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
-    let plan = try await PlanService.shared.createPlan(planRequest: request)
-    
-    guard owner == account.currentUser?.id, generation == session else { throw AuthError.invalidResponse }
+    var plan: Plan
+    if let id = submission.planID {
+      plan = try await PlanService.shared.updatePlan(id: id, updateRequest: submission.update)
+      guard plan.id == id else { throw AuthError.invalidResponse }
+    } else {
+      plan = try await PlanService.shared.createPlan(planRequest: submission.create)
+    }
+    guard owner == account.currentUser?.id, generation == session else { throw CancellationError() }
     invalidateFetch()
-    if !myPlans.contains(plan) { myPlans.append(plan) }
-    if !hasSnapshot { Task { await fetchPlans() } }
+    if let index = myPlans.firstIndex(where: { $0.id == plan.id }) {
+      plan.arrivalEnabled = myPlans[index].arrivalEnabled
+      myPlans[index] = plan
+    } else {
+      myPlans.append(plan)
+    }
     ArrivalCheckCoordinator.shared.planChanged(plan, account: owner)
+    if !hasSnapshot { Task { await fetchPlans() } }
+    return plan
   }
-  
+
   /// Publish all pages atomically. Preserve a valid schedule on refresh failure.
   @MainActor
   func fetchPlans() async {
@@ -181,42 +170,6 @@ struct PlanSchedule {
     }
   }
 
-  /// update
-  @MainActor func updatePlan(
-    id: Int,
-    title: String,
-    status: Plan.Status?,
-    penaltyContent: String?,
-    startTime: Date,
-    locationName: String,
-    coordinates: CLLocationCoordinate2D
-  ) async throws {
-    
-    let isoFormatter = ISO8601DateFormatter()
-    let updateRequest = PlanUpdateRequest(
-      title: title,
-      status: status,
-      start_time: isoFormatter.string(from: startTime),
-      penalty: penaltyContent.map { PenaltyCreate(content: $0) },
-      location: LocationCreate(
-        name: locationName,
-        latitude: coordinates.latitude,
-        longitude: coordinates.longitude
-      )
-    )
-    
-    let session = generation
-    guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
-    let updatedPlan = try await PlanService.shared.updatePlan(id: id, updateRequest: updateRequest)
-    
-    guard owner == account.currentUser?.id, generation == session else { throw AuthError.invalidResponse }
-    invalidateFetch()
-    if let idx = myPlans.firstIndex(where: { $0.id == updatedPlan.id }) {
-      myPlans[idx] = updatedPlan
-    }
-    ArrivalCheckCoordinator.shared.planChanged(updatedPlan, account: owner)
-  }
-  
   @MainActor func deletePlan(id: Int) async throws {
     try await depart(id: id) { try await PlanService.shared.deletePlan(id: id) }
   }

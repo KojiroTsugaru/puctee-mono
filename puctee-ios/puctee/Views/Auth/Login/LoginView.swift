@@ -6,10 +6,10 @@ struct LoginView: View {
 
   var body: some View {
     AuthForm(vm: vm, title: "Welcome back", hint: "Your next meetup is waiting.") {
-      AuthField(label: "Email", id: "login.email", value: $vm.loginEmail)
+      PassageField(label: "Email", id: "login.email", value: $vm.loginEmail)
         .keyboardType(.emailAddress).textContentType(.username)
         .onChange(of: vm.loginEmail) { vm.clearError() }
-      AuthField(label: "Password", id: "login.password", value: $vm.loginPassword, secure: true)
+      PassageField(label: "Password", id: "login.password", value: $vm.loginPassword, secure: true)
         .textContentType(.password)
         .onChange(of: vm.loginPassword) { vm.clearError() }
         .submitLabel(.go).onSubmit(login)

@@ -6,9 +6,9 @@ struct SignupPasswordView: View {
   var body: some View {
     AuthForm(vm: vm, title: "Create a password",
              hint: "Use 8 or more characters with uppercase and lowercase letters and a number.", step: 4) {
-      AuthField(label: "Password", id: "signup.password", value: $vm.password, secure: true)
+      PassageField(label: "Password", id: "signup.password", value: $vm.password, secure: true)
         .textContentType(.newPassword)
-      AuthField(label: "Confirm password", id: "signup.confirm", value: $vm.confirmation, secure: true)
+      PassageField(label: "Confirm password", id: "signup.confirm", value: $vm.confirmation, secure: true)
         .textContentType(.newPassword)
         .submitLabel(.next).onSubmit(advance)
       if !vm.confirmation.isEmpty && !vm.matches {

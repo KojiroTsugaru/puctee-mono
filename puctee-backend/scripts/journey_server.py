@@ -44,6 +44,9 @@ async def lifespan(app):
 
         async def counted_user(request: Request, token: str = Depends(oauth2_scheme), db=Depends(get_db)):
             username = await get_current_username(token, db)
+            if request.url.path == "/api/plans/create" and username in lost_creates:
+                lost_creates.remove(username)
+                request.state.drop_ack = True
             counts = profile_reads.get(username)
             if counts is not None and request.url.path in counts:
                 counts[request.url.path] += 1
@@ -72,6 +75,7 @@ async def ready():
 
 
 fail_once = set()
+lost_creates = set()
 arrivals = {}
 profile_reads = {}
 
@@ -86,6 +90,9 @@ async def count_submissions(request: Request, call_next):
         path = request.url.path.removesuffix("/arrival")
         arrivals[path] = arrivals.get(path, 0) + 1
     response = await call_next(request)
+    if getattr(request.state, "drop_ack", False) and response.status_code == 200:
+        # The first create committed, but the client never received its result.
+        return Response(status_code=503, headers={"Connection": "close"})
     # UI interactions can finish just as Uvicorn expires an idle connection.
     # Tell URLSession to reconnect instead of racing that close on the next POST.
     response.headers["Connection"] = "close"
@@ -171,6 +178,16 @@ async def schedule_fixture():
                 location=dict(name=place, latitude=35.66, longitude=139.70 + 0.01 * index),
             ))).raise_for_status().json()
             data[f"day{days}"] = str(plan["id"])
+    return data
+
+
+@app.get("/fixture/editor")
+async def editor_fixture(db=Depends(get_db)):
+    data = await schedule_fixture()
+    start = datetime.now(timezone.utc) + timedelta(minutes=25)
+    await db.execute(update(Plan).where(Plan.id == int(data["day1"])).values(start_time=start))
+    await db.commit()
+    lost_creates.add(data["email"].split("@")[0])
     return data
 
 

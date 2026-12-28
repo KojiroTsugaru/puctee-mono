@@ -66,10 +66,10 @@ struct ProviderProfileView: View {
     AuthForm(vm: vm, title: "Your Puctee profile", hint: "Friends will see your name and username.",
              provider: draft.identity.provider) {
       SignupPhotoPicker(vm: vm, compact: true)
-      AuthField(label: "Name", id: "provider.name", value: $draft.displayName)
+      PassageField(label: "Name", id: "provider.name", value: $draft.displayName)
         .textContentType(.name)
         .disabled(vm.didRegister)
-      AuthField(label: "Username", id: "provider.username", value: $draft.username)
+      PassageField(label: "Username", id: "provider.username", value: $draft.username)
         .textContentType(.username)
         .disabled(vm.didRegister)
         .onChange(of: draft.username) { vm.clearError() }
