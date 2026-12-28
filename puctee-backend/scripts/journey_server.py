@@ -19,10 +19,11 @@ os.environ.update(DATABASE_URL="postgresql://localhost/unused", SECRET_KEY=secre
                   APNS_AUTH_KEY="", APNS_TEAM_ID="test", APNS_AUTH_KEY_ID="test",
                   APNS_BUNDLE_ID="test", APNS_USE_SANDBOX="true")
 
-from app.api.routers import auth, users, friends
+from app.api.routers import auth, users, friends, moderation
 from app.api.routers.plans import router as plans
 from app.db.base import Base
-from app.models import Plan
+from app.models import Plan, UserTrustStats
+from app.core.auth import get_current_username, oauth2_scheme
 from app.services.arrival.missed_arrival_worker import sweep
 from app.db.session import get_db
 
@@ -41,6 +42,14 @@ async def lifespan(app):
             async with sessions() as connection:
                 yield connection
 
+        async def counted_user(request: Request, token: str = Depends(oauth2_scheme), db=Depends(get_db)):
+            username = await get_current_username(token, db)
+            counts = profile_reads.get(username)
+            if counts is not None and request.url.path in counts:
+                counts[request.url.path] += 1
+            return username
+
+        app.dependency_overrides[get_current_username] = counted_user
         app.dependency_overrides[get_db] = session
         app.state.sessions = sessions
         try:
@@ -52,7 +61,8 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
-for path, router in [("auth", auth.router), ("users", users.router), ("friends", friends.router), ("plans", plans)]:
+for path, router in [("auth", auth.router), ("users", users.router), ("friends", friends.router),
+                     ("moderation", moderation.router), ("plans", plans)]:
     app.include_router(router, prefix=f"/api/{path}")
 
 
@@ -62,6 +72,7 @@ async def ready():
 
 
 arrivals = {}
+profile_reads = {}
 
 
 @app.middleware("http")
@@ -97,6 +108,28 @@ async def expire(plan_id: int, db=Depends(get_db)):
 @app.get("/fixture/{plan_id}/submissions")
 async def submissions(plan_id: int):
     return {"count": arrivals.get(f"/api/plans/{plan_id}", 0)}
+
+
+@app.get("/fixture/profile")
+async def profile_fixture(db=Depends(get_db)):
+    data = await fixture()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        host, guest = ({"Authorization": data[key]} for key in ("host", "guest"))
+        data["hostId"] = str((await http.get("/api/users/me", headers=host)).raise_for_status().json()["id"])
+        endpoint = "/api/friends/friend-invites"
+        sent = (await http.post(endpoint, json={"receiver_id": int(data["guestId"])},
+                                headers=host)).raise_for_status().json()
+        (await http.post(f"{endpoint}/{sent['id']}/accept", headers=guest)).raise_for_status()
+    await db.execute(update(UserTrustStats).where(UserTrustStats.user_id == int(data["guestId"]))
+                     .values(trust_level=82, total_plans=8, late_plans=2, on_time_streak=3))
+    await db.commit()
+    profile_reads[data["email"].split("@")[0]] = {"/api/users/me/trust-stats": 0, "/api/friends/list": 0}
+    return data
+
+
+@app.get("/fixture/profile/reads")
+async def count_profile_reads(username: str = Depends(get_current_username)):
+    return profile_reads[username]
 
 
 @app.get("/fixture/schedule")

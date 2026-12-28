@@ -13,28 +13,42 @@ import SwiftUI
   var sentRequests: [FriendInvite] = []
   var receivedRequsts: [FriendInvite] = []
   
-  func fetchFriends() async {
+  private(set) var friendsLoaded = false
+  private(set) var friendsFailed = false
+  private(set) var sentLoaded = false
+  private(set) var sentFailed = false
+  private var friendsRevision = 0
+
+  @MainActor func fetchFriends() async {
+    friendsRevision += 1
+    let revision = friendsRevision
+    friendsFailed = false
     do {
-      friends = try await FriendService.shared.fetchFriends()
+      let result = try await FriendService.shared.fetchFriends()
+      guard friendsRevision == revision, !Task.isCancelled else { return }
+      friends = result
+      friendsLoaded = true
     } catch {
-      print("FetchFriends error: \(error)")
-      friends = []
+      if friendsRevision == revision && !Task.isCancelled { friendsFailed = true }
     }
   }
-  
+
   func sendFriendInvite(to user: User) async throws {
     let _ = try await FriendService.shared.sendInvite(to: user.id)
   }
   
-  func fetchSentInvites() async {
+  @MainActor func fetchSentInvites() async {
+    sentFailed = false
     do {
-      sentRequests = try await FriendService.shared.fetchSentInvites()
+      let result = try await FriendService.shared.fetchSentInvites()
+      guard !Task.isCancelled else { return }
+      sentRequests = result
+      sentLoaded = true
     } catch {
-      print("FetchSentFriendRequest error: \(error)")
-      sentRequests = []
+      if !Task.isCancelled { sentFailed = true }
     }
   }
-  
+
   private var inboxRevision = 0
   var inboxError = false
 
@@ -70,14 +84,10 @@ import SwiftUI
     }
   }
   
-  func removeFriend(_ user: User) async {
-    do {
-      try await FriendService.shared.removeFriend(friendId: user.id)
-    } catch {
-      print("removeFriend error: \(error)")
-    }
+  func removeFriend(_ user: User) async throws {
+    try await FriendService.shared.removeFriend(friendId: user.id)
   }
-  
+
   func isUserFriend(_ user: User) -> Bool {
     return friends.contains(where: { $0.id == user.id })
   }

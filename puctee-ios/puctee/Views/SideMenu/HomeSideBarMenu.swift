@@ -11,6 +11,7 @@ import PhotosUI
 
 @MainActor
 struct HomeSideBarMenu: View {
+  let openProfile: () -> Void
   @Environment(\.accountManager) private var accountManager
   @Environment(\.colorScheme) private var colorScheme
   
@@ -56,11 +57,10 @@ struct HomeSideBarMenu: View {
           Label("Find Users", systemImage: "magnifyingglass")
         }
         
-        NavigationLink {
-          UserProfileView(userProfileType: .me)
-        } label: {
-          Label("My Page", systemImage: "person")
+        Button(action: openProfile) {
+          Label("My profile", systemImage: "person")
         }
+        .accessibilityIdentifier("account.profile")
         
         NavigationLink {
           SettingView()

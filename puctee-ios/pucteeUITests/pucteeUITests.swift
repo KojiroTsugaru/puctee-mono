@@ -308,6 +308,107 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func assertNoPrivateProfileData(_ app: XCUIApplication,
+                                           file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(app.descendants(matching: .any)["profile.metrics"].exists, file: file, line: line)
+        let privateText = NSPredicate(format: """
+            label CONTAINS[c] 'Trust score' OR label CONTAINS[c] 'streak' OR label CONTAINS[c] 'late rate' OR
+            label CONTAINS '82%' OR label CONTAINS '25%' OR label CONTAINS '@example.com' OR
+            label CONTAINS '@privaterelay.appleid.com' OR value CONTAINS '82%' OR value CONTAINS '25%'
+            """)
+        XCTAssertFalse(app.descendants(matching: .any).matching(privateText).firstMatch.exists,
+                       file: file, line: line)
+    }
+
+    @MainActor
+    func testOnlyOwnerSeesOneSharedRecord() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/profile")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let summary = app.buttons["home.summary"]
+        try requireVisible(summary)
+        XCTAssertTrue(summary.label.contains("82%") && summary.label.contains("3") && summary.label.contains("25%"))
+        let avatar = app.buttons["home.account"]
+        XCTAssertFalse(summary.frame.intersects(avatar.frame))
+        for target in [avatar, summary, app.buttons["home.requests"]] {
+            XCTAssertGreaterThanOrEqual(target.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(target.frame.height, 44)
+        }
+        capture(app, "home-profile-en")
+        summary.tap()
+        let metrics = app.descendants(matching: .any)["profile.metrics"]
+        try requireVisible(metrics)
+        XCTAssertTrue(metrics.label.contains("82%") && metrics.label.contains("3") && metrics.label.contains("25%"))
+        let friends = app.buttons["profile.friends"]
+        try requireVisible(friends)
+        XCTAssertTrue(friends.label.contains("1"))
+        for name in ["notifications", "penalties", "past", "search", "settings", "photo"] {
+            XCTAssertTrue(app.buttons["profile." + name].exists)
+        }
+        capture(app, "profile-owner-en")
+        friends.tap()
+        let peer = app.buttons["friend.profile." + fixture["hostId"]!]
+        try requireVisible(peer)
+        assertNoPrivateProfileData(app)
+        peer.tap()
+        let remove = app.buttons["friend.remove"]
+        try requireVisible(remove)
+        assertNoPrivateProfileData(app)
+        capture(app, "profile-friend")
+        let reads = try await get("fixture/profile/reads", as: fixture["guest"]) as? [String: Int]
+        XCTAssertEqual(reads?["/api/users/me/trust-stats"], 1)
+        XCTAssertEqual(reads?["/api/friends/list"], 1)
+        remove.tap()
+        try requireVisible(app.buttons["friend.send"])
+        assertNoPrivateProfileData(app)
+        var block = URLRequest(url: base.appendingPathComponent("api/moderation/block"))
+        block.httpMethod = "POST"
+        block.setValue(fixture["guest"], forHTTPHeaderField: "Authorization")
+        block.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        block.httpBody = try JSONEncoder().encode(["blocked_user_id": Int(fixture["hostId"]!)!])
+        let (_, blocked) = try await URLSession.shared.data(for: block)
+        XCTAssertEqual((blocked as? HTTPURLResponse)?.statusCode, 201)
+        assertNoPrivateProfileData(app)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(metrics)
+        app.buttons["profile.penalties"].tap()
+        try requireVisible(app.staticTexts["penalties.empty"])
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["profile.past"].tap()
+        let past = app.buttons["schedule.past"]
+        try requireVisible(past)
+        XCTAssertTrue(past.isSelected)
+        XCTAssertFalse(metrics.exists)
+        avatar.tap()
+        try requireVisible(app.buttons["account.profile"])
+        XCTAssertFalse(metrics.exists)
+        app.buttons["account.profile"].tap()
+        try requireVisible(metrics)
+        let after = try await get("fixture/profile/reads", as: fixture["guest"]) as? [String: Int]
+        XCTAssertEqual(after?["/api/users/me/trust-stats"], 1)
+        XCTAssertEqual(after?["/api/friends/list"], 2, "Only removal should refresh the friends list")
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        try requireVisible(summary)
+        XCTAssertTrue(summary.label.contains("82%"))
+        capture(app, "home-profile-ja")
+        summary.tap()
+        try requireVisible(metrics)
+        XCTAssertTrue(metrics.label.contains("25%"))
+        capture(app, "profile-owner-ja")
+        app.terminate()
+        let another = try await get("fixture")
+        try signIn(app, fixture: XCTUnwrap(another as? [String: String]))
+        try requireVisible(summary)
+        XCTAssertFalse(summary.label.contains("82%"))
+        XCTAssertTrue(summary.label.contains("60%") && summary.label.contains("0%"))
+    }
+
+    @MainActor
     func testNearestTicketOpensMapsSeparatelyFromDetails() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")

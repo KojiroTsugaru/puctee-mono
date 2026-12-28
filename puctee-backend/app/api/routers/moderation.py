@@ -14,7 +14,7 @@ from app.schemas import (
     BlockUserCreate,
     BlockedUserResponse,
     BlockedUserListResponse,
-    UserResponse
+    PublicUserResponse
 )
 
 router = APIRouter()
@@ -262,7 +262,7 @@ async def unblock_user(
     return None
 
 
-@router.get("/blocked-users", response_model=List[UserResponse])
+@router.get("/blocked-users", response_model=List[PublicUserResponse])
 async def get_blocked_users(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db),

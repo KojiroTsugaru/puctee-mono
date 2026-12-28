@@ -13,6 +13,7 @@ struct HomeView: View {
   @State private var selectedTab = HomePlanListTabView.ListTab.upcoming
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var showProfile = false
   @State private var showSidebar = false
   @State private var showCelebrateModal = false
   @State private var showLocationPermissionModal = false
@@ -38,16 +39,16 @@ struct HomeView: View {
     NavigationStack {
       ZStack(alignment: .bottomTrailing) {
         VStack(spacing: 0) {
-          HomeHeader(showSidebar: $showSidebar)
+          if !typeSize.isAccessibilitySize { header }
           ScrollView {
             VStack(spacing: 24) {
+              if typeSize.isAccessibilitySize { header }
               HomePlanListTabView(selectedTab: $selectedTab)
                 .padding(.horizontal, 20)
-              HomeTrustStatsCardView()
             }
             .padding(.vertical, 12)
           }
-          .refreshable { await load() }
+          .refreshable { await load(refresh: true) }
           .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
         .disabled(showSidebar || showCelebrateModal || showLocationPermissionModal)
@@ -63,7 +64,10 @@ struct HomeView: View {
             }
         }
         
-        HomeSideBarMenu()
+        HomeSideBarMenu {
+          showSidebar = false
+          showProfile = true
+        }
           .frame(width: UIScreen.main.bounds.width * 0.6)
           .background(colorScheme == .dark ? Color.black : Color.white)
           .offset(x: showSidebar ? -UIScreen.main.bounds.width * 0.4 : -UIScreen.main.bounds.width)
@@ -85,6 +89,12 @@ struct HomeView: View {
       }
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
+      .navigationDestination(isPresented: $showProfile) {
+        UserProfileView(userProfileType: .me {
+          selectedTab = .past
+          showProfile = false
+        })
+      }
       .task {
         guard !didAutoLoadOnAppear else { return }
         await load()
@@ -123,6 +133,10 @@ struct HomeView: View {
     }
   }
   
+  private var header: some View {
+    HomeHeader(showSidebar: $showSidebar) { showProfile = true }
+  }
+
   private var dock: some View {
     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
                                               : AnyLayout(HStackLayout(spacing: 12))
@@ -145,11 +159,11 @@ struct HomeView: View {
     .overlay(alignment: .top) { Divider() }
   }
 
-  private func load() async {
-    await planManager.fetchPlans()
-
-    await friendManager.fetchReceivedInvites()
-    await trustStatsManager.fetchTrustStats()
+  private func load(refresh: Bool = false) async {
+    async let schedule: Void = planManager.fetchPlans()
+    async let invites: Void = friendManager.fetchReceivedInvites()
+    async let trust: Void = trustStatsManager.fetchTrustStats(for: accountManager, refresh: refresh)
+    _ = await (schedule, invites, trust)
   }
   
   private func checkLocationPermission(status: CLAuthorizationStatus) {

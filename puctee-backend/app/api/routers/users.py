@@ -16,7 +16,10 @@ from app.core.auth import (
 )
 from app.db.session import get_db
 from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest, ProviderIdentity, ProviderAttempt
-from app.schemas import ProfileImageResponse, User as UserSchema, UserCreate, Token, UserUpdate, UserResponse, UserTrustStatsResponse
+from app.schemas import (
+    AccountResponse, ProfileImageResponse, PublicUserResponse,
+    Token, UserCreate, UserUpdate, UserTrustStatsResponse,
+)
 from app.core.storage import upload_profile_image as store_profile_image
 from app.services.push_notification.notificationClient import notificationClient
 
@@ -42,7 +45,7 @@ async def login_for_access_token(
     
     return issue_tokens(user)
 
-@router.post("/", response_model=UserResponse)
+@router.post("/", response_model=AccountResponse)
 async def create_user(
     user: UserCreate,
     db: AsyncSession = Depends(get_db)
@@ -50,7 +53,7 @@ async def create_user(
     return await register_email(user, db)
 
 
-@router.get("/me", response_model=UserResponse)
+@router.get("/me", response_model=AccountResponse)
 async def get_current_user(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db)
@@ -70,7 +73,7 @@ async def get_current_user(
         )
     return user
 
-@router.put("/me", response_model=UserSchema)
+@router.put("/me", response_model=AccountResponse)
 async def update_user_me(
     user_update: UserUpdate,
     current_username: str = Depends(get_current_username),
@@ -98,7 +101,7 @@ async def update_user_me(
     await db.refresh(user)
     return user
 
-@router.get("/filter", response_model=List[UserResponse])
+@router.get("/filter", response_model=List[PublicUserResponse])
 async def search_users(
     query: str = Query(..., description="Search query for display_name or username"),
     current_user: str = Depends(get_current_username),
@@ -164,15 +167,12 @@ async def search_users(
         # Combine results with friends first and ensure it's a list
         return [*friends, *other_users]  # Use list unpacking to ensure it's a list
 
-    except Exception as e:
-        # Log error details
-        print(f"Error in search_users: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"An error occurred while searching users: {str(e)}"
-        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500, "Could not search users") from None
 
-@router.get("/{user_id}", response_model=UserSchema)
+@router.get("/{user_id}", response_model=PublicUserResponse)
 async def read_user(
     user_id: int,
     current_user: str = Depends(get_current_username),

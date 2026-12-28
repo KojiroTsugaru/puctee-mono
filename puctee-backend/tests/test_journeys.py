@@ -636,3 +636,43 @@ async def test_viewer_actions_constant_queries_across_pages(client, pair):
     assert tail[0]["pending_review_ids"] == [rids[1]]
     assert await listed(client, a, skip=51) == []
     assert [p["id"] for p in await listed(client, b)] == ids[-2:]
+
+@pytest.mark.parametrize("address", ["alex@example.com", "owner@privaterelay.appleid.com"])
+async def test_private_profile_and_compatible_rosters(client, pair, monkeypatch, address):
+    (a, aid), (b, bid) = pair
+    me = "/api/users/me"
+    owner = await call(client, a, "PUT", me, json={"email": address})
+    assert owner["email"] == address
+    assert (await call(client, a, "GET", me))["email"] == address
+
+    def public(profile):
+        assert profile["email"] == ""
+        assert isinstance(profile["username"], str) and isinstance(profile["display_name"], str)
+        assert not ({"trust_stats", "trust_level", "late_plans", "on_time_streak", "last_arrival_status",
+                     "push_token", "hashed_password"} & profile.keys())
+
+    # Public endpoints have the same contract for strangers, friends and the owner.
+    for actor in (a, b):
+        public(await call(client, actor, "GET", f"/api/users/{aid}"))
+    await call(client, b, "GET", f"/api/users/{aid}/trust-stats", 404)
+    assert "trust_level" in await call(client, a, "GET", me + "/trust-stats")
+    for friends in (False, True):
+        if friends:
+            sent = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+            await call(client, b, "POST", f"{FRIENDS}/{sent['id']}/accept")
+            friend, = await call(client, b, "GET", "/api/friends/list")
+            public(friend)
+            public(await call(client, b, "GET", f"/api/users/{aid}"))
+        match, = await call(client, b, "GET", "/api/users/filter", params={"query": "alex"})
+        public(match)
+    path = await meetup(client, pair, monkeypatch)
+    for actor in (a, b):
+        for plan in (await call(client, actor, "GET", path), *(await listed(client, actor))):
+            assert {p["id"] for p in plan["participants"]} == {aid, bid}
+            for participant in plan["participants"]:
+                public(participant)
+    await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    blocked, = await call(client, b, "GET", "/api/moderation/blocked-users")
+    public(blocked)
+    await call(client, a, "PUT", me, 422, json={"email": ""})
+    assert (await call(client, a, "GET", me))["email"] == address

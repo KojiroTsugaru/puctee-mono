@@ -8,12 +8,12 @@ from app.core.auth import get_current_username
 from app.db.db_users import get_current_user
 from app.db.session import get_db
 from app.models import User, FriendInvite as FriendInviteModel, blocked, user_friends
-from app.schemas import FriendInvite, FriendInviteCreate, UserResponse
+from app.schemas import FriendInvite, FriendInviteCreate, PublicUserResponse
 from app.services.push_notification import send_friend_invite_notification
 
 router = APIRouter()
 
-@router.get("/list", response_model=list[UserResponse])
+@router.get("/list", response_model=list[PublicUserResponse])
 async def read_friends(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db)

@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import Kingfisher
 
 struct UserProfileFriendListCell: View {
   let user: User
@@ -16,18 +15,7 @@ struct UserProfileFriendListCell: View {
       UserProfileView(userProfileType: .other(user: user))
     } label: {
       HStack(spacing: 12) {
-        KFImage(user.profileImageUrl)
-          .placeholder {
-            PlaceholderInitial()
-              .frame(width: 40, height: 40)
-          }
-          .resizable()
-          .scaledToFill()
-          .frame(width: 40, height: 40)
-          .clipped()
-          .clipShape(Circle())
-          .overlay(Circle().stroke(Color(.systemGray4), lineWidth: 1))
-        
+        ProfilePortrait(user: user)
         VStack(alignment: .leading, spacing: 2) {
           Text(user.displayName)
             .font(.body)
@@ -43,7 +31,8 @@ struct UserProfileFriendListCell: View {
       }
       .padding(.vertical, 4)
       .padding(.horizontal)
-      .foregroundStyle(.primary)
+      .foregroundStyle(Color.passageInk)
     }
+    .accessibilityIdentifier("friend.profile.\(user.id)")
   }
 }

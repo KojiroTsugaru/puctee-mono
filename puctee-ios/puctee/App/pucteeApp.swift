@@ -102,7 +102,7 @@ struct pucteeApp: App {
                 if case .arrival = route {
                   Task {
                     await planManager.fetchPlans()
-                    await trustStatsManager.fetchTrustStats()
+                    await trustStatsManager.fetchTrustStats(for: accountManager, refresh: true)
                   }
                 }
               }

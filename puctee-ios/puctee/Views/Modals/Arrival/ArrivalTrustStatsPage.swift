@@ -15,11 +15,8 @@ public struct ArrivalTrustStatsPage: View {
   
   @State private var currentLevel: Double
   @State private var delta: Double? = nil
-  @State private var isLoading = true
-  @State private var error: String?
   
   @EnvironmentObject private var deepLink: DeepLinkHandler
-  @Environment(\.trustStatsManager) private var trustStatsManager
   
   public init(prevLevel: Double,
               newLevel: Double,
@@ -57,18 +54,6 @@ public struct ArrivalTrustStatsPage: View {
         .transition(.opacity.combined(with: .scale))
       }
       
-      // ローディング/エラー
-      if isLoading {
-        ProgressView("Fetching your trust stats…").padding(.top, 8)
-      } else if let error {
-        VStack(spacing: 8) {
-          Text("Failed to load trust stats").foregroundColor(.secondary)
-          Text(error).font(.caption).foregroundColor(.secondary)
-          Button("Retry") { Task { await load() } }
-            .buttonStyle(CapsuleFillButtonStyle(.gray))
-        }
-      }
-      
       Spacer(minLength: 0)
       
       // フッターボタン（ArrivalResultと統一のカプセル＋グラデ）
@@ -92,14 +77,12 @@ public struct ArrivalTrustStatsPage: View {
     }
     .padding(.horizontal)
     .padding(.top, 12)
-    .task { await load() }
+    .onAppear { animateResult() }
   }
   
-  // TrustStatsManager を用いたフェッチ → 差分アニメ
-  private func load() async {
-    isLoading = true
-    error = nil
-    
+  // This is the outcome from the check-in response. The session owner
+  // refreshes the current account summary once when it presents the result.
+  private func animateResult() {
     // Calculate delta immediately since we have both values
     delta = newLevel - prevLevel
     
@@ -113,10 +96,5 @@ public struct ArrivalTrustStatsPage: View {
       let gen = UINotificationFeedbackGenerator()
       gen.notificationOccurred(.success)
     }
-    
-    // Optional: Still fetch trust stats if needed for other data
-    await trustStatsManager.fetchTrustStats()
-    
-    isLoading = false
   }
 }

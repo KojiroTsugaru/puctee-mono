@@ -2,7 +2,7 @@ from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, List, Dict, Any, Literal
 from datetime import datetime, timezone
-from pydantic import field_serializer, field_validator, AwareDatetime
+from pydantic import computed_field, field_serializer, field_validator, AwareDatetime
 import re
 from app.core.content_filter import filter_user_input
 # Base schemas
@@ -73,9 +73,8 @@ class UserUpdate(BaseModel):
     username: Optional[str] = None
     push_token: Optional[str] = None
 
-class UserResponse(BaseModel):
+class ProfileFields(BaseModel):
     id: int
-    email: EmailStr
     display_name: str
     username: str
     profile_image_url: Optional[str] = None
@@ -83,20 +82,21 @@ class UserResponse(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
-        
-class UserSearchResponse(BaseModel):
-    profile_image_url: Optional[str] = None
+    model_config = {"from_attributes": True}
 
-class User(UserBase):
-    id: int
-    is_active: bool
-    created_at: datetime
-    updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+class AccountResponse(ProfileFields):
+    email: EmailStr
+
+
+class PublicUserResponse(ProfileFields):
+    # Older clients require a string. Never copy the address from the ORM
+    # object into the public projection, including nested plan participants.
+    @computed_field
+    @property
+    def email(self) -> Literal[""]:
+        return ""
+
 
 # Auth schemas
 class Token(BaseModel):
@@ -239,7 +239,7 @@ class Plan(PlanBase):
     status: str
     created_at: datetime
     updated_at: Optional[datetime] = None
-    participants: List[User] = []
+    participants: List[PublicUserResponse] = []
     locations: List[Location] = []
     host_id: Optional[int] = None
     penalties: List[Penalty] = []
@@ -418,7 +418,7 @@ class BlockedUserResponse(BaseModel):
         from_attributes = True
 
 class BlockedUserListResponse(BaseModel):
-    blocked_users: List[UserResponse]
+    blocked_users: List[PublicUserResponse]
 
     class Config:
         from_attributes = True
