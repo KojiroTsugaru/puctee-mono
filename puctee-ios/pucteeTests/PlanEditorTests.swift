@@ -8,9 +8,8 @@ import Testing
 
   private func draft() -> PlanEditorViewModel {
     let editor = PlanEditorViewModel(now: now)
-    editor.locationNameText = " Station "
+    editor.location = .init(name: " Station ", latitude: -1, longitude: 1)
     editor.titleText = " Walk "
-    editor.selectedCoordinates = .init(latitude: -1, longitude: 1)
     return editor
   }
 
@@ -38,7 +37,7 @@ import Testing
     for value: CLLocationCoordinate2D? in [nil, .init(latitude: 91, longitude: -1),
                                           .init(latitude: 0, longitude: -.infinity),
                                           .init(latitude: .nan, longitude: 0)] {
-      editor.selectedCoordinates = value
+      editor.location = value.map { Location(name: "Point", latitude: $0.latitude, longitude: $0.longitude) }
       #expect(editor.payload(at: now) == nil)
       #expect(editor.locationError != nil)
     }
@@ -46,12 +45,12 @@ import Testing
 
   @Test func blankFieldsAndStartsWithinCurrentServerSecondAreRejected() throws {
     let editor = draft()
-    editor.locationNameText = "  "
+    editor.location = .init(name: "  ", latitude: -1, longitude: 1)
     editor.titleText = " \n"
     editor.startTime = now.addingTimeInterval(0.5)
     #expect(editor.payload(at: now) == nil)
     #expect(editor.locationError != nil && editor.titleError != nil && editor.dateError != nil)
-    editor.locationNameText = " West gate "
+    editor.location = .init(name: " West gate ", latitude: -1, longitude: 1)
     editor.titleText = " Walk "
     editor.penaltyText = " \n"
     editor.startTime = now.addingTimeInterval(-0.5)
@@ -112,7 +111,7 @@ import Testing
 
   @Test func editingAnExistingPlanNeverCelebratesAndRemovesPenalty() async throws {
     let editor = PlanEditorViewModel(plan: saved(8))
-    #expect(editor.penaltyText == "Coffee" && editor.locationNameText == "Station")
+    #expect(editor.penaltyText == "Coffee" && editor.location?.name == "Station")
     editor.penaltyText = ""
     editor.titleText = "Changed"
     let request = try #require(editor.payload(at: now))

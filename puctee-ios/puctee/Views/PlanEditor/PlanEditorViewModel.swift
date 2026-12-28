@@ -27,8 +27,7 @@ final class PlanEditorViewModel {
   private let requestID = UUID()
   var titleText: String { didSet { titleError = nil } }
   var startTime: Date { didSet { dateError = nil } }
-  var locationNameText: String { didSet { locationError = nil } }
-  var selectedCoordinates: CLLocationCoordinate2D? { didSet { locationError = nil } }
+  var location: Location? { didSet { locationError = nil } }
   var penaltyText: String { didSet { penaltyError = nil } }
   private(set) var titleError: LocalizedStringKey?
   private(set) var dateError: LocalizedStringKey?
@@ -43,27 +42,26 @@ final class PlanEditorViewModel {
     titleText = plan?.title ?? ""
     let nextHour = floor(now.timeIntervalSince1970 / 60) * 60 + 3600
     startTime = plan?.startTime ?? Date(timeIntervalSince1970: nextHour)
-    locationNameText = plan?.location.name ?? ""
-    selectedCoordinates = plan?.location.coordinate
+    location = plan?.location
     penaltyText = plan?.penalties?.first?.content ?? ""
   }
 
   func payload(at now: Date) -> PlanSubmission? {
     let title = titleText.trimmingCharacters(in: .whitespacesAndNewlines)
-    let name = locationNameText.trimmingCharacters(in: .whitespacesAndNewlines)
     let penalty = penaltyText.trimmingCharacters(in: .whitespacesAndNewlines)
     let start = Date(timeIntervalSince1970: floor(startTime.timeIntervalSince1970))
     titleError = title.isEmpty ? "Enter a plan name." : title.unicodeScalars.count > 200 ? "Use 200 characters or fewer." : nil
     dateError = !start.timeIntervalSince1970.isFinite || start <= now ? "Choose a future date and time." : nil
     penaltyError = penalty.unicodeScalars.count > 500 ? "Use 500 characters or fewer." : nil
-    guard !name.isEmpty, let coordinate = selectedCoordinates, CLLocationCoordinate2DIsValid(coordinate) else {
+    guard let location, location.isUsable else {
       locationError = "Choose a pin and name the meeting point."
       return nil
     }
     locationError = nil
     guard titleError == nil, dateError == nil, penaltyError == nil else { return nil }
     return PlanSubmission(planID: planId, requestID: requestID, title: title, start: start,
-                          location: .init(name: name, latitude: coordinate.latitude, longitude: coordinate.longitude),
+                          location: .init(name: location.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                          latitude: location.latitude, longitude: location.longitude),
                           penalty: penalty.isEmpty ? nil : PenaltyCreate(content: penalty))
   }
 

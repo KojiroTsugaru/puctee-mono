@@ -36,6 +36,7 @@
 		956DB25E43A64EFD8EDCA86F /* ScheduleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFE7C8F634C4FEF96E6AD00 /* ScheduleTests.swift */; };
 		F75DDED4F54E490EBB56D414 /* PlanDetailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8869ECF8140F4BA091A8D321 /* PlanDetailTests.swift */; };
 		48ECD7147D264DE68DD80950 /* PlanEditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5715407F2B44F4BB3B64D44 /* PlanEditorTests.swift */; };
+		C410C0BB52564451A5CDC63F /* LocationPickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1D6080A61B44FA804A3124 /* LocationPickerTests.swift */; };
 		06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F540DF9F33F7492794C7CABF /* ProfileTests.swift */; };
 		3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */; };
 		D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */; };
@@ -101,6 +102,7 @@
 		2BB2F0922DCE5A9300E50585 /* PlanEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0912DCE5A8C00E50585 /* PlanEditorView.swift */; };
 		2BB2F0942DCF053500E50585 /* PlanManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0932DCF053100E50585 /* PlanManager.swift */; };
 		2BB2F0982DCF3A6F00E50585 /* PlanEditorLocationPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0972DCF3A6800E50585 /* PlanEditorLocationPicker.swift */; };
+		7AD937A0962F4245A4B4F093 /* MeetingPointDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D377A6186314C4B8D202D48 /* MeetingPointDraft.swift */; };
 		2BB2F09F2DCF465300E50585 /* PlanEditorLocationSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F09E2DCF464800E50585 /* PlanEditorLocationSection.swift */; };
 		2BB2F0A12DCF46F500E50585 /* PlanEditorDateSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0A02DCF46E000E50585 /* PlanEditorDateSection.swift */; };
 		2BB2F0AB2DCF69D200E50585 /* ParticipantsStackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */; };
@@ -187,6 +189,7 @@
 		FCFE7C8F634C4FEF96E6AD00 /* ScheduleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleTests.swift; sourceTree = "<group>"; };
 		8869ECF8140F4BA091A8D321 /* PlanDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetailTests.swift; sourceTree = "<group>"; };
 		E5715407F2B44F4BB3B64D44 /* PlanEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorTests.swift; sourceTree = "<group>"; };
+		BC1D6080A61B44FA804A3124 /* LocationPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationPickerTests.swift; sourceTree = "<group>"; };
 		F540DF9F33F7492794C7CABF /* ProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTests.swift; sourceTree = "<group>"; };
 		62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailOnboardingTests.swift; sourceTree = "<group>"; };
 		6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSignInTests.swift; sourceTree = "<group>"; };
@@ -250,6 +253,7 @@
 		2BB2F0912DCE5A8C00E50585 /* PlanEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorView.swift; sourceTree = "<group>"; };
 		2BB2F0932DCF053100E50585 /* PlanManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanManager.swift; sourceTree = "<group>"; };
 		2BB2F0972DCF3A6800E50585 /* PlanEditorLocationPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorLocationPicker.swift; sourceTree = "<group>"; };
+		8D377A6186314C4B8D202D48 /* MeetingPointDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingPointDraft.swift; sourceTree = "<group>"; };
 		2BB2F09E2DCF464800E50585 /* PlanEditorLocationSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorLocationSection.swift; sourceTree = "<group>"; };
 		2BB2F0A02DCF46E000E50585 /* PlanEditorDateSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanEditorDateSection.swift; sourceTree = "<group>"; };
 		2BB2F0A42DCF590100E50585 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -409,6 +413,7 @@
 				FCFE7C8F634C4FEF96E6AD00 /* ScheduleTests.swift */,
 				8869ECF8140F4BA091A8D321 /* PlanDetailTests.swift */,
 				E5715407F2B44F4BB3B64D44 /* PlanEditorTests.swift */,
+				BC1D6080A61B44FA804A3124 /* LocationPickerTests.swift */,
 				F540DF9F33F7492794C7CABF /* ProfileTests.swift */,
 				62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */,
 				6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */,
@@ -759,6 +764,7 @@
 			children = (
 				2BB2F09E2DCF464800E50585 /* PlanEditorLocationSection.swift */,
 				2BB2F0972DCF3A6800E50585 /* PlanEditorLocationPicker.swift */,
+				8D377A6186314C4B8D202D48 /* MeetingPointDraft.swift */,
 			);
 			path = Location;
 			sourceTree = "<group>";
@@ -1048,6 +1054,7 @@
 				2B14C1D02EA75D3B00564393 /* LocationAlwaysPermissionModal.swift in Sources */,
 				2BB2F0832DCDF65200E50585 /* Plan.swift in Sources */,
 				2BB2F0982DCF3A6F00E50585 /* PlanEditorLocationPicker.swift in Sources */,
+				7AD937A0962F4245A4B4F093 /* MeetingPointDraft.swift in Sources */,
 				2BD1E0592DD9D7A500FBA4EE /* PlanDetailLocationCard.swift in Sources */,
 				2B0C2FE32E559E930085D002 /* CapsuleFillButtonStyle.swift in Sources */,
 				2BA80D722E397F4700D319FE /* HomeSideBarProfileIconPicker.swift in Sources */,
@@ -1160,6 +1167,7 @@
 				956DB25E43A64EFD8EDCA86F /* ScheduleTests.swift in Sources */,
 				F75DDED4F54E490EBB56D414 /* PlanDetailTests.swift in Sources */,
 				48ECD7147D264DE68DD80950 /* PlanEditorTests.swift in Sources */,
+				C410C0BB52564451A5CDC63F /* LocationPickerTests.swift in Sources */,
 				06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */,
 				3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */,
 				D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */,

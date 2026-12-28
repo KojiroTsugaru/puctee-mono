@@ -50,11 +50,13 @@ struct PlanSchedule {
   private(set) var loadFailed = false
   private(set) var loading = false
   private(set) var scheduleTime = Date()
+  private var snapshotOwner: Int?
   private var generation = UUID()
   private var request = UUID()
 
   var myPlans: [Plan] = [] {
     didSet {
+      snapshotOwner = account.currentUser?.id
       scheduleTime = .now
       wsCoordinator.updatePlans(myPlans)
     }
@@ -71,6 +73,19 @@ struct PlanSchedule {
 
   func schedule(at date: Date, reminders: Set<Int> = []) -> PlanSchedule {
     PlanSchedule(myPlans, at: date, reminders: reminders)
+  }
+
+  /// Derive rows from the current membership snapshot. A proof obligation
+  /// does not prevent reuse of a completed meeting point.
+  func pastLocations(at now: Date = .now) -> [Plan] {
+    guard let viewer = account.currentUser?.id, viewer == snapshotOwner else { return [] }
+    var seen = Set<String>()
+    return myPlans.filter { plan in
+      plan.status == .completed && plan.startTime < now && plan.location.isUsable &&
+        plan.participants.contains { $0.id == viewer }
+    }.sorted { a, b in
+      a.startTime == b.startTime ? a.id < b.id : a.startTime > b.startTime
+    }.filter { seen.insert($0.location.pinKey).inserted }
   }
 
   @MainActor func reset() {

@@ -2,17 +2,17 @@ import SwiftUI
 import MapKit
 
 struct PlanEditorLocationSection: View {
-  @Bindable var vm: PlanEditorViewModel
+  let vm: PlanEditorViewModel
+  @State private var pickerSession: UUID?
 
   var body: some View {
-    NavigationLink {
-      PlanEditorLocationPicker(coordinate: vm.selectedCoordinates) { vm.selectedCoordinates = $0 }
-    } label: {
+    Button { pickerSession = UUID() } label: {
       VStack(spacing: 0) {
-        if let point = vm.selectedCoordinates, CLLocationCoordinate2DIsValid(point) {
-          MeetingPointPreview(coordinate: point)
+        if let place = vm.location, place.isUsable {
+          MeetingPointPreview(coordinate: place.coordinate)
         } else {
-          Map(position: .constant(.region(PlanEditorLocationPicker.fallback)), interactionModes: [])
+          Map(position: .constant(.region(MeetingPointDraft.fallback)), interactionModes: [])
+            .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
             .mapControlVisibility(.hidden)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -20,10 +20,13 @@ struct PlanEditorLocationSection: View {
         }
         HStack(spacing: 10) {
           Image(systemName: "mappin.and.ellipse").foregroundStyle(Color(.accent))
-          Text(vm.selectedCoordinates == nil ? "Choose a meeting point" : "Change pin")
-            .multilineTextAlignment(.leading)
-            .font(.headline)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          Group {
+            if let place = vm.location, place.isUsable { Text(place.name) }
+            else { Text("Choose a meeting point") }
+          }
+          .multilineTextAlignment(.leading)
+          .font(.headline)
+          .frame(maxWidth: .infinity, alignment: .leading)
           Image(systemName: "chevron.right").foregroundStyle(Color(.accent))
         }
         .padding(.horizontal, 12)
@@ -36,8 +39,11 @@ struct PlanEditorLocationSection: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("editor.location")
-    PassageField(label: "Meeting point", id: "editor.place", value: $vm.locationNameText, capitalization: .words)
-      .submitLabel(.done)
+    .accessibilityHint("Choose location")
+    .navigationDestination(item: $pickerSession) { session in
+      // A popped picker must not reuse its discarded reference-type draft.
+      PlanEditorLocationPicker(location: vm.location) { vm.location = $0 }.id(session)
+    }
     if let error = vm.locationError { EditorError(error, id: "editor.locationError") }
   }
 }

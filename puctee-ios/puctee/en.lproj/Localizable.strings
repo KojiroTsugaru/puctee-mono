@@ -165,7 +165,6 @@
 "Where shall we meet?" = "Where shall we meet?";
 "Plan name" = "Plan name";
 "Meeting point" = "Meeting point";
-"Change pin" = "Change pin";
 "Save changes" = "Save changes";
 "Use this location" = "Use this location";
 "Choose location" = "Choose location";
@@ -184,3 +183,10 @@
 "Choose a future date and time." = "Choose a future date and time.";
 "Choose a pin and name the meeting point." = "Choose a pin and name the meeting point.";
 "Couldn’t save the plan. Please try again." = "Couldn’t save the plan. Please try again.";
+"Past locations" = "Past locations";
+"Places you’ve met at will appear here after your first meetup." = "Places you’ve met at will appear here after your first meetup.";
+"Tap to move the pin. Approximate location" = "Tap to move the pin. Approximate location";
+"Place pin at map center" = "Place pin at map center";
+"Zoom in" = "Zoom in";
+"Zoom out" = "Zoom out";
+"%@ · %@" = "%@ · %@";

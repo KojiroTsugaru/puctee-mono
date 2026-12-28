@@ -165,7 +165,6 @@
 "Where shall we meet?" = "どこで待ち合わせますか？";
 "Plan name" = "予定の名前";
 "Meeting point" = "集合場所";
-"Change pin" = "ピンの位置を変更";
 "Save changes" = "変更を保存";
 "Use this location" = "この場所を使う";
 "Choose location" = "場所を選択";
@@ -184,3 +183,10 @@
 "Choose a future date and time." = "現在より後の日時を選択してください。";
 "Choose a pin and name the meeting point." = "地図にピンを置き、集合場所の名前を入力してください。";
 "Couldn’t save the plan. Please try again." = "予定を保存できませんでした。もう一度お試しください。";
+"Past locations" = "過去の集合場所";
+"Places you’ve met at will appear here after your first meetup." = "初めての予定が終わると、使った集合場所がここに表示されます。";
+"Tap to move the pin. Approximate location" = "タップでピンを移動。おおよその位置";
+"Place pin at map center" = "地図の中央にピンを置く";
+"Zoom in" = "拡大";
+"Zoom out" = "縮小";
+"%@ · %@" = "%@ · %@";

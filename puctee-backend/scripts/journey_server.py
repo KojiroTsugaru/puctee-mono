@@ -181,6 +181,29 @@ async def schedule_fixture():
     return data
 
 
+@app.get("/fixture/history")
+async def history_fixture(db=Depends(get_db)):
+    data = await fixture()
+    now = datetime.now(timezone.utc)
+    visits = [
+        ("older", "Morning walk", "下北沢駅", 8, 1.12345641, -1.23456781),
+        ("park", "Art club", "上野公園", 4, 2.44444443, -1.76543212),
+        ("newer", "Sunday lunch", "下北沢駅", 2, 1.12345643, -1.23456782),
+    ]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        for key, title, name, _, latitude, longitude in visits:
+            plan = (await http.post("/api/plans/create", headers={"Authorization": data["guest"]}, json=dict(
+                title=title, start_time=(now + timedelta(days=1)).isoformat(),
+                location=dict(name=name, latitude=latitude, longitude=longitude),
+            ))).raise_for_status().json()
+            data[key] = str(plan["id"])
+    for key, _, _, days, *_ in visits:
+        await db.execute(update(Plan).where(Plan.id == int(data[key])).values(
+            status="completed", start_time=now - timedelta(days=days)))
+    await db.commit()
+    return data
+
+
 @app.get("/fixture/editor")
 async def editor_fixture(db=Depends(get_db)):
     data = await schedule_fixture()
