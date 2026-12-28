@@ -1,75 +1,140 @@
-//
-//  ParticipantsMapSheetContent.swift
-//  puctee
-//
-//  Created by kj on 7/2/25.
-//
-
 import SwiftUI
-import Kingfisher
 
 struct ParticipantsMapSheetContent: View {
-  @Binding var currentDetent: PresentationDetent
-  let locations: [LocationShare]
-  
-  var manager: LocationShareWSManager? = nil
+  let plan: Plan
+  let manager: LocationShareWSManager
+  @Binding var expanded: Bool
+  @Binding var focus: Int?
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @State private var showPermission = false
+
+  private var people: [User] {
+    manager.participants.filter { manager.locations[$0.id] != nil }
+  }
+
+  private var name: String {
+    people.first { $0.id == focus }?.displayName ?? plan.location.name
+  }
 
   var body: some View {
-    VStack {
-      if let manager {
-        Toggle("Share my location with this plan until it starts",
-               isOn: Binding(get: { manager.isSharing }, set: { manager.setSharing($0) }))
-          .font(.subheadline)
-          .padding()
-      } else {
-        Text("Sharing is available in the last 15 minutes before the plan.")
-          .font(.subheadline)
-          .padding()
+    VStack(spacing: 0) {
+      Button { expanded.toggle() } label: {
+        Capsule()
+          .fill(Color.passageSecondary.opacity(0.38))
+          .frame(width: 44, height: 5)
+          .frame(maxWidth: .infinity, minHeight: 44)
+          .contentShape(Rectangle())
       }
-
-      ScrollView([.horizontal], showsIndicators: false) {
-        HStack(spacing: 20) {
-          ForEach(locations, id: \.userId) { loc in
-            VStack {
-              KFImage(URL(string: loc.profileImageUrl ?? ""))
-                .placeholder {
-                  PlaceholderInitial()
-                    .frame(width: 60, height: 60)
-                }
-                .resizable()
-                .scaledToFill()
-                .frame(width: 60, height: 60)
-                .clipped()
-                .clipShape(Circle())
-                .overlay(Circle().stroke(.gray, lineWidth: 1.5))
-              
-              Text(loc.displayName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
+      .buttonStyle(.plain)
+      .accessibilityLabel(expanded ? "Collapse map controls" : "Expand map controls")
+      .accessibilityIdentifier("live.disclosure")
+      .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { value in
+        if abs(value.translation.height) > 12 { expanded = value.translation.height < 0 }
+      })
+      ScrollView {
+        VStack(alignment: .leading, spacing: 10) {
+          Text(verbatim: name)
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("live.name")
+          if expanded {
+            Text("Location sharing ends at \(plan.startTime, format: .dateTime.hour().minute())")
+              .font(.subheadline.monospacedDigit())
+              .foregroundStyle(Color.passageSecondary)
+              .accessibilityIdentifier("live.end")
+            Divider()
+            Toggle("Share my location", isOn: Binding(
+              get: { manager.isSharing || manager.requesting },
+              set: { manager.setSharing($0) }
+            ))
+            .disabled(!manager.isSharing && (manager.connection != .live ||
+                      manager.permission == .restricted || manager.permission == .denied))
+            .tint(Color.passageSuccess)
+            .frame(minHeight: 44)
+            .accessibilityHint("Share only with participants in this plan until it starts.")
+            .accessibilityIdentifier("live.share")
+            permission
+            if manager.sampleFailed {
+              Text("Can’t update your position. Retrying…")
+                .font(.subheadline)
+                .foregroundStyle(Color(.accent))
             }
+            Divider()
+            status
           }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(4)
-        .padding(.horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+    }
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageTicket)
+    .sheet(isPresented: $showPermission) {
+      LocationAlwaysPermissionModal(denied: manager.permission == .denied)
+    }
+  }
+
+  @ViewBuilder private var permission: some View {
+    if manager.permission == .restricted {
+      Text("Location access is restricted on this device.")
+        .font(.subheadline).foregroundStyle(Color.passageSecondary)
+    } else if manager.permission == .denied {
+      Button("Allow location access?") { showPermission = true }
+        .buttonStyle(PassageButtonStyle(.secondary))
+        .accessibilityIdentifier("live.permission")
+    } else if manager.permission == .authorizedWhenInUse && manager.isSharing {
+      Text("Sharing stops when you leave Puctee.")
+        .font(.subheadline).foregroundStyle(Color.passageSecondary)
+      Button("Share in the background?") { showPermission = true }
+        .buttonStyle(PassageButtonStyle(.secondary))
+        .accessibilityIdentifier("live.background")
+    } else if manager.permission == .authorizedAlways && manager.isSharing {
+      Text("Sharing continues while you use other apps.")
+        .font(.subheadline).foregroundStyle(Color.passageSecondary)
+    }
+  }
+
+  @ViewBuilder private var status: some View {
+    switch manager.connection {
+    case .offline:
+      let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                        : AnyLayout(HStackLayout(spacing: 8))
+      layout {
+        Text("Live locations unavailable. Reconnecting…")
+          .font(.subheadline).foregroundStyle(Color.passageSecondary)
+        Button { manager.retryConnection() } label: {
+          Text("Retry").font(.headline)
+            .frame(minWidth: 60, minHeight: 44).contentShape(Rectangle())
+        }
+        .foregroundStyle(Color(.accent))
+        .accessibilityIdentifier("live.retry")
+      }
+    case .connecting:
+      ProgressView("Connecting…")
+    case .closed:
+      Text("Location sharing ended.")
+    case .live:
+      if people.isEmpty {
+        Text("No one else is sharing yet.")
+          .font(.subheadline)
+          .foregroundStyle(Color.passageSecondary)
+          .accessibilityIdentifier("live.empty")
+      } else {
+        ScrollView(.horizontal) {
+          HStack(alignment: .top, spacing: 12) {
+            ForEach(people) { person in
+              Button { focus = person.id } label: {
+                ParticipantsMapAnnotationItem(user: person, selected: focus == person.id)
+              }
+              .buttonStyle(.plain)
+              .accessibilityIdentifier("live.peer.\(person.id)")
+            }
+          }
+          .padding(.vertical, 3)
+        }
       }
     }
-    .presentationDetents([.height(0.1), .fraction(0.20)], selection: $currentDetent)
-    .interactiveDismissDisabled()
-    .presentationBackgroundInteraction(.enabled)
-  }
-}
-
-#Preview {
-  VStack {
-    Color.secondary.opacity(0.3)
-      .ignoresSafeArea(.all)
-  }
-  .sheet(isPresented: Binding.constant(true)) {
-    ParticipantsMapSheetContent(
-      currentDetent: Binding.constant(.fraction(0.2)),
-      locations: []
-      )
   }
 }

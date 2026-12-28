@@ -1,171 +1,114 @@
-//
-//  LocationManager.swift
-//  puctee
-//
-//  Created by kj on 8/18/25.
-//
-
 import Foundation
 import CoreLocation
 import Combine
 
-final class LocationManager: NSObject, CLLocationManagerDelegate, ObservableObject {
+/// The editor may ask for one fix only if already permitted. Continuous
+/// monitoring is reference-counted across explicitly enabled live plans.
+@MainActor
+final class LocationManager: NSObject, @preconcurrency CLLocationManagerDelegate, ObservableObject {
   static let shared = LocationManager()
-  
-  private let manager = CLLocationManager()
-  
-  // 直近の現在地（delegateで更新）
-  private(set) var userLocation: CLLocation?
-  /// 即参照用（未取得なら nil）
-  var userCoordinate: CLLocationCoordinate2D? { userLocation?.coordinate }
-  
-  /// 現在の位置情報権限状態
-  @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
-  
-  /// Always権限が許可されているか
-  var hasAlwaysAuthorization: Bool {
-    authorizationStatus == .authorizedAlways
-  }
-  
-  // 複数同時要求を束ねるための保留
-  private struct PendingRequest {
-    let continuation: CheckedContinuation<CLLocationCoordinate2D, Error>
-    let timeoutWorkItem: DispatchWorkItem
-  }
-  private var pendingRequests: [UUID: PendingRequest] = [:]
-  
-  // 位置情報更新のコールバック
-  var onLocationUpdate: ((CLLocationCoordinate2D) -> Void)?
+  private let manager: CLLocationManager
+  @Published private(set) var authorizationStatus: CLAuthorizationStatus
+  private var userLocation: CLLocation?
   private var monitoringCount = 0
-  
-  private override init() {
+
+  private struct Pending {
+    let continuation: CheckedContinuation<CLLocation, Error>
+    let timer: Task<Void, Never>
+  }
+  private var pending: [UUID: Pending] = [:]
+
+  init(manager: CLLocationManager? = nil) {
+    let source = manager ?? CLLocationManager()
+    self.manager = source
+    authorizationStatus = source.authorizationStatus
     super.init()
-    manager.delegate = self
-    manager.allowsBackgroundLocationUpdates = true
-    manager.pausesLocationUpdatesAutomatically = false  // バックグラウンドでも継続
-    manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters  // 精度を下げてバッテリー節約
-    manager.distanceFilter = 20  // 20m移動したら更新（iOS 18.4対応）
-    manager.activityType = .otherNavigation  // ナビゲーション用の最適化
-    // Initialize authorization status
-    authorizationStatus = manager.authorizationStatus
+    source.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+    source.distanceFilter = kCLDistanceFilterNone
+    source.activityType = .otherNavigation
+    source.delegate = self
   }
-  
-  // 権限リクエスト（BG測位のため Always 推奨）
-  func requestAuthorization() {
-    manager.requestAlwaysAuthorization()
-  }
-  
-  // 現在地を即時測位して返す（キャッシュが良好ならそれを返す）
+
   enum LocationError: Error { case notAuthorized, timeout, noLocation }
-  
-  @MainActor
-  func getUserCoordinate(timeout: TimeInterval = 12,
-                         desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyHundredMeters)
-  async throws -> CLLocationCoordinate2D
-  {
-    // The delegate tracks permission changes, including system-wide location denial.
+
+  func requestAuthorization() {
+    guard authorizationStatus == .notDetermined else { return }
+    manager.requestWhenInUseAuthorization()
+  }
+
+  func getUserCoordinate(timeout: TimeInterval = 12) async throws -> CLLocationCoordinate2D {
+    try await sample(timeout: timeout).coordinate
+  }
+
+  func sample(timeout: TimeInterval = 12) async throws -> CLLocation {
     guard authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse else {
       throw LocationError.notAuthorized
     }
-    
-    // 新鮮で十分な精度のキャッシュがあれば返す
-    if let loc = userLocation,
-       Date().timeIntervalSince(loc.timestamp) < 5,
-       loc.horizontalAccuracy > 0,
-       loc.horizontalAccuracy <= desiredAccuracy {
-      return loc.coordinate
+    try Task.checkCancellation()
+    if let cached = userLocation, (0...5).contains(Date().timeIntervalSince(cached.timestamp)) {
+      return cached
     }
-    
-    manager.desiredAccuracy = desiredAccuracy
-    
-    return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<CLLocationCoordinate2D, Error>) in
-      let id = UUID()
-      let timeoutItem = DispatchWorkItem { [weak self] in
-        guard let self else { return }
-        if let pending = self.pendingRequests.removeValue(forKey: id) {
-          pending.continuation.resume(throwing: LocationError.timeout)
+    let id = UUID()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        let timer = Task { [weak self] in
+          do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
+          self?.finish(id, with: .failure(LocationError.timeout))
         }
+        pending[id] = Pending(continuation: continuation, timer: timer)
+        manager.requestLocation()
       }
-      DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timeoutItem)
-      
-      pendingRequests[id] = PendingRequest(continuation: cont, timeoutWorkItem: timeoutItem)
-      manager.requestLocation() // ワンショット測位
+    } onCancel: {
+      Task { @MainActor in self.finish(id, with: .failure(CancellationError())) }
     }
   }
-  
-  /// 現在地のキャッシュ更新だけ行いたいとき
-  func refreshUserLocation(desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyHundredMeters) {
-    manager.desiredAccuracy = desiredAccuracy
-    manager.requestLocation()
+
+  private func finish(_ id: UUID, with result: Result<CLLocation, Error>) {
+    guard let request = pending.removeValue(forKey: id) else { return }
+    request.timer.cancel()
+    request.continuation.resume(with: result)
   }
-  
-  /// 継続的な位置情報監視を開始（バックグラウンドでも動作）
+
   func startMonitoringLocation() {
     monitoringCount += 1
     guard monitoringCount == 1 else { return }
+    manager.allowsBackgroundLocationUpdates = authorizationStatus == .authorizedAlways
+    manager.pausesLocationUpdatesAutomatically = false
     manager.startUpdatingLocation()
-    print("📍 [LocationManager] Started continuous location monitoring")
   }
-  
-  /// 継続的な位置情報監視を停止
+
   func stopMonitoringLocation() {
     monitoringCount = max(0, monitoringCount - 1)
     guard monitoringCount == 0 else { return }
     manager.stopUpdatingLocation()
-    onLocationUpdate = nil
-    print("🛑 [LocationManager] Stopped continuous location monitoring")
+    manager.allowsBackgroundLocationUpdates = false
+    userLocation = nil
   }
-  
-  // MARK: - CLLocationManagerDelegate
-  
+
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-    DispatchQueue.main.async {
-      self.authorizationStatus = manager.authorizationStatus
+    let status = manager.authorizationStatus
+    guard status != authorizationStatus else { return }
+    authorizationStatus = status
+    manager.allowsBackgroundLocationUpdates = monitoringCount > 0 && status == .authorizedAlways
+    if status != .authorizedAlways && status != .authorizedWhenInUse {
+      userLocation = nil
+      for id in pending.keys { finish(id, with: .failure(LocationError.notAuthorized)) }
     }
   }
-  
+
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-    let best = locations.last ?? manager.location
-    
-    if let loc = best, loc.horizontalAccuracy > 0 {
-      userLocation = loc
-      
-      // 継続監視中の場合はコールバックを呼ぶ
-      if monitoringCount > 0 {
-        onLocationUpdate?(loc.coordinate)
-      }
-      
-      // ペンディングを一括解決
-      guard !pendingRequests.isEmpty else { return }
-      let reqs = pendingRequests
-      pendingRequests.removeAll()
-      for (_, r) in reqs {
-        r.timeoutWorkItem.cancel()
-        r.continuation.resume(returning: loc.coordinate)
-      }
-    } else {
-      // 位置が取れなかった場合
-      guard !pendingRequests.isEmpty else { return }
-      let reqs = pendingRequests
-      pendingRequests.removeAll()
-      for (_, r) in reqs {
-        r.timeoutWorkItem.cancel()
-        r.continuation.resume(throwing: LocationError.noLocation)
-      }
-    }
+    guard authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse,
+          let fix = locations.last, (0...100).contains(fix.horizontalAccuracy),
+          CLLocationCoordinate2DIsValid(fix.coordinate),
+          (0...5).contains(Date().timeIntervalSince(fix.timestamp)) else { return }
+    userLocation = fix
+    for id in pending.keys { finish(id, with: .success(fix)) }
   }
-  
+
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-    print("Location error:", error)
-    guard !pendingRequests.isEmpty else { return }
-    let reqs = pendingRequests
-    pendingRequests.removeAll()
-    // Permission can also be revoked while a fix is in flight.
-    let failure: Error = (error as? CLError)?.code == .denied ? LocationError.notAuthorized : error
-    for (_, r) in reqs {
-      r.timeoutWorkItem.cancel()
-      r.continuation.resume(throwing: failure)
-    }
+    let denied = (error as? CLError)?.code == .denied
+    let failure: Error = denied ? LocationError.notAuthorized : LocationError.noLocation
+    for id in pending.keys { finish(id, with: .failure(failure)) }
   }
 }
 

@@ -21,7 +21,6 @@
 		2B0C2FE92E5806240085D002 /* ModalRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FE82E5806190085D002 /* ModalRoute.swift */; };
 		2B0C2FEB2E5806330085D002 /* ModalCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FEA2E58062E0085D002 /* ModalCoordinator.swift */; };
 		2B0C2FED2E5806510085D002 /* GlobalModalHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0C2FEC2E5806440085D002 /* GlobalModalHost.swift */; };
-		2B14C1D02EA75D3B00564393 /* LocationAlwaysPermissionModal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14C1CF2EA75D3B00564393 /* LocationAlwaysPermissionModal.swift */; };
 		2B14C1D92EBB042900564393 /* UserActionMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14C1D72EBB042900564393 /* UserActionMenu.swift */; };
 		2B14C1DA2EBB042900564393 /* ReportContentSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14C1D62EBB042900564393 /* ReportContentSheet.swift */; };
 		2B14C1DD2EBB043D00564393 /* ContentReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B14C1DC2EBB043D00564393 /* ContentReport.swift */; };
@@ -39,6 +38,7 @@
 		C410C0BB52564451A5CDC63F /* LocationPickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1D6080A61B44FA804A3124 /* LocationPickerTests.swift */; };
 		3A7AE8BFB7D44A2EB2D69B82 /* PlaceSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FF6AE33148046A79D2A9BE5 /* PlaceSearchTests.swift */; };
 		0FD661409E21470FB58D9FD6 /* InvitationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADE24F92A278470F9063C603 /* InvitationTests.swift */; };
+		CD2CED392D3B47F0AD6CC3E1 /* LiveMapConsentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7FBDCA15CE34663B519885A /* LiveMapConsentTests.swift */; };
 		06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F540DF9F33F7492794C7CABF /* ProfileTests.swift */; };
 		3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */; };
 		D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */; };
@@ -75,6 +75,7 @@
 		2B6C8A5C2E14C9BB005E359D /* PlanDetailParticipantsMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6C8A5B2E14C9AA005E359D /* PlanDetailParticipantsMapView.swift */; };
 		2B6C8A632E14DCDB005E359D /* ParticipantsMapAnnotationItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6C8A622E14DCC8005E359D /* ParticipantsMapAnnotationItem.swift */; };
 		2B6C8A672E154E9C005E359D /* ParticipantsMapSheetContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6C8A662E154E87005E359D /* ParticipantsMapSheetContent.swift */; };
+		38CFAC6AC28D4B128B69D5E3 /* LocationAlwaysPermissionModal.swift in Sources */ = {isa = PBXBuildFile; fileRef = F882EE9CBD1B458D9D6E4ACB /* LocationAlwaysPermissionModal.swift */; };
 		2B912BB42E6E4DDE00557CC5 /* Realtime in Frameworks */ = {isa = PBXBuildFile; productRef = 2B912BB32E6E4DDE00557CC5 /* Realtime */; };
 		2B912BB72E6E4EA800557CC5 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 2B912BB62E6E4EA800557CC5 /* Supabase */; };
 		2B912BBA2E6E5B9A00557CC5 /* WebsocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B912BB92E6E5B9200557CC5 /* WebsocketClient.swift */; };
@@ -175,7 +176,6 @@
 		2B0C2FE82E5806190085D002 /* ModalRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalRoute.swift; sourceTree = "<group>"; };
 		2B0C2FEA2E58062E0085D002 /* ModalCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalCoordinator.swift; sourceTree = "<group>"; };
 		2B0C2FEC2E5806440085D002 /* GlobalModalHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalModalHost.swift; sourceTree = "<group>"; };
-		2B14C1CF2EA75D3B00564393 /* LocationAlwaysPermissionModal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationAlwaysPermissionModal.swift; sourceTree = "<group>"; };
 		2B14C1D62EBB042900564393 /* ReportContentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportContentSheet.swift; sourceTree = "<group>"; };
 		2B14C1D72EBB042900564393 /* UserActionMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserActionMenu.swift; sourceTree = "<group>"; };
 		2B14C1DB2EBB043D00564393 /* BlockedUser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockedUser.swift; sourceTree = "<group>"; };
@@ -197,6 +197,7 @@
 		BC1D6080A61B44FA804A3124 /* LocationPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationPickerTests.swift; sourceTree = "<group>"; };
 		6FF6AE33148046A79D2A9BE5 /* PlaceSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearchTests.swift; sourceTree = "<group>"; };
 		ADE24F92A278470F9063C603 /* InvitationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InvitationTests.swift; sourceTree = "<group>"; };
+		F7FBDCA15CE34663B519885A /* LiveMapConsentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMapConsentTests.swift; sourceTree = "<group>"; };
 		F540DF9F33F7492794C7CABF /* ProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTests.swift; sourceTree = "<group>"; };
 		62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailOnboardingTests.swift; sourceTree = "<group>"; };
 		6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSignInTests.swift; sourceTree = "<group>"; };
@@ -233,6 +234,7 @@
 		2B6C8A5B2E14C9AA005E359D /* PlanDetailParticipantsMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanDetailParticipantsMapView.swift; sourceTree = "<group>"; };
 		2B6C8A622E14DCC8005E359D /* ParticipantsMapAnnotationItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantsMapAnnotationItem.swift; sourceTree = "<group>"; };
 		2B6C8A662E154E87005E359D /* ParticipantsMapSheetContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParticipantsMapSheetContent.swift; sourceTree = "<group>"; };
+		F882EE9CBD1B458D9D6E4ACB /* LocationAlwaysPermissionModal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationAlwaysPermissionModal.swift; sourceTree = "<group>"; };
 		2B912BB92E6E5B9200557CC5 /* WebsocketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsocketClient.swift; sourceTree = "<group>"; };
 		2B912BBB2E6E5DBD00557CC5 /* LocationShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationShare.swift; sourceTree = "<group>"; };
 		2B912BBD2E6E610100557CC5 /* LocationShareWSCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationShareWSCoordinator.swift; sourceTree = "<group>"; };
@@ -426,6 +428,7 @@
 				BC1D6080A61B44FA804A3124 /* LocationPickerTests.swift */,
 				6FF6AE33148046A79D2A9BE5 /* PlaceSearchTests.swift */,
 				ADE24F92A278470F9063C603 /* InvitationTests.swift */,
+				F7FBDCA15CE34663B519885A /* LiveMapConsentTests.swift */,
 				F540DF9F33F7492794C7CABF /* ProfileTests.swift */,
 				62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */,
 				6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */,
@@ -580,6 +583,7 @@
 				2B6C8A5B2E14C9AA005E359D /* PlanDetailParticipantsMapView.swift */,
 				2B6C8A622E14DCC8005E359D /* ParticipantsMapAnnotationItem.swift */,
 				2B6C8A662E154E87005E359D /* ParticipantsMapSheetContent.swift */,
+				F882EE9CBD1B458D9D6E4ACB /* LocationAlwaysPermissionModal.swift */,
 			);
 			path = ParticipantsMap;
 			sourceTree = "<group>";
@@ -677,7 +681,6 @@
 		2BB2F0702DCDF37C00E50585 /* Home */ = {
 			isa = PBXGroup;
 			children = (
-				2B14C1CF2EA75D3B00564393 /* LocationAlwaysPermissionModal.swift */,
 				2BB2F0712DCDF3CD00E50585 /* HomeView.swift */,
 				2BD1E0AE2DDC83BA00FBA4EE /* Modals */,
 				2BB2F0D12DD31C2F00E50585 /* Header */,
@@ -1066,7 +1069,6 @@
 				2B16B0B62DCC9364003AC5F7 /* RootView.swift in Sources */,
 				2B1E5C552DEC451900E0E3FC /* TrustStats.swift in Sources */,
 				2BB2F0922DCE5A9300E50585 /* PlanEditorView.swift in Sources */,
-				2B14C1D02EA75D3B00564393 /* LocationAlwaysPermissionModal.swift in Sources */,
 				2BB2F0832DCDF65200E50585 /* Plan.swift in Sources */,
 				2BB2F0982DCF3A6F00E50585 /* PlanEditorLocationPicker.swift in Sources */,
 				7AD937A0962F4245A4B4F093 /* MeetingPointDraft.swift in Sources */,
@@ -1083,6 +1085,7 @@
 				2B14C1D92EBB042900564393 /* UserActionMenu.swift in Sources */,
 				2B14C1DA2EBB042900564393 /* ReportContentSheet.swift in Sources */,
 				2B6C8A672E154E9C005E359D /* ParticipantsMapSheetContent.swift in Sources */,
+				38CFAC6AC28D4B128B69D5E3 /* LocationAlwaysPermissionModal.swift in Sources */,
 				2BB2F0D52DD325F400E50585 /* APIClient.swift in Sources */,
 				2B1B6CA92DD769ED008E530A /* FriendDTO.swift in Sources */,
 				2BB2F0692DCCABDF00E50585 /* SignupPasswordView.swift in Sources */,
@@ -1188,6 +1191,7 @@
 				C410C0BB52564451A5CDC63F /* LocationPickerTests.swift in Sources */,
 				3A7AE8BFB7D44A2EB2D69B82 /* PlaceSearchTests.swift in Sources */,
 				0FD661409E21470FB58D9FD6 /* InvitationTests.swift in Sources */,
+				CD2CED392D3B47F0AD6CC3E1 /* LiveMapConsentTests.swift in Sources */,
 				06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */,
 				3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */,
 				D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */,

@@ -4,7 +4,7 @@ import logging
 from contextlib import asynccontextmanager, suppress
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
@@ -54,13 +54,22 @@ ELIGIBLE = """
     )
 """
 
+# A reschedule can leave both dates inside the same 15-minute window.
+# Bind new senders to the start they opted into, without changing the sample
+# shape for installed clients. The socket also pins its exact first DB value.
+START_HEADER = Header(None, alias="X-Plan-Start", ge=0, le=253402300799)
 WRITE = text(ELIGIBLE + """
+    , consented AS (
+        SELECT * FROM viewer
+        WHERE CAST(:expected_start AS bigint) IS NULL
+           OR floor(extract(epoch FROM start_time)) = :expected_start
+    )
     , saved AS (
         INSERT INTO location_shares
             (plan_id, user_id, latitude, longitude, sampled_at, plan_start, expires_at)
         SELECT plan_id, user_id, :lat, :lon, :sample, start_time,
                least(start_time, statement_timestamp() + interval '45 seconds')
-        FROM viewer
+        FROM consented
         WHERE CAST(:sample AS timestamptz) BETWEEN
               statement_timestamp() - interval '30 seconds'
               AND statement_timestamp() + interval '5 seconds'
@@ -72,7 +81,7 @@ WRITE = text(ELIGIBLE + """
           AND location_shares.updated_at <= excluded.updated_at - interval '5 seconds'
         RETURNING user_id
     )
-    SELECT EXISTS(SELECT FROM saved) FROM viewer
+    SELECT EXISTS(SELECT FROM saved) FROM consented
 """)
 
 READ = text(ELIGIBLE + """
@@ -81,7 +90,7 @@ READ = text(ELIGIBLE + """
         'profile_image_url', u.profile_image_url, 'latitude', s.latitude,
         'longitude', s.longitude, 'updated_at', s.updated_at,
         'expires_at', extract(epoch FROM s.expires_at)
-    )) FILTER (WHERE u.id IS NOT NULL), '[]') AS positions
+    )) FILTER (WHERE u.id IS NOT NULL), '[]') AS positions, v.start_time
     FROM viewer v LEFT JOIN location_shares s ON s.plan_id = v.plan_id
         AND s.user_id <> v.user_id AND s.expires_at > statement_timestamp()
         AND s.plan_start = v.start_time
@@ -89,16 +98,17 @@ READ = text(ELIGIBLE + """
             (b.blocker_user_id=v.user_id AND b.blocked_user_id=s.user_id) OR
             (b.blocker_user_id=s.user_id AND b.blocked_user_id=v.user_id))
     LEFT JOIN users u ON u.id = s.user_id AND u.is_active
-    GROUP BY v.user_id
+    GROUP BY v.user_id, v.start_time
 """)
 
 
 @router.put("/{plan_id}/live", status_code=204)
-async def publish(plan_id: int, position: Position, session=Depends(identity)):
+async def publish(plan_id: int, position: Position, session=Depends(identity),
+                  expected_start: int | None = START_HEADER):
     async with AsyncSessionLocal.begin() as db:
         saved = await db.scalar(WRITE, dict(plan=plan_id, **session,
                                            lat=position.latitude, lon=position.longitude,
-                                           sample=position.sampled_at))
+                                           sample=position.sampled_at, expected_start=expected_start))
         if saved is None:
             raise HTTPException(403, "Sharing unavailable")
         if not saved:
@@ -107,18 +117,20 @@ async def publish(plan_id: int, position: Position, session=Depends(identity)):
 
 
 @router.delete("/{plan_id}/live", status_code=204)
-async def withdraw(plan_id: int, session=Depends(identity)):
+async def withdraw(plan_id: int, session=Depends(identity), expected_start: int | None = START_HEADER):
     async with AsyncSessionLocal.begin() as db:
         await db.execute(text("""
             DELETE FROM location_shares WHERE plan_id = :plan
               AND user_id = :uid
+              AND (CAST(:expected_start AS bigint) IS NULL
+                   OR floor(extract(epoch FROM plan_start)) = :expected_start)
               AND NOT EXISTS (SELECT FROM revoked_live_sessions WHERE sid = :sid)
-        """), dict(plan=plan_id, **session))
+        """), dict(plan=plan_id, **session, expected_start=expected_start))
     return Response(status_code=204)
 
 
 @router.websocket("/{plan_id}/live")
-async def stream(socket: WebSocket, plan_id: int):
+async def stream(socket: WebSocket, plan_id: int, expected_start: int | None = START_HEADER):
     scheme, token = get_authorization_scheme_param(socket.headers.get("authorization"))
     if scheme.lower() != "bearer":
         await socket.close(code=1008)
@@ -126,18 +138,20 @@ async def stream(socket: WebSocket, plan_id: int):
     try:
         # Ordered full snapshots also propagate withdrawals and expired markers.
         # Never hold a pool connection while waiting for the next tick.
-        first = True
+        subscribed_start = None
         while True:
             session = identity(token)
             async with AsyncSessionLocal() as db:
-                positions = await db.scalar(READ, dict(plan=plan_id, **session))
-            if positions is None:
+                row = (await db.execute(READ, dict(plan=plan_id, **session))).one_or_none()
+            if (row is None or
+                    (subscribed_start is not None and subscribed_start != row.start_time) or
+                    (expected_start is not None and expected_start != int(row.start_time.timestamp()))):
                 await socket.close(code=1008)
                 return
-            if first:
+            if subscribed_start is None:
                 await socket.accept()
-                first = False
-            await asyncio.wait_for(socket.send_json(positions), timeout=5)
+                subscribed_start = row.start_time
+            await asyncio.wait_for(socket.send_json(row.positions), timeout=5)
             try:
                 message = await asyncio.wait_for(socket.receive(), timeout=3)
             except asyncio.TimeoutError:

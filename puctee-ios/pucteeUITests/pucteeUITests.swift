@@ -942,6 +942,73 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    func testLiveMapStartsPrivateAndClosesAfterReschedule() async throws {
+        try await waitForServer()
+        let response = try await get("fixture/member")
+        let fixture = try XCTUnwrap(response as? [String: String])
+        let path = "api/plans/" + fixture["id"]!
+        func edit(after seconds: TimeInterval) -> [String: Any] {
+            ["title": fixture["title"]!, "start_time": ISO8601DateFormatter().string(from: Date() + seconds),
+             "location": ["name": "Park", "latitude": 0, "longitude": 0], "penalty": ["content": "Coffee"]]
+        }
+        try await mutate(path, as: fixture["host"], method: "PUT", body: edit(after: 600))
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        let all = app.descendants(matching: .any)
+        for language in ["en", "ja"] {
+            if language == "ja" {
+                app.terminate()
+                app.launchJourney(fresh: false, language: language, contentSize: .extraExtraLarge)
+            }
+            try tapReachable(app.buttons["schedule.ticket"], in: app)
+            try tapReachable(app.buttons["plan.map"], in: app)
+            let retry = app.buttons["live.retry"]
+            try requireVisible(retry)
+            let share = app.switches["live.share"].firstMatch
+            try requireVisible(share)
+            XCTAssertEqual(share.value as? String, "0")
+            XCTAssertFalse(share.isEnabled)
+            XCTAssertFalse(app.alerts.firstMatch.exists || app.buttons["arrival.confirm"].exists)
+            XCTAssertEqual(app.staticTexts["live.name"].label, "Park")
+            let pin = all["live.pin"]
+            try requireVisible(pin, timeout: 5)
+            XCTAssertTrue(pin.label.contains("Park"))
+            XCTAssertTrue(app.maps.firstMatch.frame.contains(CGPoint(x: pin.frame.midX, y: pin.frame.midY)))
+            XCTAssertFalse(app.buttons["plan.route"].exists)
+            capture(app, "live-expanded-" + language)
+            let disclosure = app.buttons["live.disclosure"]
+            XCTAssertGreaterThanOrEqual(disclosure.frame.height, 44)
+            disclosure.tap()
+            XCTAssertTrue(share.waitForNonExistence(timeout: 5))
+            try requireVisible(app.buttons["live.destination"])
+            let map = app.maps.firstMatch
+            XCTAssertLessThan(abs(pin.frame.midY - map.frame.midY), 60)
+            capture(app, "live-compact-" + language)
+            let center = map.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5))
+            center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 80, dy: 0)),
+                         withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertGreaterThan(abs(pin.frame.midX - map.frame.midX), 30)
+            app.buttons["live.destination"].tap()
+            try requireVisible(pin)
+            XCTAssertLessThan(abs(pin.frame.midX - map.frame.midX), 15)
+            XCTAssertLessThan(abs(pin.frame.midY - map.frame.midY), 60)
+            disclosure.tap()
+            try tapReachable(retry, in: app)
+            try requireVisible(share)
+            XCTAssertEqual(share.value as? String, "0")
+        }
+        XCUIDevice.shared.press(.home)
+        try await mutate(path, as: fixture["host"], method: "PUT", body: edit(after: 2000))
+        app.activate()
+        XCTAssertTrue(app.switches["live.share"].firstMatch.waitForNonExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["live.destination"].exists || app.buttons["plan.map"].exists)
+        XCTAssertTrue(all["live.unavailable"].exists || all["plan.mapInfo"].exists)
+        let counts = try await get("fixture/" + fixture["id"]! + "/submissions") as? [String: Int]
+        XCTAssertEqual(counts?["count"], 0)
+    }
+
+    @MainActor
     func testHostDetailsAndDeletionRecovery() async throws {
         try await waitForServer()
         let response = try await get("fixture/schedule")

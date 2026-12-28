@@ -1,74 +1,151 @@
+import Combine
 import CoreLocation
 import Foundation
 import Observation
 
-@Observable final class LocationShareWSManager {
+/// Receiving a snapshot never starts the location service. Only an explicit
+/// switch change can opt this account into sharing for this plan and start.
+@MainActor @Observable
+final class LocationShareWSManager {
+  enum Connection { case connecting, live, offline, closed }
+  typealias Request = (Int, Date, String) async throws -> URLRequest
+  typealias Send = (URLRequest) async throws -> Int
+
   private(set) var locations: [Int: LocationShare] = [:]
+  private(set) var connection: Connection = .connecting
   private(set) var isSharing = false
-  private let planId: Int
+  private(set) var requesting = false
+  private(set) var sampleFailed = false
+  private(set) var permission: CLAuthorizationStatus
+  private(set) var participants: [User]
   let userId: Int
   let start: Date
+  private let planId: Int
+  private let now: () -> Date
+  private let source: LocationManager
+  private let request: Request
+  private let send: Send
   private weak var account: AccountManager?
-  private var reader: Task<Void, Never>?
-  private var sender: Task<Void, Never>?
-  private var socket: URLSessionWebSocketTask?
-  private var expiry: Task<Void, Never>?
-  private var stopped = false
+  private var background = false
 
-  init(planId: Int, userId: Int, start: Date, account: AccountManager) {
-    self.planId = planId
+  @ObservationIgnored private var authorization: AnyCancellable?
+  @ObservationIgnored private var reader: Task<Void, Never>?
+  @ObservationIgnored private var sender: Task<Void, Never>?
+  @ObservationIgnored private var socket: URLSessionWebSocketTask?
+  @ObservationIgnored private var expiry: Task<Void, Never>?
+  @ObservationIgnored private var retry: Task<Void, Never>?
+
+  init(plan: Plan, userId: Int, account: AccountManager, now: @escaping () -> Date = Date.init,
+       source: LocationManager? = nil, request: @escaping Request = WebsocketClient.request,
+       send: @escaping Send = WebsocketClient.send) {
+    planId = plan.id
+    start = plan.startTime
+    participants = plan.participants
     self.userId = userId
-    self.start = start
     self.account = account
+    self.now = now
+    self.source = source ?? .shared
+    permission = self.source.authorizationStatus
+    self.request = request
+    self.send = send
+    authorization = self.source.$authorizationStatus.dropFirst().sink { [weak self] in
+      self?.authorizationChanged($0)
+    }
   }
 
-  private var active: Bool {
-    !stopped && account?.currentUser?.id == userId && start > Date() && !Task.isCancelled
+  var available: Bool {
+    connection != .closed && account?.currentUser?.id == userId && now() < start
   }
 
-  @MainActor func connect() {
-    guard active, reader == nil else { return }
+  var canShare: Bool {
+    available && connection == .live && (permission == .authorizedAlways ||
+      (permission == .authorizedWhenInUse && !background))
+  }
+
+  func updateMembers(_ members: [User]) {
+    participants = members
+    locations = locations.filter { id, _ in members.contains { $0.id == id } }
+  }
+
+  func backgroundChanged(_ value: Bool) {
+    background = value
+    if background && permission != .authorizedAlways { setSharing(false) }
+  }
+
+  func connect() {
+    guard available, reader == nil else { return }
     reader = Task {
       var delay = 1
-      while active {
+      while available && !Task.isCancelled {
         do {
-          let request = try await WebsocketClient.request(plan: planId, method: "GET")
-          guard active else { break }
+          let request = try await request(planId, start, "GET")
+          guard available, !Task.isCancelled else { break }
           let stream = URLSession.shared.webSocketTask(with: request)
           socket = stream
           stream.resume()
-          while active {
+          while available {
             let message = try await stream.receive()
-            guard active, case .string(let json) = message else { break }
-            let rows = try JSONDecoder().decode([LocationShare].self, from: Data(json.utf8))
-            // Ordered snapshots replace the entire map, including on reconnect.
-            locations = Self.markers(rows, plan: planId, viewer: userId, now: Date())
+            guard available, !Task.isCancelled, case .string(let json) = message else { break }
+            receive(try JSONDecoder().decode([LocationShare].self, from: Data(json.utf8)))
             delay = 1
-            expiry?.cancel()
-            expiry = Task {
-              while active && !locations.isEmpty {
-                try? await Task.sleep(for: .seconds(1))
-                guard active else { return }
-                locations = Self.markers(Array(locations.values), plan: planId, viewer: userId, now: Date())
-              }
-            }
           }
         } catch {
-          // A reconnect obtains a fresh bearer token and an authorized snapshot.
+          if socket?.closeCode == .policyViolation { return disconnect() }
         }
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
-        locations.removeAll()
-        try? await Task.sleep(for: .seconds(delay))
+        guard available, !Task.isCancelled else { break }
+        lostConnection()
+        let pause = Task { [delay] in
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        }
+        retry = pause
+        await pause.value
         delay = min(delay * 2, 30)
+      }
+      disconnect()
+    }
+  }
+
+  func retryConnection() {
+    guard connection == .offline else { return }
+    connection = .connecting
+    retry?.cancel()
+  }
+
+  func lostConnection() {
+    guard connection != .closed else { return }
+    connection = .offline
+    requesting = false
+    expiry?.cancel()
+    locations.removeAll()
+  }
+
+  /// Snapshots replace the map, including an empty snapshot after a withdrawal
+  /// or block. Schedule just the earliest expiry, never a second polling loop.
+  func receive(_ rows: [LocationShare]) {
+    guard available else { return }
+    connection = .live
+    let date = now()
+    let ids = Set(participants.map(\.id))
+    locations = Self.markers(rows, plan: planId, viewer: userId, now: date).filter { ids.contains($0.key) }
+    expiry?.cancel()
+    if let next = locations.values.compactMap(\.expiresAt).min() {
+      expiry = Task { [weak self] in
+        do {
+          try await Task.sleep(for: .seconds(min(900, max(0, next - date.timeIntervalSince1970))))
+          try Task.checkCancellation()
+          guard let self, connection == .live else { return }
+          receive(Array(locations.values))
+        } catch { return }
       }
     }
   }
 
-  static func markers(_ rows: [LocationShare], plan: Int, viewer: Int, now: Date) -> [Int: LocationShare] {
+  nonisolated static func markers(_ rows: [LocationShare], plan: Int, viewer: Int, now: Date) -> [Int: LocationShare] {
     var result: [Int: LocationShare] = [:]
     for row in rows where row.planId == plan && row.userId != viewer &&
-      (row.expiresAt ?? 0) > now.timeIntervalSince1970 {
+      (row.expiresAt ?? 0) > now.timeIntervalSince1970 && CLLocationCoordinate2DIsValid(row.coordinate) {
       result[row.userId] = row
     }
     return result
@@ -81,54 +158,78 @@ import Observation
     let consent = true
   }
 
-  @MainActor func setSharing(_ enabled: Bool) {
-    guard enabled != isSharing else { return }
-    if enabled {
-      guard active else { return }
-      isSharing = true
-      let manager = LocationManager.shared
-      manager.requestAuthorization()
-      manager.startMonitoringLocation()
-      sender = Task {
-        while active && isSharing {
-          do {
-            _ = try await manager.getUserCoordinate()
-            guard active, let fix = manager.userLocation else { break }
-            var request = try await WebsocketClient.request(plan: planId, method: "PUT")
-            guard active, isSharing else { break }
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            request.httpBody = try encoder.encode(Sample(latitude: fix.coordinate.latitude,
-              longitude: fix.coordinate.longitude, sampled_at: fix.timestamp))
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let (_, response) = try await URLSession.shared.data(for: request)
-            if (response as? HTTPURLResponse)?.statusCode == 403 && active {
-              setSharing(false)
-              break
-            }
-          } catch {
-            // Discard failed samples. The next attempt uses a new fix.
-          }
-          try? await Task.sleep(for: .seconds(10))
-        }
-      }
-    } else {
+  private func authorizationChanged(_ status: CLAuthorizationStatus) {
+    permission = status
+    if !canShare { setSharing(false) }
+    else if requesting { setSharing(true) }
+  }
+
+  func setSharing(_ enabled: Bool) {
+    if !enabled {
+      requesting = false
+      guard isSharing else { return }
       isSharing = false
+      sampleFailed = false
       sender?.cancel()
       sender = nil
-      LocationManager.shared.stopMonitoringLocation()
+      source.stopMonitoringLocation()
       Task {
         guard account?.currentUser?.id == userId,
-              let request = try? await WebsocketClient.request(plan: planId, method: "DELETE"),
+              let removal = try? await request(planId, start, "DELETE"),
               account?.currentUser?.id == userId, !isSharing else { return }
-        _ = try? await URLSession.shared.data(for: request)
+        _ = try? await send(removal)
+      }
+      return
+    }
+    guard available, connection == .live, !isSharing else { return }
+    if permission == .notDetermined && !requesting {
+      requesting = true
+      source.requestAuthorization()
+      return
+    }
+    guard canShare else { return }
+    requesting = false
+    isSharing = true
+    source.startMonitoringLocation()
+    sender = Task {
+      while available && isSharing && !Task.isCancelled {
+        if canShare { await publish() }
+        do { try await Task.sleep(for: .seconds(10)) } catch { return }
       }
     }
   }
 
-  @MainActor func disconnect() {
-    stopped = true
+  private func publish() async {
+    do {
+      let fix = try await source.sample()
+      guard canShare, isSharing, !Task.isCancelled else { return }
+      var request = try await request(planId, start, "PUT")
+      guard canShare, isSharing, !Task.isCancelled else { return }
+      guard (0...5).contains(now().timeIntervalSince(fix.timestamp)) else {
+        sampleFailed = true
+        return
+      }
+      let encoder = JSONEncoder()
+      encoder.dateEncodingStrategy = .iso8601
+      request.httpBody = try encoder.encode(Sample(latitude: fix.coordinate.latitude,
+        longitude: fix.coordinate.longitude, sampled_at: fix.timestamp))
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      let status = try await send(request)
+      guard !Task.isCancelled, isSharing else { return }
+      if [403, 404, 410].contains(status) { return disconnect() }
+      sampleFailed = !(200...299).contains(status)
+    } catch {
+      guard isSharing && !Task.isCancelled else { return }
+      if case LocationManager.LocationError.notAuthorized = error { setSharing(false) }
+      else { sampleFailed = true }
+    }
+  }
+
+  func disconnect() {
+    connection = .closed
+    authorization?.cancel()
     reader?.cancel()
+    retry?.cancel()
     expiry?.cancel()
     socket?.cancel(with: .goingAway, reason: nil)
     locations.removeAll()

@@ -182,6 +182,7 @@ struct pucteeApp: App {
                   Task { await planManager.fetchPlans() }
                 }
                 if phase == .active { invitation.expire() }
+                planManager.liveSceneChanged(phase)
                 arrivals.sceneChanged(phase)
                 if phase == .active && !Env.localJourney {
                   NotificationManager.shared.recoverDeliveredPushes()
@@ -195,12 +196,11 @@ struct pucteeApp: App {
 
 class AppDelegate: NSObject, UIApplicationDelegate {
   
-  /// configure notification & location
+  /// Location access is requested by the action that needs it.
   func application(_ application: UIApplication,
                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     if Env.localJourney { return true }
     NotificationManager.shared.configure()
-    LocationManager.shared.requestAuthorization()
     
     Task { @MainActor in
       NotificationManager.shared.registerForAPNs()

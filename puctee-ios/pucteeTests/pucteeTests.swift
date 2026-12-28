@@ -125,6 +125,22 @@ struct ArrivalReminderTests {
 }
 
 struct LiveMapTests {
+  @MainActor @Test func cannotOpenAnotherMembersWindow() {
+    let account = AccountManager()
+    account.currentUser = User(id: 77, email: "", displayName: "Visitor", username: "visitor")
+    let now = Date()
+    let plan = Plan(hostId: 1, id: 81, title: "Garden", startTime: now + 240, status: .upcoming,
+                    location: Location(name: "Gate", latitude: 0, longitude: 0),
+                    createdAt: now, updatedAt: nil,
+                    participants: [1, 2].map { User(id: $0, email: "", displayName: "Peer", username: "peer") },
+                    penalties: nil)
+    let coordinator = LocationShareWSCoordinator(accountManager: account)
+    coordinator.updatePlans([plan])
+    let opensForOutsider = coordinator.getWebsocket(planId: plan.id) != nil
+    #expect(!opensForOutsider)
+    coordinator.updatePlans([])
+  }
+
   @Test func filtersAndExpiresSnapshots() throws {
     let json = #"[{"plan_id":1,"user_id":2,"display_name":"Test","latitude":1,"longitude":2,"expires_at":105.5}]"#
     let rows = try JSONDecoder().decode([LocationShare].self, from: Data(json.utf8))

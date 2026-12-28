@@ -41,7 +41,7 @@ struct PlanSchedule {
   }
 }
 
-@Observable class PlanManager {
+@MainActor @Observable class PlanManager {
   private let account: AccountManager
   private let wsCoordinator: LocationShareWSCoordinator
   private let load: @MainActor ([Plan.Status]) async throws -> [Plan]
@@ -88,7 +88,7 @@ struct PlanSchedule {
     }.filter { seen.insert($0.location.pinKey).inserted }
   }
 
-  @MainActor func reset() {
+  func reset() {
     generation = UUID()
     request = UUID()
     myPlans = []
@@ -97,7 +97,7 @@ struct PlanSchedule {
     loadFailed = false
   }
 
-  @MainActor func refreshAtBoundary(_ date: Date) async {
+  func refreshAtBoundary(_ date: Date) async {
     // Cap the sleep so distant starts cannot overflow the system duration.
     do {
       while date > Date() {
@@ -110,11 +110,15 @@ struct PlanSchedule {
     Task { await fetchPlans() }
   }
 
+  func liveSceneChanged(_ phase: ScenePhase) {
+    if phase != .inactive { wsCoordinator.backgroundChanged(phase == .background) }
+  }
+
   func getWebsocket(planId: Int) -> LocationShareWSManager? {
     wsCoordinator.getWebsocket(planId: planId)
   }
   
-  @MainActor func save(_ submission: PlanSubmission) async throws -> Plan {
+  func save(_ submission: PlanSubmission) async throws -> Plan {
     let session = generation
     guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
     var plan: Plan
@@ -138,7 +142,6 @@ struct PlanSchedule {
   }
 
   /// Publish all pages atomically. Preserve a valid schedule on refresh failure.
-  @MainActor
   func fetchPlans() async {
     guard let owner = account.currentUser?.id else { return }
     let token = UUID()
@@ -159,12 +162,12 @@ struct PlanSchedule {
     }
   }
 
-  @MainActor private func invalidateFetch() {
+  private func invalidateFetch() {
     request = UUID()
     loading = false
   }
 
-  @MainActor func fetchPlan(id: Int) async throws -> Plan {
+  func fetchPlan(id: Int) async throws -> Plan {
     guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
     let session = generation
     do {
@@ -175,6 +178,7 @@ struct PlanSchedule {
       guard plan.id == id, plan.access(for: owner, at: .now) != .unavailable else {
         throw AuthError.serverError(404)
       }
+      wsCoordinator.updatePlan(plan)
       ArrivalCheckCoordinator.shared.refresh()
       return plan
     } catch AuthError.serverError(let code) where [403, 404].contains(code) {
@@ -185,15 +189,15 @@ struct PlanSchedule {
     }
   }
 
-  @MainActor func deletePlan(id: Int) async throws {
+  func deletePlan(id: Int) async throws {
     try await depart(id: id) { try await PlanService.shared.deletePlan(id: id) }
   }
 
-  @MainActor func leavePlan(id: Int) async throws {
+  func leavePlan(id: Int) async throws {
     try await depart(id: id) { try await Invitation.send("\(id)/leave", method: "DELETE") }
   }
 
-  @MainActor private func depart(id: Int, send: () async throws -> Void) async throws {
+  private func depart(id: Int, send: () async throws -> Void) async throws {
     guard let owner = account.currentUser?.id else { throw AuthError.invalidResponse }
     let session = generation
     try await send()
@@ -201,7 +205,7 @@ struct PlanSchedule {
     forget(id, owner: owner)
   }
 
-  @MainActor private func forget(_ id: Int, owner: Int) {
+  private func forget(_ id: Int, owner: Int) {
     invalidateFetch()
     myPlans.removeAll { $0.id == id }
     ArrivalCheckCoordinator.shared.deleted(id, account: owner)
@@ -238,6 +242,6 @@ extension EnvironmentValues {
   }
 }
 
-private struct PlanManagerKey: EnvironmentKey {
+@MainActor private struct PlanManagerKey: @preconcurrency EnvironmentKey {
   static let defaultValue: PlanManager = PlanManager(accountManager: AccountManager())
 }
