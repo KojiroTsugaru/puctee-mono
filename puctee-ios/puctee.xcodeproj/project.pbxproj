@@ -42,6 +42,7 @@
 		B03046FD2B8649C282C3D7F0 /* ArrivalResultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5DFC7399EF4496AB608807C /* ArrivalResultTests.swift */; };
 		C6BC916825E94DFCA11C3CDD /* PenaltyProofTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D152CA9711A14D9D89198B8C /* PenaltyProofTests.swift */; };
 		6DFB5E16D59F4299B65B7656 /* InboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76E800D1D33477D85A73753 /* InboxTests.swift */; };
+		4FAF74D727A94E1D86990A2C /* AccountSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F1BAA27F99641D3BA883EB9 /* AccountSafetyTests.swift */; };
 		06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F540DF9F33F7492794C7CABF /* ProfileTests.swift */; };
 		3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */; };
 		D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */; };
@@ -131,7 +132,6 @@
 		2BB2F0D52DD325F400E50585 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0D42DD325F000E50585 /* APIClient.swift */; };
 		2BB2F0D82DD33C1700E50585 /* JWT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0D72DD33C1400E50585 /* JWT.swift */; };
 		2BB2F0DB2DD3A32B00E50585 /* HomeSideBarMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0DA2DD3A31A00E50585 /* HomeSideBarMenu.swift */; };
-		2BB2F0DD2DD3A78F00E50585 /* PlaceholderInitial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0DC2DD3A78600E50585 /* PlaceholderInitial.swift */; };
 		2BB2F0DF2DD4CD9700E50585 /* Penalty.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0DE2DD4CD9000E50585 /* Penalty.swift */; };
 		2BB2F0E22DD4EE3300E50585 /* PlansService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0E12DD4EE2D00E50585 /* PlansService.swift */; };
 		2BB2F0E42DD4EE3C00E50585 /* PlansDTO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB2F0E32DD4EE3800E50585 /* PlansDTO.swift */; };
@@ -205,6 +205,7 @@
 		B5DFC7399EF4496AB608807C /* ArrivalResultTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrivalResultTests.swift; sourceTree = "<group>"; };
 		D152CA9711A14D9D89198B8C /* PenaltyProofTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PenaltyProofTests.swift; sourceTree = "<group>"; };
 		A76E800D1D33477D85A73753 /* InboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InboxTests.swift; sourceTree = "<group>"; };
+		1F1BAA27F99641D3BA883EB9 /* AccountSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSafetyTests.swift; sourceTree = "<group>"; };
 		F540DF9F33F7492794C7CABF /* ProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTests.swift; sourceTree = "<group>"; };
 		62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmailOnboardingTests.swift; sourceTree = "<group>"; };
 		6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSignInTests.swift; sourceTree = "<group>"; };
@@ -293,7 +294,6 @@
 		2BB2F0D42DD325F000E50585 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		2BB2F0D72DD33C1400E50585 /* JWT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JWT.swift; sourceTree = "<group>"; };
 		2BB2F0DA2DD3A31A00E50585 /* HomeSideBarMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSideBarMenu.swift; sourceTree = "<group>"; };
-		2BB2F0DC2DD3A78600E50585 /* PlaceholderInitial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceholderInitial.swift; sourceTree = "<group>"; };
 		2BB2F0DE2DD4CD9000E50585 /* Penalty.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Penalty.swift; sourceTree = "<group>"; };
 		2BB2F0E12DD4EE2D00E50585 /* PlansService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlansService.swift; sourceTree = "<group>"; };
 		2BB2F0E32DD4EE3800E50585 /* PlansDTO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlansDTO.swift; sourceTree = "<group>"; };
@@ -441,6 +441,7 @@
 				B5DFC7399EF4496AB608807C /* ArrivalResultTests.swift */,
 				D152CA9711A14D9D89198B8C /* PenaltyProofTests.swift */,
 				A76E800D1D33477D85A73753 /* InboxTests.swift */,
+				1F1BAA27F99641D3BA883EB9 /* AccountSafetyTests.swift */,
 				F540DF9F33F7492794C7CABF /* ProfileTests.swift */,
 				62D0356DFB424924A9401276 /* EmailOnboardingTests.swift */,
 				6F2661FFEC5F4D28A4642976 /* ProviderSignInTests.swift */,
@@ -769,7 +770,6 @@
 		2BB2F0A92DCF699E00E50585 /* Common */ = {
 			isa = PBXGroup;
 			children = (
-				2BB2F0DC2DD3A78600E50585 /* PlaceholderInitial.swift */,
 				2BB2F0AA2DCF69CA00E50585 /* ParticipantsStackView.swift */,
 				7789B1CD61E44C89AE3376D9 /* Passage.swift */,
 				94873B7CC5194857A7089634 /* PhotoSelection.swift */,
@@ -1152,7 +1152,6 @@
 				2BD1E0BB2DDCC36600FBA4EE /* ArrivalResultPage.swift in Sources */,
 				2B0C2FDE2E558AF30085D002 /* ArrivalPagerView.swift in Sources */,
 				FC8ED4E50522458CA75EB4C0 /* ArrivalPrompt.swift in Sources */,
-				2BB2F0DD2DD3A78F00E50585 /* PlaceholderInitial.swift in Sources */,
 				2B912BBC2E6E5DC300557CC5 /* LocationShare.swift in Sources */,
 				2BB2F0E92DD5F77D00E50585 /* PlanEditorPenaltySection.swift in Sources */,
 				2B1B6CAD2DD8B7ED008E530A /* Invitation.swift in Sources */,
@@ -1200,6 +1199,7 @@
 				B03046FD2B8649C282C3D7F0 /* ArrivalResultTests.swift in Sources */,
 				C6BC916825E94DFCA11C3CDD /* PenaltyProofTests.swift in Sources */,
 				6DFB5E16D59F4299B65B7656 /* InboxTests.swift in Sources */,
+				4FAF74D727A94E1D86990A2C /* AccountSafetyTests.swift in Sources */,
 				06CC9227099948D8AB6216A5 /* ProfileTests.swift in Sources */,
 				3F1FC53E7BC8449D843B652D /* EmailOnboardingTests.swift in Sources */,
 				D3339C35D4D148359AB46C6B /* ProviderSignInTests.swift in Sources */,

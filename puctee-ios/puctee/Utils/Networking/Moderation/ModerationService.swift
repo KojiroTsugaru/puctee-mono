@@ -1,128 +1,38 @@
-//
-//  ModerationService.swift
-//  puctee
-//
-//  Created by kj on 11/4/25.
-//
-
 import Foundation
 
-enum ModerationError: Error {
-  case badURL
-  case networkError
-  case decodingError
-  case serverError(String)
-}
-
-final class ModerationService {
+struct ModerationService {
   static let shared = ModerationService()
-  
-  private init() {}
-  
-  // MARK: - Content Reporting
-  
-  /// Report inappropriate content
+
+  private func request(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
+    guard let url = URL(string: Env.API.baseURL + "moderation/" + path) else { throw AuthError.badURL }
+    return try await APIClient.shared.request(url: url, method: method, json: body).0
+  }
+
   func reportContent(_ report: ContentReportCreate) async throws {
-    let urlString = Env.API.baseURL + "moderation/reports"
-    guard let url = URL(string: urlString) else {
-      throw ModerationError.badURL
-    }
-    
-    let body = try JSONEncoder().encode(report)
-    
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = body
-    
-    let (_, response) = try await APIClient.shared.request(for: req)
-    
-    guard let httpResponse = response as? HTTPURLResponse,
-          (200...299).contains(httpResponse.statusCode) else {
-      throw ModerationError.serverError("Failed to submit report")
-    }
-    
-    print("✅ Content report submitted successfully")
+    _ = try await request("reports", method: "POST", body: JSONEncoder().encode(report))
   }
-  
-  /// Get all reports submitted by current user
+
   func getMyReports() async throws -> [ContentReportResponse] {
-    let urlString = Env.API.baseURL + "moderation/reports/my-reports"
-    guard let url = URL(string: urlString) else {
-      throw ModerationError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    return try SnakeCaseJSONDecoder().decode([ContentReportResponse].self, from: data)
+    try await SnakeCaseJSONDecoder().decode([ContentReportResponse].self, from: request("reports/my-reports"))
   }
-  
-  // MARK: - User Blocking
-  
-  /// Block a user
-  func blockUser(userId: Int, reason: String? = nil) async throws {
-    let urlString = Env.API.baseURL + "moderation/block"
-    guard let url = URL(string: urlString) else {
-      throw ModerationError.badURL
-    }
-    
-    let blockRequest = BlockUserCreate(blockedUserId: userId, reason: reason)
-    let body = try JSONEncoder().encode(blockRequest)
-    
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = body
-    
-    let (_, response) = try await APIClient.shared.request(for: req)
-    
-    guard let httpResponse = response as? HTTPURLResponse,
-          (200...299).contains(httpResponse.statusCode) else {
-      throw ModerationError.serverError("Failed to block user")
-    }
-    
-    print("🚫 User blocked successfully")
+
+  func blockUser(userId: Int) async throws {
+    let body = try JSONEncoder().encode(BlockUserCreate(blockedUserId: userId, reason: nil))
+    _ = try await request("block", method: "POST", body: body)
   }
-  
-  /// Unblock a user
+
   func unblockUser(userId: Int) async throws {
-    let urlString = Env.API.baseURL + "moderation/block/\(userId)"
-    guard let url = URL(string: urlString) else {
-      throw ModerationError.badURL
-    }
-    
-    var req = URLRequest(url: url)
-    req.httpMethod = "DELETE"
-    
-    let (_, response) = try await APIClient.shared.request(for: req)
-    
-    guard let httpResponse = response as? HTTPURLResponse,
-          (200...299).contains(httpResponse.statusCode) else {
-      throw ModerationError.serverError("Failed to unblock user")
-    }
-    
-    print("✅ User unblocked successfully")
+    _ = try await request("block/\(userId)", method: "DELETE")
   }
-  
-  /// Get list of blocked users
+
   func getBlockedUsers() async throws -> [User] {
-    let urlString = Env.API.baseURL + "moderation/blocked-users"
-    guard let url = URL(string: urlString) else {
-      throw ModerationError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    return try SnakeCaseJSONDecoder().decode([User].self, from: data)
+    try await SnakeCaseJSONDecoder().decode([User].self, from: request("blocked-users"))
   }
-  
-  /// Check if a user is blocked
-  func isUserBlocked(userId: Int) async throws -> Bool {
-    let urlString = Env.API.baseURL + "moderation/is-blocked/\(userId)"
-    guard let url = URL(string: urlString) else {
-      throw ModerationError.badURL
-    }
-    
-    let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
-    let response = try JSONDecoder().decode([String: Bool].self, from: data)
-    return response["is_blocked"] ?? false
+
+  func blockStatus(userId: Int) async throws -> BlockStatus {
+    let data = try await request("is-blocked/\(userId)")
+    let status = try SnakeCaseJSONDecoder().decode(BlockStatus.self, from: data)
+    guard status.userId == userId else { throw AuthError.invalidResponse }
+    return status
   }
 }

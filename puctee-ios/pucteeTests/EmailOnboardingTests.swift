@@ -9,9 +9,11 @@ private final class SignupAccount: AccountManager {
   var loads = 0
   var logins = 0
   var rejectPhoto = false
+  var rejectProfile = false
 
   override func signup(username: String, displayName: String, email: String,
                        password: String) async throws {
+    if rejectProfile { throw AuthError.serverError(422) }
     registrations += 1
     await Task.yield()
   }
@@ -37,6 +39,35 @@ private final class SignupAccount: AccountManager {
 
 @MainActor
 struct EmailOnboardingTests {
+  @Test func rejectedNameKeepsTheDraftForCorrection() async {
+    let account = SignupAccount()
+    let vm = AuthViewModel()
+    vm.displayName = "Filtered name"
+    vm.username = "alex"
+    vm.email = "alex@example.com"
+    vm.password = "Abcdefg1"
+    vm.confirmation = vm.password
+    account.rejectProfile = true
+    await vm.signup(using: account)
+    #expect(vm.error != nil && !vm.busy && account.registrations == 0)
+    #expect(vm.displayName == "Filtered name" && vm.username == "alex")
+    #expect(vm.email == "alex@example.com" && vm.matches)
+    account.rejectProfile = false
+    vm.displayName = "Alex"
+    await vm.signup(using: account)
+    #expect(account.isAuthenticated && account.registrations == 1)
+  }
+
+  @Test func leavingSignupClearsTheAbandonedPortrait() async {
+    let vm = AuthViewModel()
+    vm.path = [.signupName, .signupUserId, .signupEmail, .signupPassword, .signupProfileIcon]
+    await vm.photo.loadSyntheticPortrait()
+    vm.path.removeLast()
+    #expect(vm.photo.data != nil)
+    vm.path = []
+    #expect(vm.photo.data == nil)
+  }
+
   @Test func photoRetryCannotRegisterAgain() async {
     let account = SignupAccount()
     account.rejectPhoto = true
@@ -46,7 +77,7 @@ struct EmailOnboardingTests {
     vm.email = "a@example.com"
     vm.password = "Abcdefg1"
     vm.confirmation = vm.password
-    vm.profileImageData = Data([1, 2])
+    await vm.photo.loadSyntheticPortrait()
     await vm.signup(using: account)
     #expect(account.registrations == 1 && account.uploads == 1)
     #expect(account.loads == 0)
@@ -79,7 +110,7 @@ struct EmailOnboardingTests {
     vm.email = "alex@example.com"
     vm.password = "Passcode7"
     vm.confirmation = vm.password
-    if photo { vm.profileImageData = Data([1]) }
+    if photo { await vm.photo.loadSyntheticPortrait() }
     let first = Task { await vm.signup(using: account) }
     await Task.yield()
     await vm.signup(using: account)
@@ -97,7 +128,7 @@ struct EmailOnboardingTests {
     vm.email = "alex@example.com"
     vm.password = "Passcode7"
     vm.confirmation = vm.password
-    vm.profileImageData = Data([1])
+    await vm.photo.loadSyntheticPortrait()
     await vm.signup(using: account)
     #expect(vm.photoUploadFailed && vm.didRegister)
     await vm.signup(using: account, skipPhoto: true)

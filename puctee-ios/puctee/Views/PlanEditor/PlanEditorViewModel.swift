@@ -34,7 +34,7 @@ final class PlanEditorViewModel {
   private(set) var locationError: LocalizedStringKey?
   private(set) var penaltyError: LocalizedStringKey?
   private(set) var busy = false
-  private(set) var saveFailed = false
+  private(set) var saveError: LocalizedStringKey?
   private(set) var saved = false
 
   init(plan: Plan? = nil, now: Date = .now) {
@@ -67,7 +67,7 @@ final class PlanEditorViewModel {
 
   func save(at now: Date = .now, send: (PlanSubmission) async throws -> Plan, created: (Plan) -> Void) async {
     guard !busy, !saved else { return }
-    saveFailed = false
+    saveError = nil
     guard let request = payload(at: now) else { return }
     busy = true
     defer { busy = false }
@@ -75,8 +75,10 @@ final class PlanEditorViewModel {
       let result = try await send(request)
       saved = true
       if planId == nil { created(result) }
+    } catch AuthError.serverError(422) {
+      saveError = "Check the plan name, meeting point, time and penalty."
     } catch {
-      saveFailed = true
+      saveError = "Couldn’t save the plan. Please try again."
     }
   }
 }

@@ -1,82 +1,53 @@
-//
-//  SidebarMenu.swift
-//  puctee
-//
-//  Created by kj on 5/14/25.
-//
-
 import SwiftUI
-import Kingfisher
-import PhotosUI
 
-@MainActor
 struct HomeSideBarMenu: View {
-  let openProfile: () -> Void
-  @Environment(\.accountManager) private var accountManager
-  @Environment(\.colorScheme) private var colorScheme
-  
-  @State private var isShowingPhotoPicker = false
-  
+  enum Destination: Hashable { case profile, search, settings }
+  let close: () -> Void
+  let open: (Destination) -> Void
+  @Environment(\.accountManager) private var account
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 30) {
-      // Tappable avatar to open photo picker
-      HStack {
-        Button {
-          isShowingPhotoPicker = true
-        } label: {
-          KFImage(accountManager.currentUser?.profileImageUrl)
-            .onFailure { error in
-              print("⚠️ failed to load profile image:", error)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        if let user = account.currentUser {
+          HStack(alignment: .top) {
+            AccountPhotoButton(user: user, size: 68, identifier: "account.photo")
+            Spacer()
+            Button(action: close) {
+              Image(systemName: "xmark").frame(width: 48, height: 48).contentShape(Rectangle())
             }
-            .placeholder {
-              PlaceholderInitial()
-                .frame(width: 60, height: 60)
-            }
-            .resizable()
-            .scaledToFill()
-            .frame(width: 60, height: 60)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(.gray, lineWidth: 1))
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("account.close")
+          }
+          .padding(.top, 18).padding(.horizontal, 20)
+          VStack(alignment: .leading, spacing: 2) {
+            Text(user.displayName).font(.title.bold())
+            Text(verbatim: "@\(user.username)").foregroundStyle(Color.passageSecondary)
+          }
+          .accessibilityElement(children: .combine)
+          .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 24)
         }
-        
-        VStack(alignment: .leading) {
-          Text(accountManager.currentUser?.displayName ?? "no name")
-            .font(.headline)
-          Text("@\(accountManager.currentUser?.username ?? "no user")")
-            .font(.subheadline)
-        }
+        Button { open(.profile) } label: {
+          PassageListRow(label: "My profile", icon: "person.crop.circle")
+        }.accessibilityIdentifier("account.profile")
+        Button { open(.search) } label: {
+          PassageListRow(label: "Find people", icon: "magnifyingglass")
+        }.accessibilityIdentifier("account.search")
+        Button { open(.settings) } label: {
+          PassageListRow(label: "Settings", icon: "slider.horizontal.3")
+        }.accessibilityIdentifier("account.settings")
       }
-      
-      Divider()
-      
-      // Menu items
-      Group {
-        NavigationLink {
-          FriendSearchView()
-        } label: {
-          Label("Find people", systemImage: "magnifyingglass")
-        }
-        
-        Button(action: openProfile) {
-          Label("My profile", systemImage: "person")
-        }
-        .accessibilityIdentifier("account.profile")
-        
-        NavigationLink {
-          SettingView()
-        } label: {
-          Label("Settings", systemImage: "gear")
-        }
-        .accessibilityIdentifier("account.settings")
-        
-        Spacer()
-      }
-      .padding(.horizontal)
+      .padding(.bottom, 20)
     }
-    .padding(.top, 50)
-    .padding(.horizontal, 20)
-    .sheet(isPresented: $isShowingPhotoPicker) {
-      HomeSideBarProfileIconPicker(isShowingPhotoPicker: $isShowingPhotoPicker)
+    .scrollBounceBehavior(.basedOnSize)
+    .buttonStyle(.plain)
+    .foregroundStyle(Color.passageInk)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background {
+      UnevenRoundedRectangle(topTrailingRadius: 26)
+        .fill(Color.passageTicket).ignoresSafeArea()
     }
+    .accessibilityAddTraits(.isModal)
+    .accessibilityAction(.escape, close)
   }
 }

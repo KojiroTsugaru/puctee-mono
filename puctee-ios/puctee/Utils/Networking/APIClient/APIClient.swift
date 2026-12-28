@@ -14,11 +14,14 @@ actor APIClient {
   func request(
     url: URL,
     method: String,
-    body: Data? = nil
+    json: Data? = nil
   ) async throws -> (Data, HTTPURLResponse) {
     var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = method
-    req.httpBody = body
+    if let json {
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      req.httpBody = json
+    }
     return try await request(for: req)
   }
 

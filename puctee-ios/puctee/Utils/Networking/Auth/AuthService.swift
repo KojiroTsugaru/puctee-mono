@@ -92,39 +92,6 @@ actor AuthService {
     return token
   }
   
-  /// Call /auth/login/username to get a token
-  func login(username: String, password: String) async throws -> AuthToken {
-    let urlString = baseUrl + "/login/username"
-    guard let url = URL(string: urlString) else {
-      throw AuthError.badURL
-    }
-    
-    var request = URLRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-    
-    // Percent-encode the form data and set it in the body
-    var components = URLComponents()
-    components.queryItems = [
-      URLQueryItem(name: "username", value: username),
-      URLQueryItem(name: "password", value: password)
-    ]
-    request.httpBody = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
-    
-    // Request
-    let (data, response) = try await session.data(for: request)
-    
-    guard let http = response as? HTTPURLResponse, (200...300).contains(http.statusCode) else {
-      throw URLError(.badServerResponse)
-    }
-    
-    let token = try SnakeCaseJSONDecoder().decode(AuthToken.self, from: data)
-    // Save the token to Keychain
-    saveTokens(token)
-    
-    return token
-  }
-  
   /// Call /auth/login/email to get a token
   func login(email: String, password: String) async throws -> AuthToken {
     let urlString = baseUrl + "/login/email"
@@ -179,12 +146,16 @@ actor AuthService {
     request.httpBody = try JSONEncoder().encode(body)
     
     // 4) Execute the request
-    let (_, _) = try await APIClient.shared.request(for: request)
-    
-    // 5) Delete the token stored in KeyChain
+    _ = try await APIClient.shared.request(for: request)
+  }
+
+  /// Serialize credential removal with token refresh and sign-in.
+  func endSession() {
+    refreshing?.task.cancel()
+    refreshing = nil
     Self.clearSession()
   }
-  
+
   /// Send the refresh token in the JSON body to get a new token
   func refresh(refreshToken: String) async throws -> AuthToken {
     // 1) Assemble the URL

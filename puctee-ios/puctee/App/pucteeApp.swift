@@ -8,6 +8,7 @@
 import SwiftUI
 import UserNotifications
 import AuthenticationServices
+import Kingfisher
 
 @main
 struct pucteeApp: App {
@@ -80,6 +81,7 @@ struct pucteeApp: App {
               ), onDismiss: invitation.didDismiss) {
                 JoinPlan(invitation: invitation).id(invitation.presentationID)
               }
+              .task(id: friendManager.blockRevision) { await invitation.recheckAccess() }
               .task(id: invitation.nextExpiry) {
                 guard let expiry = invitation.nextExpiry else { return }
                 do {
@@ -129,6 +131,9 @@ struct pucteeApp: App {
               .onChange(of: accountManager.currentUser?.id, initial: true) { old, id in
                 invitation.accountChanged(from: old, to: id)
                 if old != nil && old != id {
+                  URLCache.shared.removeAllCachedResponses()
+                  ImageCache.default.clearMemoryCache()
+                  ImageCache.default.clearDiskCache()
                   planManager.reset()
                   friendManager.invalidate()
                   friendManager = FriendManager()

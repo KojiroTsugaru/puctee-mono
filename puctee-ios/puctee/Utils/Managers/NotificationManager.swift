@@ -130,13 +130,16 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
   }
 
   private func receiveFriendRequest(_ id: Int, recipient: Int, tapped: Bool) {
-    guard let friends, account == recipient else {
-      if tapped { pendingFriend = (id, recipient) }
-      return
-    }
+    if tapped { pendingFriend = (id, recipient) }
+    guard let friends, account == recipient else { return }
     Task {
       await friends.fetchReceivedInvites()
-      guard self.friends === friends, account == recipient, tapped, !friends.received.failed,
+      // Cold-start and foreground callbacks may await the same read. Each
+      // explicit tap should present at most once, even if dismissed quickly.
+      guard self.friends === friends, account == recipient, tapped,
+            pendingFriend?.recipient == recipient, pendingFriend?.id == id else { return }
+      pendingFriend = nil
+      guard !friends.received.failed,
             friends.received.rows.contains(where: { $0.id == id && $0.receiverId == recipient }) else { return }
       showInbox = true
     }

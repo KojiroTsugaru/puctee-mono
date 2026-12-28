@@ -36,8 +36,8 @@ struct PlanEditorView: View {
               .padding(18)
             }
 
-            if vm.saveFailed {
-              EditorError("Couldn’t save the plan. Please try again.", id: "editor.saveError")
+            if let error = vm.saveError {
+              EditorError(error, id: "editor.saveError")
             }
             Button {
               Task {

@@ -2,6 +2,9 @@ import SwiftUI
 
 @MainActor @Observable final class FriendManager {
   let contacts = LatestList<User>()
+  let blockedPeople = LatestList<User>()
+  private(set) var changingBlock: Int?
+  private(set) var blockRevision = UUID()
   let sent = LatestList<FriendInvite>()
   let received = LatestList<FriendInvite>()
   private(set) var working = Set<Int>()
@@ -23,6 +26,8 @@ import SwiftUI
     active = false
     invalidateReceivedRead()
     contacts.reset()
+    blockedPeople.reset()
+    changingBlock = nil
     sent.reset()
     received.reset()
     working.removeAll()
@@ -68,6 +73,44 @@ import SwiftUI
     await fetchReceivedInvites()
     if contacts.loaded || contacts.failed { await fetchFriends() }
     if sent.loaded || sent.failed { await fetchSentInvites() }
+  }
+
+  func setBlocked(_ value: Bool, user: User, plans: PlanManager) async throws {
+    guard active, changingBlock == nil, working.insert(user.id).inserted else { throw CancellationError() }
+    changingBlock = user.id
+    defer {
+      changingBlock = nil
+      working.remove(user.id)
+    }
+    let service = ModerationService.shared
+    do {
+      if value { try await service.blockUser(userId: user.id) }
+      else { try await service.unblockUser(userId: user.id) }
+    } catch {
+      // A committed mutation with a lost response should not be sent twice.
+      guard active else { throw CancellationError() }
+      if let status = try? await service.blockStatus(userId: user.id) {
+        guard status.isBlocked == value else { throw error }
+      } else if case AuthError.serverError(404) = error, !value {
+        // A deleted account can no longer be in the blocked list.
+      } else {
+        throw error
+      }
+    }
+    guard active else { throw CancellationError() }
+    blockRevision = UUID()
+    if blockedPeople.loaded {
+      let others = blockedPeople.rows.filter { $0.id != user.id }
+      blockedPeople.replace(value ? [user] + others : others)
+    } else { blockedPeople.reset() }
+    failed.remove(user.id)
+    if value {
+      invalidateReceivedRead()
+      contacts.removeAll { $0.id == user.id }
+      received.removeAll { $0.senderId == user.id }
+      sent.removeAll { $0.receiverId == user.id }
+    }
+    await plans.blockChanged(peer: user.id, blocked: value)
   }
 
   func isUserFriend(_ user: User) -> Bool {

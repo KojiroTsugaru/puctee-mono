@@ -18,11 +18,12 @@ struct SignupPhotoPicker: View {
   var compact = false
 
   var body: some View {
-    let data = vm.profileImageData
+    @Bindable var photo = vm.photo
+    let data = photo.data
     let registered = vm.didRegister
     let diameter: CGFloat = compact ? 74 : 126
     let stack = compact ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 12))
-    PhotosPicker(selection: $vm.selectedPhotoItem, matching: .images) {
+    PhotosPicker(selection: $photo.item, matching: .images) {
       stack {
         if let data, let image = UIImage(data: data) {
           Image(uiImage: image).resizable().scaledToFill()
@@ -43,7 +44,14 @@ struct SignupPhotoPicker: View {
     }
     .disabled(vm.didRegister)
     .accessibilityIdentifier("signup.photo")
-    .task(id: vm.selectedPhotoItem) { await vm.loadPhoto() }
+    .task(id: photo.item) { await vm.loadPhoto() }
+    if photo.failed {
+      Button("Remove photo") {
+        photo.clear()
+        vm.clearError()
+      }
+      .buttonStyle(PassageButtonStyle(.quiet))
+    }
   }
 }
 
@@ -54,6 +62,7 @@ struct SignupActions: View {
 
   var body: some View {
     Button(submitTitle) { Task { await vm.signup(using: account) } }
+      .disabled(vm.photo.failed || vm.photo.loading)
       .accessibilityIdentifier("signup.register")
     if vm.photoUploadFailed {
       Button("Continue without a photo") {
@@ -67,6 +76,6 @@ struct SignupActions: View {
   private var submitTitle: LocalizedStringKey {
     if vm.photoUploadFailed { return "Retry upload" }
     if vm.didRegister { return "Retry" }
-    return vm.profileImageData == nil && !provider ? "Register without a photo" : "Create account"
+    return vm.photo.data == nil && !provider ? "Register without a photo" : "Create account"
   }
 }

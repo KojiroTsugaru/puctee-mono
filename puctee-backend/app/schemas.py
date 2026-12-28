@@ -279,8 +279,8 @@ class NotificationResponse(NotificationBase):
         from_attributes = True
 
 # SQLite returns offset-less UTC values for the same columns PostgreSQL
-# returns with offsets. iOS requires an explicit timezone on every proof date.
-ProofDate = Annotated[datetime, AfterValidator(
+# returns with offsets. iOS requires an explicit timezone on proof and moderation dates.
+UTCDate = Annotated[datetime, AfterValidator(
     lambda value: value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 )]
 
@@ -295,7 +295,7 @@ class PenaltyStatusResponse(BaseModel):
     plan_id: int
     user_id: int
     penalty_status: str
-    penalty_completed_at: Optional[ProofDate] = None
+    penalty_completed_at: Optional[UTCDate] = None
 
     class Config:
         from_attributes = True
@@ -314,9 +314,9 @@ class PenaltyApprovalRequestResponse(BaseModel):
     proof_image_url: Optional[str] = None
     status: str
     approver_user_id: Optional[int] = None
-    approved_at: Optional[ProofDate] = None
-    created_at: ProofDate
-    updated_at: Optional[ProofDate] = None
+    approved_at: Optional[UTCDate] = None
+    created_at: UTCDate
+    updated_at: Optional[UTCDate] = None
 
     class Config:
         from_attributes = True
@@ -326,7 +326,7 @@ class PenaltyApprovalStatus(BaseModel):
     penalty_user_id: int
     has_approval: bool
     approver_user_id: Optional[int] = None
-    approved_at: Optional[ProofDate] = None
+    approved_at: Optional[UTCDate] = None
 
 class PushTokenUpdate(BaseModel):
     push_token: str 
@@ -408,8 +408,8 @@ class ContentReportResponse(BaseModel):
     reason: str
     description: Optional[str] = None
     status: str
-    created_at: datetime
-    reviewed_at: Optional[datetime] = None
+    created_at: UTCDate
+    reviewed_at: Optional[UTCDate] = None
 
     class Config:
         from_attributes = True
@@ -423,13 +423,7 @@ class BlockedUserResponse(BaseModel):
     blocker_user_id: int
     blocked_user_id: int
     reason: Optional[str] = None
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-class BlockedUserListResponse(BaseModel):
-    blocked_users: List[PublicUserResponse]
+    created_at: UTCDate
 
     class Config:
         from_attributes = True

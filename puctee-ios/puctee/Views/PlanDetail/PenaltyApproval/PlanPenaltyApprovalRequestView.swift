@@ -64,22 +64,13 @@ struct PlanPenaltyApprovalRequestView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack {
-        Text("Complete penalty").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-        Spacer()
-        Button { dismiss() } label: {
-          Image(systemName: "xmark").frame(width: 44, height: 44).background(Color.passageTrack, in: Circle())
-        }
-        .foregroundStyle(Color.passageInk).accessibilityLabel("Close")
-        .accessibilityIdentifier("penalty.close")
-      }
-      .padding(.horizontal, 20).padding(.top, 16)
-      .disabled(draft.sending || draft.sent != nil)
+      PassageSheetHeader(title: Text("Complete penalty"), closeID: "penalty.close") { dismiss() }
+        .disabled(draft.sending || draft.sent != nil)
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           Text(plan.title).font(.subheadline).foregroundStyle(Color.passageSecondary)
           if let name = plan.penalties?.first?.content { Text(name).font(.title.bold()) }
-          photoPicker
+          if !editing { photoPicker }
           VStack(alignment: .leading, spacing: 8) {
             Text("Comment (optional)").font(.subheadline).foregroundStyle(Color.passageSecondary)
               .accessibilityHidden(true)
@@ -95,22 +86,27 @@ struct PlanPenaltyApprovalRequestView: View {
             }
           }
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.vertical, editing ? 8 : 20)
         .disabled(draft.sending || draft.sent != nil)
       }
       .scrollDismissesKeyboard(.interactively)
       .scrollBounceBehavior(.basedOnSize)
       VStack(spacing: 8) {
-        if draft.sending {
-          ProgressView("Sending proof…").accessibilityIdentifier("penalty.sending")
-        } else if let problem = draft.error, !editing {
-          Text(problem).font(.subheadline).foregroundStyle(Color(.accent)).accessibilityIdentifier("penalty.error")
-        }
-        Button(submitTitle, action: send)
-          .buttonStyle(PassageButtonStyle())
-          .disabled(!draft.canSubmit)
-          .accessibilityIdentifier("penalty.submit")
-        if !editing {
+        if editing {
+          Button("Done") { editing = false }
+            .buttonStyle(PassageButtonStyle(.quiet))
+            .accessibilityIdentifier("penalty.keyboardDone")
+        } else {
+          if draft.sending {
+            ProgressView("Sending proof…").accessibilityIdentifier("penalty.sending")
+          } else if let problem = draft.error {
+            Text(problem).font(.subheadline).foregroundStyle(Color(.accent)).accessibilityIdentifier("penalty.error")
+          }
+          Button(submitTitle, action: send)
+            .buttonStyle(PassageButtonStyle())
+            .disabled(!draft.canSubmit)
+            .accessibilityIdentifier("penalty.submit")
           Button("Cancel") { dismiss() }.buttonStyle(PassageButtonStyle(.quiet))
             .disabled(draft.sending || draft.sent != nil)
         }
@@ -119,12 +115,9 @@ struct PlanPenaltyApprovalRequestView: View {
     }
     .foregroundStyle(Color.passageInk)
     .background(Color.passageTicket)
-    .toolbar {
-      ToolbarItemGroup(placement: .keyboard) {
-        Spacer()
-        Button("Done") { editing = false }.accessibilityIdentifier("penalty.keyboardDone")
-      }
-    }
+    // The picker is out of the way during typing. Keep image preparation
+    // attached to the form so opening the keyboard cannot interrupt it.
+    .task(id: draft.photo.item) { await draft.photo.loadSelection() }
     .alert(title, isPresented: $showingReceipt) {
       Button("OK", role: .cancel) { dismiss() }
     }
@@ -146,7 +139,8 @@ struct PlanPenaltyApprovalRequestView: View {
           if loading {
             ProgressView("Loading photo…")
           } else if let preview {
-            Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: 240)
+            Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: photoHeight)
+              .padding(.horizontal, 48) // Keep the full receipt clear of the remove button.
               .accessibilityLabel("Change photo")
           } else {
             VStack(spacing: 10) {
@@ -166,12 +160,18 @@ struct PlanPenaltyApprovalRequestView: View {
       }
       .accessibilityIdentifier("penalty.photo")
       .disabled(photo.loading)
-      .task(id: photo.item) { await photo.loadSelection() }
+      .overlay(alignment: .topTrailing) {
+        if photo.data != nil || photo.failed {
+          Button { photo.clear() } label: {
+            Image(systemName: "trash")
+              .frame(width: 48, height: 48).background(Color.passageTicket, in: Circle())
+          }
+          .accessibilityLabel("Remove photo")
+          .padding(6)
+        }
+      }
       if photo.failed {
         Text("Couldn’t load that photo. Choose another.").foregroundStyle(Color(.accent))
-      }
-      if photo.data != nil || photo.failed {
-        Button("Remove photo") { photo.clear() }.buttonStyle(PassageButtonStyle(.quiet))
       }
     }
   }

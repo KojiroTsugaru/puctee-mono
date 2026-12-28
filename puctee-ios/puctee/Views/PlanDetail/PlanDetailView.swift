@@ -181,7 +181,7 @@ struct PlanDetailView: View {
         case .created:
           CelebratePlanCreationModal(plan: plan, share: { sheet = .share }, close: { sheet = nil })
         case .share: ManageInvitation(plan: plan)
-        case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: nil)
+        case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: plan.hostId)
         case .proof:
           PlanPenaltyApprovalRequestView(plan: plan)
             .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(640), .large])
@@ -220,6 +220,7 @@ struct PlanDetailView: View {
       }
       Button("Report plan", systemImage: "flag") { sheet = .report }
         .accessibilityIdentifier("plan.report")
+        .disabled(detail.plan?.hostId == nil || detail.plan?.hostId == account.currentUser?.id)
       if access == .host || access == .guest {
         Button(access == .host ? "Delete plan" : "Leave plan", role: .destructive) {
           confirming = true

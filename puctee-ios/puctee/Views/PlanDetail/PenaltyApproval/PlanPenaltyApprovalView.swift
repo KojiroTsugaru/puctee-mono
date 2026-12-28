@@ -150,7 +150,9 @@ struct PlanPenaltyApprovalView: View {
     .onChange(of: scene) { _, value in
       if value == .active && !reporting && !model.sending { Task { await load() } }
     }
-    .sheet(isPresented: $reporting) {
+    // A card over the transparent review window exposes the underlying
+    // plan behind a white status bar. Give this form its own opaque surface.
+    .fullScreenCover(isPresented: $reporting) {
       if let detail = model.detail, detail.viewer == account.currentUser?.id, detail.author.id != detail.viewer {
         ReportContentSheet(contentType: .penaltyRequest, contentId: approvalRequestId, reportedUserId: detail.author.id)
       }

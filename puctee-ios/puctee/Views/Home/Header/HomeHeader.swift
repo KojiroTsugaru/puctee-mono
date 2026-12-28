@@ -7,9 +7,11 @@ struct ProfilePortrait: View {
 
   var body: some View {
     KFImage(user.profileImageUrl)
+      .cancelOnDisappear(true)
       .placeholder {
         Text(verbatim: String(user.displayName.prefix(1)).uppercased())
-          .font(.headline).lineLimit(1).minimumScaleFactor(0.5)
+          .font(size >= 80 ? .largeTitle.bold() : size >= 60 ? .title2.bold() : .headline)
+          .lineLimit(1).minimumScaleFactor(0.5)
           .foregroundStyle(Color.passageInk)
       }
       .resizable()

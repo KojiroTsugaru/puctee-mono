@@ -1,139 +1,130 @@
-//
-//  ReportContentSheet.swift
-//  puctee
-//
-//  Created by kj on 11/4/25.
-//
-
 import SwiftUI
 
 struct ReportContentSheet: View {
-  @Environment(\.dismiss) private var dismiss
-  
   let contentType: ContentReportType
-  let contentId: Int?
+  let contentId: Int
   let reportedUserId: Int?
-  
-  @State private var selectedReason: ContentReportReason = .inappropriate
-  @State private var additionalDetails = ""
-  @State private var isSubmitting = false
-  @State private var showSuccessAlert = false
-  @State private var showErrorAlert = false
-  @State private var errorMessage = ""
-  
-  var body: some View {
-    NavigationView {
-      Form {
-        Section {
-          Text("Help us understand what's wrong with this content")
-            .font(.subheadline)
-            .foregroundColor(.secondary)
-        }
-        
-        Section(header: Text("Reason")) {
-          Picker("Select a reason", selection: $selectedReason) {
-            ForEach(ContentReportReason.allCases, id: \.self) { reason in
-              VStack(alignment: .leading, spacing: 4) {
-                Text(reason.displayName)
-                  .font(.body)
-                Text(reason.description)
-                  .font(.caption)
-                  .foregroundColor(.secondary)
-              }
-              .tag(reason)
-            }
-          }
-          .pickerStyle(.inline)
-        }
-        
-        Section(header: Text("Additional Details (Optional)")) {
-          TextEditor(text: $additionalDetails)
-            .frame(minHeight: 100)
-            .overlay(
-              Group {
-                if additionalDetails.isEmpty {
-                  Text("Provide more context about this report...")
-                    .foregroundColor(.secondary)
-                    .padding(.top, 8)
-                    .padding(.leading, 4)
-                    .allowsHitTesting(false)
-                }
-              },
-              alignment: .topLeading
-            )
-        }
-        
-        Section {
-          Text("Reports are reviewed within 24 hours. False reports may result in account restrictions.")
-            .font(.caption)
-            .foregroundColor(.secondary)
-        }
-      }
-      .navigationTitle("Report Content")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") {
-            dismiss()
-          }
-        }
-        
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Submit") {
-            submitReport()
-          }
-          .disabled(isSubmitting)
-        }
-      }
-      .alert("Report Submitted", isPresented: $showSuccessAlert) {
-        Button("OK") {
-          dismiss()
-        }
-      } message: {
-        Text("Thank you for helping keep our community safe. We'll review this report within 24 hours.")
-      }
-      .alert("Error", isPresented: $showErrorAlert) {
-        Button("OK") {}
-      } message: {
-        Text(errorMessage)
-      }
-    }
-  }
-  
-  private func submitReport() {
-    isSubmitting = true
-    
-    Task {
-      do {
-        let report = ContentReportCreate(
-          reportedUserId: reportedUserId,
-          contentType: contentType,
-          contentId: contentId,
-          reason: selectedReason,
-          description: additionalDetails.isEmpty ? nil : additionalDetails
-        )
-        
-        try await ModerationService.shared.reportContent(report)
-        
-        await MainActor.run {
-          isSubmitting = false
-          showSuccessAlert = true
-        }
-      } catch {
-        await MainActor.run {
-          isSubmitting = false
-          errorMessage = "Failed to submit report. Please try again."
-          showErrorAlert = true
-        }
-      }
-    }
-  }
-}
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.accountManager) private var account
+  @State private var selected: ContentReportReason = .inappropriate
+  @State private var details = ""
+  @State private var submitting = false
+  @State private var receipt: Receipt?
+  @FocusState private var editing: Bool
 
-#Preview {
-  ReportContentSheet(
-    contentType: .penaltyRequest,
-    contentId: 1,
-    reportedUserId: 2
-  )
+  private enum Receipt {
+    case submitted, duplicate, unavailable, retry
+
+    var title: LocalizedStringKey {
+      switch self {
+      case .submitted: "Report submitted"
+      case .duplicate: "Already reported"
+      case .unavailable: "Content unavailable"
+      case .retry: "Report not sent"
+      }
+    }
+
+    var message: LocalizedStringKey {
+      switch self {
+      case .submitted: "Thank you for helping keep Puctee safe."
+      case .duplicate: "You already have a pending report for this content."
+      case .unavailable: "This content is no longer available."
+      case .retry: "Check your connection and try again."
+      }
+    }
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      PassageSheetHeader(title: Text(contentType.title), closeID: "report.close") { dismiss() }
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          Text("What’s wrong with this content?").font(.subheadline)
+            .foregroundStyle(Color.passageSecondary).padding(.bottom, 12)
+          ForEach(ContentReportReason.allCases, id: \.self) { reason in
+            Button { selected = reason } label: {
+              HStack {
+                Text(reason.title).fontWeight(selected == reason ? .bold : .regular)
+                  .multilineTextAlignment(.leading)
+                Spacer()
+                if selected == reason { Image(systemName: "checkmark").accessibilityHidden(true) }
+              }
+              .foregroundStyle(selected == reason ? Color(.accent) : Color.passageInk)
+              .padding(.vertical, 10).frame(minHeight: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected == reason ? .isSelected : [])
+            .accessibilityIdentifier("report.reason.\(reason.rawValue)")
+            Divider()
+          }
+          Text("Details (optional)").font(.subheadline).foregroundStyle(Color.passageSecondary)
+            .accessibilityHidden(true).padding(.top, 14).padding(.bottom, 6)
+          TextField("", text: $details, axis: .vertical)
+            .focused($editing).lineLimit(3...8)
+            .padding(14)
+            .background(Color.passageCanvas, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.passageSecondary.opacity(0.3)))
+            .accessibilityLabel("Details (optional)")
+            .accessibilityIdentifier("report.details")
+          Text("You can find this report in Settings under My reports.").font(.footnote)
+            .foregroundStyle(Color.passageSecondary).padding(.top, 12)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 12)
+      }
+      .scrollDismissesKeyboard(.interactively)
+      .scrollBounceBehavior(.basedOnSize)
+      VStack(spacing: 4) {
+        if editing {
+          Button("Done") { editing = false }
+            .buttonStyle(PassageButtonStyle(.quiet))
+            .accessibilityIdentifier("report.keyboardDone")
+        } else {
+          Button(action: submit) {
+            if submitting { ProgressView("Sending report…") }
+            else { Text("Submit report") }
+          }
+          .buttonStyle(PassageButtonStyle())
+          .accessibilityIdentifier("report.submit")
+          Button("Cancel") { dismiss() }.buttonStyle(PassageButtonStyle(.quiet))
+        }
+      }
+      .padding(.horizontal, 20).padding(.vertical, 8)
+    }
+    .disabled(submitting)
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageTicket)
+    .presentationDragIndicator(contentType == .penaltyRequest ? .hidden : .visible)
+    .interactiveDismissDisabled(submitting)
+    .alert(receipt?.title ?? "", isPresented: Binding(
+      get: { receipt != nil }, set: { if !$0 { receipt = nil } }
+    ), presenting: receipt) { outcome in
+      Button("OK", role: .cancel) { if outcome != .retry { dismiss() } }
+    } message: { outcome in Text(outcome.message) }
+  }
+
+  private func submit() {
+    guard !submitting, let owner = account.currentUser?.id, reportedUserId != owner else { return }
+    let session = account.session
+    let text = details.trimmingCharacters(in: .whitespacesAndNewlines)
+    let report = ContentReportCreate(reportedUserId: reportedUserId, contentType: contentType,
+                                     contentId: contentId, reason: selected, description: text.isEmpty ? nil : text)
+    editing = false
+    submitting = true
+    Task {
+      defer { submitting = false }
+      guard account.session == session else { return }
+      let outcome: Receipt
+      do {
+        try await ModerationService.shared.reportContent(report)
+        outcome = .submitted
+      } catch AuthError.serverError(400) {
+        outcome = .duplicate
+      } catch AuthError.serverError(let code) where code == 403 || code == 404 {
+        outcome = .unavailable
+      } catch {
+        outcome = .retry
+      }
+      if account.session == session { receipt = outcome }
+    }
+  }
 }

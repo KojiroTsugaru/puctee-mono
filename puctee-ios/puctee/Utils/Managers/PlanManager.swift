@@ -244,6 +244,18 @@ struct PlanSchedule {
     await refreshProof()
   }
 
+  func blockChanged(peer: Int, blocked: Bool) async {
+    wsCoordinator.blockChanged(peer: peer, blocked: blocked)
+    if blocked {
+      // The summary does not identify each proof author. Withhold actions
+      // for shared plans until the server returns the remaining eligible IDs.
+      for index in myPlans.indices where myPlans[index].participants.contains(where: { $0.id == peer }) {
+        myPlans[index].pendingReviewIds = []
+      }
+    }
+    await refreshProof()
+  }
+
   func refreshProof() async {
     proofRevision = UUID()
     await fetchPlans()

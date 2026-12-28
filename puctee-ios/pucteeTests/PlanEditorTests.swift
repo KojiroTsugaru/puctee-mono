@@ -94,7 +94,7 @@ import Testing
       } created: { _ in Issue.record("Duplicate confirmation") }
       throw URLError(.networkConnectionLost)
     } created: { _ in Issue.record("No server acknowledgement yet") }
-    #expect(editor.saveFailed && !editor.busy && editor.titleText == " Walk ")
+    #expect(editor.saveError != nil && !editor.busy && editor.titleText == " Walk ")
     await editor.save(at: now) { request in
       attempts.append(request.create.request_id)
       manager.myPlans.append(saved(49))
@@ -102,7 +102,7 @@ import Testing
     } created: { result = $0 }
     #expect(attempts.count == 2 && Set(attempts).count == 1)
     #expect(result?.id == 49 && manager.schedule(at: now).future.first?.id == 1)
-    #expect(!editor.saveFailed && editor.saved)
+    #expect(editor.saveError == nil && editor.saved)
     await editor.save(at: now) { _ in
       Issue.record("Already saved")
       return saved(60)

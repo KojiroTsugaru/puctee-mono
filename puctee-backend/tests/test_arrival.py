@@ -507,3 +507,68 @@ async def test_N02_concurrent_first_registration_has_exactly_one_owner(sessions)
     async with sessions() as db:
         owners = (await db.scalars(select(User.id).where(User.push_token == "new-device"))).all()
         assert len(owners) == 1 and owners[0] in (1, 2)
+
+
+async def competing_writes(sessions, first_write, second_write):
+    """Force the first write to hold the user lock while the other is waiting."""
+    async with sessions() as first, sessions() as second:
+        await first.scalar(select(User.id).where(User.id == 1).with_for_update())
+        pid = await second.scalar(text("SELECT pg_backend_pid()"))
+        attempt = asyncio.create_task(second_write(second))
+        try:
+            while not await first.scalar(text(
+                    "SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}):
+                if attempt.done():
+                    raise AssertionError("Second write did not wait for the user")
+                await asyncio.sleep(0.01)
+            return await first_write(first), await attempt
+        finally:
+            if not attempt.done():
+                attempt.cancel()
+                await asyncio.gather(attempt, return_exceptions=True)
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_M01_same_report_sent_concurrently(sessions):
+    from app.api.routers.moderation import create_content_report
+    from app.models import ContentReport
+    from app.schemas import ContentReportCreate
+
+    async def report(db):
+        try:
+            await create_content_report(ContentReportCreate(
+                content_type="user_profile", reported_user_id=2, reason="spam"), "1", db)
+            return 201
+        except HTTPException as exc:
+            return exc.status_code
+
+    outcomes = await asyncio.wait_for(competing_writes(sessions, report, report), timeout=10)
+    assert sorted(outcomes) == [201, 400]
+    async with sessions() as db:
+        reports = (await db.scalars(select(ContentReport))).all()
+        assert len(reports) == 1 and reports[0].reported_user_id == 2
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_M02_block_races_friend_accept(sessions):
+    from app.api.routers.friends import accept_friend_invite
+    from app.api.routers.moderation import block_user
+    from app.models import FriendInvite, user_friends
+    from app.schemas import BlockUserCreate
+
+    async with sessions.begin() as db:
+        db.add(FriendInvite(sender_id=2, receiver_id=1))
+
+    async def accept(db):
+        try:
+            await accept_friend_invite(1, "1", db)
+        except HTTPException as exc:
+            assert exc.status_code == 404
+
+    async def block(db):
+        await block_user(BlockUserCreate(blocked_user_id=2), "1", db)
+
+    await asyncio.wait_for(competing_writes(sessions, block, accept), timeout=10)
+    async with sessions() as db:
+        assert not (await db.execute(select(user_friends))).all()
+        assert not await db.scalar(select(FriendInvite.id).where(FriendInvite.status == "pending"))

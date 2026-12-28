@@ -123,6 +123,33 @@ struct InvitationTests {
     }
   }
 
+  @Test func recheckAfterBlockDropsDeniedHostOnlyAndNeverJoins() async {
+    var rechecking = false
+    var offline = true
+    let state = Invitation(now: { start - 30 }) { path, body in
+      #expect(path == "preview")
+      let first = body == self.keys[0].fields
+      if rechecking && first { throw AuthError.serverError(403) }
+      if rechecking && offline { throw AuthError.serverError(503) }
+      return try preview(first ? 12 : 13)
+    }
+    state.accountChanged(from: nil, to: 2)
+    for key in keys {
+      state.receive(key, signedIn: true)
+      await state.load()
+      state.close()
+    }
+    #expect(state.previews.count == 2)
+    rechecking = true
+    await state.recheckAccess()
+    #expect(state.previews.map(\.id) == [13])
+    #expect(!state.presenting && state.credential == nil && state.destination == nil)
+    offline = false
+    state.reopen(id: 13)
+    await state.load()
+    #expect(state.preview?.id == 13)
+  }
+
   @Test func samePlanHasOneEntryAndOneExplicitJoin() async {
     var joins = 0
     var state: Invitation!

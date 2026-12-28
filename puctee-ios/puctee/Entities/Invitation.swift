@@ -39,6 +39,7 @@ final class Invitation: ObservableObject {
 
   enum Failure { case network, restricted, expired, invalid }
   private struct Entry {
+    let revision = UUID()
     let preview: PreviewDetails
     let credential: Credential
   }
@@ -164,6 +165,34 @@ final class Invitation: ObservableObject {
     if let credential { retained = retained.filter { $0.value.credential != credential } }
   }
 
+  private func read(_ key: Credential, expected: Int?) async throws -> PreviewDetails {
+    let data = try await post("preview", key.fields)
+    let details = try SnakeCaseJSONDecoder().decode(PreviewDetails.self, from: data)
+    guard details.id > 0, expected == nil || expected == details.id else { throw AuthError.serverError(422) }
+    guard details.startTime > now() else { throw AuthError.serverError(410) }
+    return details
+  }
+
+  /// A preview has a display name, not the host's account ID. Recheck
+  /// permissions without opening the sheet or discarding unrelated invites.
+  func recheckAccess() async {
+    guard let owner else { return }
+    for (id, entry) in retained {
+      guard owner == self.owner, !Task.isCancelled else { return }
+      guard retained[id]?.revision == entry.revision else { continue }
+      do {
+        let details = try await read(entry.credential, expected: id)
+        guard retained[id]?.revision == entry.revision, !Task.isCancelled else { continue }
+        retained[id] = Entry(preview: details, credential: entry.credential)
+      } catch {
+        guard retained[id]?.revision == entry.revision, !Task.isCancelled,
+              let reason = rejection(error) else { continue }
+        retained[id] = nil
+        if expected == id && !joining { reject(reason) }
+      }
+    }
+  }
+
   /// Every reopen revalidates the original credential before rendering details.
   func load() async {
     guard owner != nil, presenting, !loading, !joining, preview == nil, let credential else { return }
@@ -172,13 +201,8 @@ final class Invitation: ObservableObject {
     failure = nil
     defer { if session == presentationID { loading = false } }
     do {
-      let data = try await post("preview", credential.fields)
+      let details = try await read(credential, expected: expected)
       guard session == presentationID, !Task.isCancelled else { return }
-      let details = try SnakeCaseJSONDecoder().decode(PreviewDetails.self, from: data)
-      guard details.id > 0, expected == nil || expected == details.id else {
-        return reject(.invalid)
-      }
-      guard details.startTime > now() else { return reject(.expired) }
       expected = details.id
       retained[details.id] = Entry(preview: details, credential: credential)
       preview = details
@@ -213,11 +237,16 @@ final class Invitation: ObservableObject {
   }
 
   private func handle(_ error: Error) {
+    if let reason = rejection(error) { reject(reason) }
+    else { failure = .network }
+  }
+
+  private func rejection(_ error: Error) -> Failure? {
     switch error {
-    case AuthError.serverError(403): reject(.restricted)
-    case AuthError.serverError(404), AuthError.serverError(422): reject(.invalid)
-    case AuthError.serverError(410): reject(.expired)
-    default: failure = .network
+    case AuthError.serverError(403): .restricted
+    case AuthError.serverError(404), AuthError.serverError(422): .invalid
+    case AuthError.serverError(410): .expired
+    default: nil
     }
   }
 

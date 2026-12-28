@@ -5,13 +5,7 @@ struct FriendService {
 
   private func request(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
     guard let url = URL(string: Env.API.baseURL + "friends/" + path) else { throw AuthError.badURL }
-    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-    request.httpMethod = method
-    if let body {
-      request.httpBody = body
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    }
-    return try await APIClient.shared.request(for: request).0
+    return try await APIClient.shared.request(url: url, method: method, json: body).0
   }
 
   func fetchFriends() async throws -> [User] {

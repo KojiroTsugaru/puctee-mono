@@ -126,18 +126,14 @@ async def accept_friend_invite(
     current_user: str = Depends(get_current_username),
     db: AsyncSession = Depends(get_db)
 ):
-    # Get current user with friends relationship loaded
-    result = await db.execute(
-        select(User)
-        .options(selectinload(User.friends))
-        .where(User.username == current_user)
-    )
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+    user = await get_current_user(current_user, db)
+    # A block takes both user rows before removing pending invitations.
+    # Take the same locks before the invite row, then re-check visibility.
+    peer = await db.scalar(select(FriendInviteModel.sender_id).where(
+        FriendInviteModel.id == invite_id, FriendInviteModel.receiver_id == user.id))
+    if peer is None:
+        raise HTTPException(404, "Friend invite not found")
+    await db.execute(select(User.id).where(User.id.in_([user.id, peer])).order_by(User.id).with_for_update())
 
     # Get the invite
     invite_result = await db.execute(
@@ -155,27 +151,11 @@ async def accept_friend_invite(
             detail="Friend invite not found"
         )
 
-    # Get sender with friends relationship loaded
-    sender_result = await db.execute(
-        select(User)
-        .options(selectinload(User.friends))
-        .where(User.id == invite.sender_id)
-    )
-    sender = sender_result.scalar_one_or_none()
-    if not sender:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Sender not found"
-        )
-
-    # Update invite status
     invite.status = "accepted"
-    
-    # Add friendship (bidirectional)
-    if sender not in user.friends:
-        user.friends.append(sender)
-    if user not in sender.friends:
-        sender.friends.append(user)
+    for source, target in ((user.id, peer), (peer, user.id)):
+        if not await db.scalar(select(user_friends.c.user_id).where(
+                user_friends.c.user_id == source, user_friends.c.friend_id == target)):
+            await db.execute(user_friends.insert().values(user_id=source, friend_id=target))
 
     await db.commit()
     

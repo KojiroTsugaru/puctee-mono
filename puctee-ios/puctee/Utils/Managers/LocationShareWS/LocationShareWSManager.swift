@@ -27,6 +27,7 @@ final class LocationShareWSManager {
   private let send: Send
   private weak var account: AccountManager?
   private var background = false
+  private var hiddenPeers = Set<Int>()
 
   @ObservationIgnored private var authorization: AnyCancellable?
   @ObservationIgnored private var reader: Task<Void, Never>?
@@ -60,6 +61,15 @@ final class LocationShareWSManager {
   var canShare: Bool {
     available && connection == .live && (permission == .authorizedAlways ||
       (permission == .authorizedWhenInUse && !background))
+  }
+
+  func blockChanged(peer: Int, blocked: Bool) {
+    if blocked {
+      hiddenPeers.insert(peer)
+      locations[peer] = nil
+    } else {
+      hiddenPeers.remove(peer)
+    }
   }
 
   func updateMembers(_ members: [User]) {
@@ -127,7 +137,7 @@ final class LocationShareWSManager {
     guard available else { return }
     connection = .live
     let date = now()
-    let ids = Set(participants.map(\.id))
+    let ids = Set(participants.map(\.id)).subtracting(hiddenPeers)
     locations = Self.markers(rows, plan: planId, viewer: userId, now: date).filter { ids.contains($0.key) }
     expiry?.cancel()
     if let next = locations.values.compactMap(\.expiresAt).min() {

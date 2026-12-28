@@ -25,6 +25,7 @@ from app.api.routers.plans.penalty import penalty_requests
 from app.db.base import Base
 from app.models import Plan, UserTrustStats
 from app.core.auth import get_current_username, oauth2_scheme
+from app.core.storage import compress_image
 from app.services.arrival.missed_arrival_worker import sweep
 from app.db.session import get_db
 
@@ -39,9 +40,16 @@ async def lifespan(app):
             # actual image decoder and compression before replacing storage.
             key = secrets.token_hex(16)
             images[key] = image_data
-            return f"http://127.0.0.1:18765/fixture/proof-images/{key}"
+            return f"http://127.0.0.1:18765/fixture/images/{key}"
 
-        app.state.proof_images = images
+        async def store_portrait(file, user_id):
+            key = secrets.token_hex(16)
+            images[key] = await compress_image(file)
+            return f"http://127.0.0.1:18765/fixture/images/{key}"
+
+        app.state.images = images
+        original_portrait = users.store_profile_image
+        users.store_profile_image = store_portrait
         original_upload = penalty_requests.upload_proof_image
         penalty_requests.upload_proof_image = store_proof
         db = create_async_engine(f"sqlite+aiosqlite:///{directory}/fixture.db")
@@ -64,6 +72,10 @@ async def lifespan(app):
             if counts is not None and request.url.path in counts:
                 counts[request.url.path] += 1
             key = (username, request.url.path)
+            scoped = (username, request.method, request.url.path)
+            if scoped in fail_once:
+                fail_once.remove(scoped)
+                raise HTTPException(503, "Fixture unavailable")
             if key in fail_once:
                 fail_once.remove(key)
                 raise HTTPException(503, "Fixture unavailable")
@@ -80,6 +92,7 @@ async def lifespan(app):
             app.state.first_fixture = await create_fixture()
             yield
         finally:
+            users.store_profile_image = original_portrait
             penalty_requests.upload_proof_image = original_upload
             await db.dispose()
 
@@ -150,12 +163,23 @@ async def fail_request_action(request_id: int, action: str):
     return {"scheduled": True}
 
 
-@app.get("/fixture/proof-images/{key}")
-async def proof_image(key: str):
-    if key not in app.state.proof_images:
+@app.get("/fixture/images/{key}")
+async def fixture_image(key: str):
+    if key not in app.state.images:
         raise HTTPException(404)
-    return Response(app.state.proof_images[key], media_type="image/jpeg",
+    return Response(app.state.images[key], media_type="image/jpeg",
                     headers={"Cache-Control": "private, no-store"})
+
+
+@app.post("/fixture/fail-account/{action}")
+@app.post("/fixture/fail-account/{action}/{peer_id}")
+async def fail_account_action(action: str, peer_id: int = 0, username=Depends(get_current_username)):
+    paths = {"delete": ("DELETE", "/api/users/me"), "logout": ("POST", "/api/auth/logout"),
+             "report": ("POST", "/api/moderation/reports"), "block": ("POST", "/api/moderation/block"),
+             "unblock": ("DELETE", f"/api/moderation/block/{peer_id}"),
+             "photo": ("POST", "/api/users/profile-image")}
+    fail_once.add((username, *paths[action]))
+    return {"scheduled": True}
 
 
 @app.get("/fixture/member")

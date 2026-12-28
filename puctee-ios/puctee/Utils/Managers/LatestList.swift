@@ -32,6 +32,15 @@ import Observation
     failed = false
   }
 
+  /// A local removal supersedes an older read. It cannot turn a failed
+  /// or incomplete read into a successful, empty snapshot.
+  func removeAll(where matches: (Element) -> Bool) {
+    revision += 1
+    rows.removeAll(where: matches)
+    if loading && !loaded { failed = true }
+    loading = false
+  }
+
   func reset() {
     replace([])
     loaded = false

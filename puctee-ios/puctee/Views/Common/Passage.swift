@@ -210,3 +210,25 @@ struct PassageListRow: View {
     .padding(.horizontal, 20)
   }
 }
+
+struct PassageSheetHeader: View {
+  let title: Text
+  let closeID: String
+  let close: () -> Void
+
+  var body: some View {
+    HStack {
+      title.font(.title3.bold()).accessibilityAddTraits(.isHeader)
+      Spacer()
+      Button(action: close) {
+        Image(systemName: "xmark").frame(width: 48, height: 48)
+          .background(Color.passageTrack, in: Circle())
+      }
+      .accessibilityLabel("Close")
+      .accessibilityIdentifier(closeID)
+    }
+    .foregroundStyle(Color.passageInk)
+    .padding(.horizontal, 20)
+    .padding(.top, 18)
+  }
+}

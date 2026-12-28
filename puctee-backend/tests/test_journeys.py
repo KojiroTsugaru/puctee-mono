@@ -390,13 +390,22 @@ async def test_G02_G04_G06_G07(client, pair):
     assert not await call(client, a, "GET", PLANS + "/arrival-reminders")
 
 
-async def test_A09_host_deletes_account(client, pair, monkeypatch):
-    (a, _), (b, _) = pair
+async def test_A09_host_deletes_account(client, pair, registered, monkeypatch):
+    (a, aid), (b, bid) = pair
+    c = bearer(registered)
+    invite = await call(client, a, "POST", FRIENDS, json={"receiver_id": bid})
+    await call(client, b, "POST", f"{FRIENDS}/{invite['id']}/accept")
+    await call(client, c, "POST", FRIENDS, json={"receiver_id": aid})
     path = await meetup(client, pair, monkeypatch)
     await call(client, a, "DELETE", "/api/users/me")
     await call(client, {}, "POST", "/api/auth/login/email", 401, data={
         "email": "alex@example.com", "password": "Testpass1"})
-    await call(client, b, "GET", "/api/users/me")
+    await call(client, a, "GET", "/api/users/me", 401)
+    for survivor in (b, c):
+        await call(client, survivor, "GET", "/api/users/me")
+        assert await call(client, survivor, "GET", "/api/friends/list") == []
+        assert await call(client, survivor, "GET", FRIENDS + "/sent") == []
+        assert await call(client, survivor, "GET", FRIENDS + "/received") == []
     await call(client, b, "GET", path, 404)
     await call(client, b, "POST", path + "/arrival", 404)
     assert await call(client, b, "GET", PLANS + "/arrival-reminders") == []
@@ -1049,3 +1058,109 @@ async def test_N01_N02_push_payloads_are_scoped_and_private(client, pair, monkey
     await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
     await call(client, a, "POST", FRIENDS, 403, json={"receiver_id": bid})
     assert transport.send_notification.await_count == 2
+
+
+@pytest.mark.parametrize("reason", ["spam", "harassment", "inappropriate", "hate_speech", "violence", "other"])
+async def test_M01_profile_target_identity_and_private_history(client, pair, registered, reason):
+    (a, aid), (b, bid) = pair
+    c = bearer(registered)
+    cid = (await call(client, c, "GET", "/api/users/me"))["id"]
+    path = "/api/moderation/reports"
+    payload = dict(content_type="user_profile", reason=reason)
+    await call(client, a, "POST", path, 400, json=payload | dict(reported_user_id=aid))
+    await call(client, a, "POST", path, 404, json=payload | dict(content_id=999999))
+    first = await call(client, a, "POST", path, 201, json=payload | dict(reported_user_id=bid))
+    second = await call(client, a, "POST", path, 201, json=payload | dict(reported_user_id=cid,
+                                                                        description="Details"))
+    assert first["reported_user_id"] == first["content_id"] == bid and first["description"] is None
+    assert second["content_id"] == cid and second["description"] == "Details"
+    await call(client, a, "POST", path, 400, json=payload | dict(content_id=bid))
+    for actor, expected in ((a, [bid, cid]), (b, []), (c, [])):
+        history = await client.get(path + "/my-reports", headers=actor)
+        assert history.status_code == 200 and history.headers.get("cache-control") == "private, no-store"
+        assert sorted(row["reported_user_id"] for row in history.json()) == sorted(expected)
+        assert all(row["reason"] == reason and datetime.fromisoformat(row["created_at"]).tzinfo
+                   for row in history.json())
+
+
+async def test_M02_actions_when_profile_unavailable(client, pair):
+    (a, aid), (b, bid) = pair
+    base = "/api/moderation"
+    for actor, identity in ((a, 999999), (b, 999999)):
+        await call(client, actor, "GET", f"{base}/is-blocked/{identity}", 404)
+        await call(client, actor, "POST", f"{base}/block", 404, json={"blocked_user_id": identity})
+    await call(client, a, "POST", f"{base}/block", 201, json={"blocked_user_id": bid})
+    for actor, peer, mine in ((a, bid, True), (b, aid, False)):
+        response = await client.get(f"{base}/is-blocked/{peer}", headers=actor)
+        assert response.headers.get("cache-control") == "private, no-store"
+        assert response.json() == dict(user_id=peer, is_blocked=mine, interaction_allowed=False)
+    await call(client, a, "DELETE", f"{base}/block/{bid}", 204)
+    assert (await call(client, b, "GET", f"{base}/is-blocked/{aid}"))["interaction_allowed"]
+    assert await call(client, b, "GET", "/api/friends/list") == []
+
+
+async def test_M01_unavailable_and_forged_content_owners(client, pair, pending, registered):
+    (a, aid), (b, bid) = pair
+    path, rid = pending
+    route = "/api/moderation/reports"
+    for kind, content_id in (("plan", int(path.split("/")[-1])), ("penalty_request", rid)):
+        report = dict(content_type=kind, content_id=content_id, reported_user_id=aid, reason="violence")
+        await call(client, bearer(registered), "POST", route, 404, json=report)
+        await call(client, a, "POST", route, 404, json=report | {"content_id": 999999})
+    reported = await call(client, a, "POST", route, 201, json=report)
+    assert reported["reported_user_id"] == bid
+    await call(client, b, "POST", "/api/moderation/block", 201, json={"blocked_user_id": aid})
+    await call(client, a, "POST", route, 404, json=report)
+
+
+async def test_A10_profile_upload_is_owned_and_retriable(client, pair, monkeypatch):
+    from io import BytesIO
+    from fastapi import HTTPException
+    from PIL import Image
+    from app.api.routers import users
+    from app.core.storage import compress_image
+
+    (a, aid), (b, bid) = pair
+    url = "https://example.org/photos/updated.jpg"
+    calls = []
+
+    async def upload(file, user_id):
+        assert (await compress_image(file)).startswith(b"\xff\xd8")
+        calls.append(user_id)
+        if len(calls) == 1:
+            raise HTTPException(503, "Storage unavailable")
+        return url
+
+    monkeypatch.setattr(users, "store_profile_image", upload)
+    image = BytesIO()
+    Image.new("RGB", (40, 30), "orange").save(image, "PNG")
+    path = "/api/users/profile-image"
+    for expected in (503, 200):
+        result = await call(client, a, "POST", path, expected,
+                            data={"user_id": str(bid)}, files={"file": ("sample.png", image.getvalue(), "image/png")})
+        current = await call(client, a, "GET", "/api/users/me")
+        other = await call(client, b, "GET", "/api/users/me")
+        assert other["profile_image_url"] is None
+        if expected == 503:
+            assert current["profile_image_url"] is None
+        else:
+            assert current["profile_image_url"] == result["url"] == url
+    assert calls == [aid, aid]
+
+
+async def test_M03_filtered_text_then_edit_shared_meetup(client, pair):
+    (a, _), (b, _) = pair
+    path, _ = await share(client, pair)
+    invite = await call(client, a, "PUT", path + "/share", json={"friends_only": False})
+    await call(client, b, "POST", path + "/join", json={"code": invite["code"]})
+    data = dict(title="  Lunch break  ", start_time=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),
+                location=dict(name="West doors", latitude=0, longitude=0), penalty=dict(content=" Coffee  "))
+    for fields in (dict(title="shit"), dict(penalty={"content": "shit"})):
+        await call(client, a, "PUT", path, 422, json=data | fields)
+    assert (await call(client, b, "GET", path))["title"] == "Lunch"
+    await call(client, a, "PUT", "/api/users/me", json={"display_name": " Alex A "})
+    await call(client, a, "PUT", path, json=data)
+    for actor in (a, b):
+        saved = await call(client, actor, "GET", path)
+        assert saved["title"] == "Lunch break" and saved["penalties"][0]["content"] == "Coffee"
+        assert any(peer["display_name"] == "Alex A" for peer in saved["participants"])

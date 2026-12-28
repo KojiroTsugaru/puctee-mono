@@ -12,7 +12,7 @@ struct HomeView: View {
   @State private var selectedTab = HomePlanListTabView.ListTab.upcoming
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var showProfile = false
+  @State private var accountDestination: HomeSideBarMenu.Destination?
   @State private var showSidebar = false
   @State private var pendingCreation: Plan?
   @State private var createdID: Int?
@@ -23,7 +23,6 @@ struct HomeView: View {
   @Environment(\.friendManager) private var friendManager
   @Environment(\.trustStatsManager) private var trustStatsManager
   @Environment(\.accountManager) private var accountManager
-  @Environment(\.colorScheme) private var colorScheme
   
   // load data automatically only when homeview appears for the first time
   @State private var didAutoLoadOnAppear = false
@@ -48,24 +47,17 @@ struct HomeView: View {
         .accessibilityHidden(showSidebar)
 
         if showSidebar {
-          Color.black.opacity(0.4)
-            .ignoresSafeArea()
-            .onTapGesture {
-              withAnimation(.easeInOut) {
-                showSidebar = false
-              }
+          Color.black.opacity(0.32).ignoresSafeArea()
+            .onTapGesture { closeSidebar() }.accessibilityHidden(true)
+          GeometryReader { geometry in
+            HomeSideBarMenu(close: closeSidebar) { destination in
+              showSidebar = false
+              accountDestination = destination
             }
+            .frame(width: min(310, geometry.size.width - 36))
+            .transition(reduceMotion ? .identity : .move(edge: .leading))
+          }
         }
-        
-        HomeSideBarMenu {
-          showSidebar = false
-          showProfile = true
-        }
-          .frame(width: UIScreen.main.bounds.width * 0.6)
-          .background(colorScheme == .dark ? Color.black : Color.white)
-          .offset(x: showSidebar ? -UIScreen.main.bounds.width * 0.4 : -UIScreen.main.bounds.width)
-          .animation(reduceMotion ? nil : .easeInOut, value: showSidebar)
-          .accessibilityHidden(!showSidebar)
       }
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
@@ -76,11 +68,16 @@ struct HomeView: View {
       .navigationDestination(item: $createdID) { id in
         PlanDetailView(id: id, confirmCreation: true)
       }
-      .navigationDestination(isPresented: $showProfile) {
-        UserProfileView(userProfileType: .me {
-          selectedTab = .past
-          showProfile = false
-        })
+      .navigationDestination(item: $accountDestination) { destination in
+        switch destination {
+        case .profile:
+          UserProfileView(userProfileType: .me {
+            selectedTab = .past
+            accountDestination = nil
+          })
+        case .settings: SettingView()
+        case .search: FriendSearchView()
+        }
       }
       .task {
         guard !didAutoLoadOnAppear else { return }
@@ -102,8 +99,12 @@ struct HomeView: View {
     }
   }
 
+  private func closeSidebar() {
+    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { showSidebar = false }
+  }
+
   private var header: some View {
-    HomeHeader(showSidebar: $showSidebar) { showProfile = true }
+    HomeHeader(showSidebar: $showSidebar) { accountDestination = .profile }
   }
 
   private var dock: some View {

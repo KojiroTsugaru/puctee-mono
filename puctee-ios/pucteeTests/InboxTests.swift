@@ -258,6 +258,9 @@ extension InboxTests {
       return [invite]
     }
     let notifications = NotificationManager(links: DeepLinkHandler())
+    var presentations = 0
+    let observation = notifications.$showInbox.sink { if $0 { presentations += 1 } }
+    defer { observation.cancel() }
     let content = UNMutableNotificationContent()
     content.categoryIdentifier = NotificationCategory.friendInvite
     content.userInfo = ["recipient_id": 7, "invite_id": 2]
@@ -270,8 +273,14 @@ extension InboxTests {
     notifications.showInbox = false
     content.userInfo = ["recipient_id": 7, "invite_id": 9]
     #expect(notifications.handleRemote(content, tapped: true))
-    try await Task.sleep(for: .milliseconds(100))
+    try await eventually { reads == 2 && !friends.received.loading }
     #expect(!notifications.showInbox)
+    #expect(presentations == 1)
+    // A subsequent, explicit tap on the still-active request can reopen it.
+    content.userInfo = ["recipient_id": 7, "invite_id": 2]
+    #expect(notifications.handleRemote(content, tapped: true))
+    try await eventually { notifications.showInbox && reads == 3 }
+    #expect(presentations == 2)
     friends.invalidate()
     notifications.accountChanged(6, friends: FriendManager())
     #expect(!notifications.handleRemote(content, tapped: true))

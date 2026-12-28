@@ -4,7 +4,7 @@ enum UserProfileType {
   case me(openPast: () -> Void)
   case other(user: User)
 
-  func user(in account: AccountManager) -> User? {
+  @MainActor func user(in account: AccountManager) -> User? {
     if case .other(let user) = self { return user }
     return account.currentUser
   }
@@ -22,20 +22,22 @@ struct UserProfileView: View {
   @Environment(\.trustStatsManager) private var trust
   @Environment(\.planManager) private var plans
   @Environment(\.dynamicTypeSize) private var typeSize
-  @State private var photoPicker = false
+  @Environment(\.scenePhase) private var phase
+  @State private var safety = ProfileSafety()
   private var inbox = InboxSummary()
 
   var body: some View {
     ScrollView {
       if let user = userProfileType.user(in: account), account.currentUser != nil {
         VStack(alignment: .leading, spacing: 22) {
-          identity(user)
+          if safety.access != .missing { identity(user) }
           switch userProfileType {
           case .me(let openPast):
             UserProfileTrustStatsView()
             ownerLinks(openPast)
-          case .other:
-            friendship(user)
+          case .other where user.id != account.currentUser?.id:
+            contact(user)
+          case .other: EmptyView()
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -44,8 +46,10 @@ struct UserProfileView: View {
           if userProfileType.isOwner {
             await trust.fetchTrustStats(for: account)
             if !friends.contacts.loaded { await friends.fetchFriends() }
-          } else {
+          } else if user.id != account.currentUser?.id {
+            async let status: Void = safety.load(user, account: account)
             await friends.loadRelationships()
+            await status
           }
         }
       }
@@ -55,8 +59,47 @@ struct UserProfileView: View {
     .navigationTitle(userProfileType.isOwner ? "My profile" : "Profile")
     .navigationBarTitleDisplayMode(.inline)
     .toolbarBackground(Color.passageCanvas, for: .navigationBar)
-    .sheet(isPresented: $photoPicker) {
-      HomeSideBarProfileIconPicker(isShowingPhotoPicker: $photoPicker)
+    .toolbar {
+      if case .other(let peer) = userProfileType, peer.id != account.currentUser?.id, safety.access != .missing {
+        ToolbarItem(placement: .topBarTrailing) { UserActionMenu(user: peer, safety: safety) }
+      }
+    }
+    .onChange(of: phase) { _, value in
+      if value == .active, case .other(let user) = userProfileType, friends.changingBlock == nil {
+        Task { await safety.load(user, account: account) }
+      }
+    }
+    .alert(safety.failure ?? "", isPresented: Binding(
+      get: { safety.failure != nil }, set: { if !$0 { safety.failure = nil } }
+    )) {
+      Button("OK", role: .cancel) {}
+    } message: { Text("Check your connection and try again.") }
+  }
+
+  @ViewBuilder private func contact(_ user: User) -> some View {
+    if friends.changingBlock == user.id {
+      ProgressView().frame(maxWidth: .infinity)
+    } else {
+      switch safety.access {
+      case .loading:
+        ProgressView().frame(maxWidth: .infinity)
+      case .blocked:
+        Text("You blocked this person.").foregroundStyle(Color.passageSecondary)
+        Button("Unblock") {
+          safety.change(user, block: false, account: account, friends: friends, plans: plans)
+        }
+        .buttonStyle(PassageButtonStyle(.secondary))
+        .accessibilityIdentifier("profile.unblock")
+      case .restricted, .missing:
+        Text("Profile unavailable").foregroundStyle(Color.passageSecondary)
+          .accessibilityIdentifier("profile.unavailable")
+      case .retry:
+        Button("Retry loading profile") { Task { await safety.load(user, account: account) } }
+          .buttonStyle(PassageButtonStyle(.secondary))
+          .accessibilityIdentifier("profile.retry")
+      case .available:
+        friendship(user)
+      }
     }
   }
 
@@ -65,18 +108,7 @@ struct UserProfileView: View {
                                               : AnyLayout(HStackLayout(spacing: 18))
     return layout {
       if userProfileType.isOwner {
-        Button { photoPicker = true } label: {
-          ProfilePortrait(user: user, size: 88)
-            .overlay(alignment: .bottomTrailing) {
-              Image(systemName: "plus")
-                .font(.caption.bold()).foregroundStyle(Color.passageOnAccent)
-                .frame(width: 26, height: 26)
-                .background(Color(.accent), in: Circle())
-                .overlay(Circle().stroke(Color.passageTicket, lineWidth: 2))
-            }
-        }
-        .accessibilityLabel("Change photo")
-        .accessibilityIdentifier("profile.photo")
+        AccountPhotoButton(user: user, size: 88, identifier: "profile.photo")
       } else {
         ProfilePortrait(user: user, size: 88)
       }

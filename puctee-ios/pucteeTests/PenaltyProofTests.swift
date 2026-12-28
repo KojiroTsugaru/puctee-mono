@@ -83,6 +83,23 @@ extension PenaltyProofTests {
     #expect(draft.sent == result && draft.error == nil && !draft.canSubmit)
   }
 
+  @Test func filteredCommentKeepsTheDraftAndAcceptsACorrection() async {
+    let account = AccountManager()
+    account.currentUser = member(2)
+    let draft = ProofDraft()
+    draft.comment = "Filtered text"
+    let rejected = await draft.submit(plan: plan(), account: account) { _, _, _ in
+      throw AuthError.serverError(400)
+    }
+    #expect(rejected == nil && draft.error != nil && draft.comment == "Filtered text" && draft.canSubmit)
+    draft.comment = "Coffee"
+    let result = await draft.submit(plan: plan(), account: account) { _, body, _ in
+      #expect(body.comment == "Coffee")
+      return proof()
+    }
+    #expect(result?.comment == "Coffee" && draft.error == nil && !draft.canSubmit)
+  }
+
   @Test func cancelAndSwitchCannotRestoreAnOldPhotoOrSubmission() async {
     let draft = ProofDraft()
     let account = AccountManager()

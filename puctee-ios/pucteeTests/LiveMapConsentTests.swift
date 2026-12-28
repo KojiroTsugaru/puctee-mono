@@ -134,6 +134,27 @@ private final class LiveFixes: CLLocationManager {
     #expect(source.starts == 0 && source.samples == 0 && source.requests == 0 && source.stops == 0)
   }
 
+  @Test func blockedPeerDisappearsBeforeNextSnapshotWithoutRemovingMembership() throws {
+    let account = signedIn()
+    let coordinator = LocationShareWSCoordinator(accountManager: account, now: { self.start - 30 })
+    coordinator.updatePlans([plan(start, members: [viewer, peer, other])])
+    let manager = try #require(coordinator.getWebsocket(planId: 3))
+    let snapshot = [marker(peer, expiry: start), marker(other, expiry: start)]
+    manager.receive(snapshot)
+    #expect(manager.locations.count == 2)
+    coordinator.blockChanged(peer: peer.id, blocked: true)
+    #expect(manager.locations[peer.id] == nil && manager.locations[other.id] != nil)
+    manager.receive(snapshot)
+    #expect(manager.locations[peer.id] == nil && manager.participants.count == 3)
+    coordinator.blockChanged(peer: peer.id, blocked: false)
+    #expect(manager.locations[peer.id] == nil)
+    manager.receive(snapshot)
+    #expect(manager.locations.count == 2)
+    account.currentUser = other
+    coordinator.updatePlans([])
+    #expect(manager.connection == .closed && manager.locations.isEmpty && !manager.isSharing)
+  }
+
   @Test func deniedOrRestrictedCannotTurnOnAfterASettingsChange() {
     for status in [CLAuthorizationStatus.denied, .restricted] {
       let account = signedIn()

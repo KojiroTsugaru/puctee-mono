@@ -433,6 +433,7 @@ final class SignedInJourneys: XCTestCase {
         let action = app.buttons[host ? "plan.delete" : "plan.leave"]
         try requireVisible(action)
         XCTAssertTrue(app.buttons["plan.report"].exists)
+        XCTAssertEqual(app.buttons["plan.report"].isEnabled, !host)
         XCTAssertFalse(app.buttons[host ? "plan.leave" : "plan.delete"].exists)
         action.tap()
         let confirm = app.alerts.buttons[cancel ? "Cancel" : host ? "Delete plan" : "Leave plan"]
@@ -1141,6 +1142,14 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    private func cancelPhotoPicker(_ app: XCUIApplication) throws {
+        let cancel = app.navigationBars["Photos"].buttons["Cancel"]
+        try tapReachable(cancel, in: app)
+        // XCTest can see the underlying form while the system sheet is still on screen.
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+    }
+
+    @MainActor
     func testProofRetryAndAutomaticCompletionAfterLastBlock() async throws {
         try await waitForServer()
         let seed = try await get("fixture/member")
@@ -1172,16 +1181,22 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertGreaterThanOrEqual(photo.frame.height, 44)
         let close = app.buttons["penalty.close"]
         let headerY = close.frame.minY
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
         capture(app, "proof-form")
         try tapReachable(comment, in: app)
         let draft = "Coffee delivered"
         comment.typeText(draft)
         let finish = app.buttons["penalty.keyboardDone"]
-        if finish.exists { finish.tap() }
+        try requireVisible(finish)
+        XCTAssertGreaterThanOrEqual(finish.frame.height, 44)
+        // Keep the whole three-line field, including its 14 pt inset,
+        // visible above the Done action when the keyboard appears.
+        XCTAssertLessThanOrEqual(comment.frame.maxY + 14, finish.frame.minY)
+        capture(app, "proof-keyboard")
+        try tapReachable(finish, in: app)
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 5))
         try tapReachable(photo, in: app)
-        let cancelChoice = app.navigationBars.buttons["Cancel"]
-        try requireVisible(cancelChoice)
-        cancelChoice.tap()
+        try cancelPhotoPicker(app)
         try requireVisible(comment)
         XCTAssertEqual(comment.value as? String, draft)
         let submit = app.buttons["penalty.submit"]
@@ -1702,6 +1717,418 @@ final class SignedInJourneys: XCTestCase {
         try tapReachable(bell, in: app)
         try requireVisible(app.staticTexts["inbox.empty"])
         XCTAssertFalse(later.exists || early.exists)
+    }
+
+    @MainActor
+    private func accountMenu(_ app: XCUIApplication) throws {
+        try tapReachable(app.buttons["home.account"], in: app)
+        try requireVisible(app.buttons["account.close"])
+        for name in ["close", "photo", "profile", "search", "settings"] {
+            let control = app.buttons["account." + name]
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+        }
+        XCTAssertFalse(app.buttons["plans.create"].isHittable)
+    }
+
+    @MainActor
+    func testAccountPhotoCancelAndDeleteRecovery() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/profile")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let guest = fixture["guest"]
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try accountMenu(app)
+        capture(app, "drawer")
+        try tapReachable(app.buttons["account.photo"], in: app)
+        let save = app.buttons["photo.save"]
+        try requireVisible(save)
+        XCTAssertFalse(save.isEnabled)
+        capture(app, "drawer-photo")
+        try tapReachable(app.buttons["photo.choose"], in: app)
+        try cancelPhotoPicker(app)
+        try requireVisible(save)
+        XCTAssertFalse(save.isEnabled)
+        try tapReachable(app.buttons["photo.close"], in: app)
+        try tapReachable(app.buttons["account.close"], in: app)
+        try tapReachable(app.buttons["home.summary"], in: app)
+        try requireVisible(app.buttons["profile.photo"])
+        XCTAssertFalse(app.buttons["user.menu"].exists)
+        try tapReachable(app.buttons["profile.photo"], in: app)
+        try tapReachable(app.buttons["photo.close"], in: app)
+        try tapReachable(app.buttons["profile.settings"], in: app)
+        let remove = app.buttons["settings.delete"]
+        try requireVisible(remove)
+        try requireVisible(app.descendants(matching: .any)["settings.version"])
+        capture(app, "settings")
+        try tapReachable(remove, in: app)
+        try tapReachable(app.sheets.buttons["Cancel"], in: app)
+        let before = try await get("api/users/me", as: guest) as? [String: Any]
+        XCTAssertEqual(before?["display_name"] as? String, "blair")
+        XCTAssertNil(before?["profile_image_url"] as? String)
+        try await mutate("fixture/fail-account/delete", as: guest)
+        try tapReachable(remove, in: app)
+        try tapReachable(app.sheets.buttons["Delete"], in: app)
+        try requireVisible(app.alerts["Deletion error"])
+        capture(app, "delete-error")
+        app.alerts.buttons["OK"].tap()
+        try tapReachable(remove, in: app)
+        try tapReachable(app.sheets.buttons["Delete"], in: app)
+        let welcome = app.buttons["auth.login"]
+        try requireVisible(welcome)
+        let friends = try await get("api/friends/list", as: fixture["host"]) as? [Any]
+        XCTAssertEqual(friends?.count, 0)
+        app.terminate()
+        app.launchJourney(fresh: false)
+        try requireVisible(welcome)
+        XCTAssertFalse(remove.exists || app.buttons["profile.photo"].exists)
+    }
+
+    @MainActor
+    private func sendReport(_ app: XCUIApplication, reason: String, repeatReport: Bool = false) throws {
+        let row = app.buttons["report.reason." + reason]
+        try tapReachable(row, in: app)
+        XCTAssertTrue(row.isSelected)
+        try tapReachable(app.buttons["report.submit"], in: app)
+        let alert = app.alerts[repeatReport ? "Already reported" : "Report submitted"]
+        try requireVisible(alert)
+        try tapReachable(alert.buttons["OK"], in: app)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testReportPlanAndProof() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let guest = fixture["guest"]
+        try await mutate("fixture/" + fixture["id"]! + "/expire")
+        let id = try await submitProof(fixture, image: false)
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try openPast(app, fixture: fixture)
+        try tapReachable(app.buttons["plan.options"], in: app)
+        try tapReachable(app.buttons["plan.report"], in: app)
+        try requireVisible(app.buttons["report.close"])
+        XCTAssertTrue(app.buttons["report.reason.inappropriate"].isSelected)
+        capture(app, "report-plan")
+        try tapReachable(app.buttons["report.close"], in: app)
+        let history = "api/moderation/reports/my-reports"
+        let before = try await get(history, as: guest) as? [Any]
+        XCTAssertEqual(before?.count, 0)
+        try tapReachable(app.buttons["plan.options"], in: app)
+        try tapReachable(app.buttons["plan.report"], in: app)
+        let details = app.descendants(matching: .any)["report.details"]
+        try tapReachable(details, in: app)
+        details.typeText("Incorrect details")
+        try tapReachable(app.buttons["report.keyboardDone"], in: app)
+        try await mutate("fixture/fail-account/report", as: guest)
+        try tapReachable(app.buttons["report.submit"], in: app)
+        try requireVisible(app.alerts["Report not sent"])
+        app.alerts.buttons["OK"].tap()
+        XCTAssertEqual(details.value as? String, "Incorrect details")
+        try sendReport(app, reason: "other")
+        try tapReachable(app.buttons["plan.options"], in: app)
+        try tapReachable(app.buttons["plan.report"], in: app)
+        try sendReport(app, reason: "spam", repeatReport: true)
+        try tapReachable(app.buttons["penalty.request.\(id)"], in: app)
+        try tapReachable(app.buttons["review.report"], in: app)
+        try requireVisible(app.buttons["report.submit"])
+        capture(app, "report-proof")
+        try sendReport(app, reason: "harassment")
+        try requireVisible(app.buttons["review.approve"])
+        let reports = try await get(history, as: guest) as? [[String: Any]]
+        XCTAssertEqual(reports?.count, 2)
+        let plan = reports?.first { $0["content_type"] as? String == "plan" }
+        XCTAssertEqual(plan?["reason"] as? String, "other")
+        XCTAssertEqual(plan?["description"] as? String, "Incorrect details")
+        XCTAssertEqual(plan?["reported_user_id"] as? Int, Int(fixture["hostId"]!))
+        let proof = reports?.first { $0["content_type"] as? String == "penalty_request" }
+        XCTAssertEqual(proof?["reason"] as? String, "harassment")
+        XCTAssertEqual(proof?["content_id"] as? Int, id)
+        let other = try await get(history, as: fixture["host"]) as? [Any]
+        XCTAssertEqual(other?.count, 0)
+    }
+
+    @MainActor
+    func testReportBlockAndUnblock() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        let guest = fixture["guest"]
+        try await mutate("api/friends/friend-invites", as: fixture["host"],
+                         body: ["receiver_id": try XCTUnwrap(Int(fixture["guestId"]!))])
+        try await mutate("fixture/" + fixture["id"]! + "/expire")
+        let id = try await submitProof(fixture, image: false)
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try assertCount(app, 2)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        let review = app.buttons["inbox.review.\(id)"]
+        try requireVisible(review)
+        let hostID = fixture["hostId"]!
+        try tapReachable(app.buttons["friend.profile." + hostID], in: app)
+        try requireVisible(app.buttons["friend.accept"])
+        assertNoPrivateProfileData(app)
+        XCTAssertFalse(app.buttons["profile.photo"].exists || app.buttons["profile.settings"].exists)
+        let options = app.buttons["user.menu"]
+        try tapReachable(options, in: app)
+        try requireVisible(app.buttons["user.report"])
+        capture(app, "profile-options")
+        try tapReachable(app.buttons["user.report"], in: app)
+        try sendReport(app, reason: "hate_speech")
+        let results = try await get("api/moderation/reports/my-reports", as: guest) as? [[String: Any]]
+        XCTAssertEqual(results?.first?["content_type"] as? String, "user_profile")
+        XCTAssertEqual(results?.first?["reported_user_id"] as? Int, Int(hostID))
+        func block(_ confirm: Bool) throws {
+            try tapReachable(options, in: app)
+            try tapReachable(app.buttons["user.block"], in: app)
+            try tapReachable(app.sheets.buttons[confirm ? "Block" : "Cancel"], in: app)
+        }
+        try block(false)
+        try requireVisible(app.buttons["friend.accept"])
+        try await mutate("fixture/fail-account/block", as: guest)
+        try block(true)
+        try requireVisible(app.alerts["Couldn’t block this person"])
+        app.alerts.buttons["OK"].tap()
+        try block(true)
+        try requireVisible(app.buttons["profile.unblock"])
+        XCTAssertFalse(app.buttons["friend.send"].exists || app.buttons["friend.accept"].exists)
+        assertNoPrivateProfileData(app)
+        capture(app, "profile-blocked")
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(app.staticTexts["inbox.empty"])
+        XCTAssertFalse(review.exists || app.buttons["friend.accept"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 0)
+        let status = try await get("api/plans/" + fixture["id"]! + "/me/penalty-status", as: fixture["host"])
+        XCTAssertEqual((status as? [String: Any])?["penalty_status"] as? String, "completed")
+        app.terminate()
+        app.launchJourney(fresh: false)
+        try accountMenu(app)
+        try tapReachable(app.buttons["account.settings"], in: app)
+        try tapReachable(app.buttons["settings.blocked"], in: app)
+        let unblock = app.buttons["blocked.unblock." + hostID]
+        try requireVisible(unblock)
+        assertNoPrivateProfileData(app)
+        capture(app, "blocked-people")
+        try await mutate("fixture/fail-account/unblock/" + hostID, as: guest)
+        try tapReachable(unblock, in: app)
+        try requireVisible(app.alerts["Couldn’t unblock this person"])
+        app.alerts.buttons["OK"].tap()
+        try tapReachable(unblock, in: app)
+        try requireVisible(app.staticTexts["blocked.empty"])
+        let rows = try await get("api/moderation/blocked-users", as: guest) as? [Any]
+        XCTAssertEqual(rows?.count, 0)
+        app.navigationBars.buttons.firstMatch.tap()
+        try tapReachable(app.buttons["settings.reports"], in: app)
+        try requireVisible(app.staticTexts["Hate speech"])
+        capture(app, "report-history")
+    }
+
+    @MainActor
+    private func addPortrait(as actor: String?) async throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 70, height: 70)).image { canvas in
+            UIColor.systemTeal.setFill()
+            canvas.fill(CGRect(x: 0, y: 0, width: 70, height: 70))
+            UIColor.white.setFill()
+            canvas.cgContext.fillEllipse(in: CGRect(x: 20, y: 20, width: 30, height: 30))
+        }
+        let boundary = UUID().uuidString
+        var request = URLRequest(url: base.appendingPathComponent("api/users/profile-image"))
+        request.httpMethod = "POST"
+        request.setValue(actor, forHTTPHeaderField: "Authorization")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var form = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"avatar.png\"\r\nContent-Type: image/png\r\n\r\n".utf8)
+        form.append(try XCTUnwrap(image.pngData()))
+        form.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        let (_, response) = try await URLSession.shared.upload(for: request, from: form)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    @MainActor
+    func testLogoutFailureAndSessionSwitch() async throws {
+        try await waitForServer()
+        let member = try await get("fixture/member"), second = try await get("fixture")
+        let b = try XCTUnwrap(member as? [String: String])
+        let c = try XCTUnwrap(second as? [String: String])
+        let guest = b["guest"]
+        try await addPortrait(as: guest)
+        try await mutate("fixture/" + b["id"]! + "/expire")
+        let request = try await submitProof(b, image: true)
+        try await mutate("api/notifications/notifications", as: guest,
+                         body: ["user_id": try XCTUnwrap(Int(b["guestId"]!)), "title": "First session", "content": "Example"])
+        try await mutate("api/plans/" + c["id"]! + "/share", as: c["host"],
+                         method: "PUT", body: ["friends_only": false])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: b)
+        try retainInvitation(app, c)
+        try assertCount(app, 2, unread: 1)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        let review = app.buttons["inbox.review.\(request)"]
+        try tapReachable(review, in: app)
+        try requireVisible(app.buttons["review.approve"])
+        try tapReachable(app.buttons["review.close"], in: app)
+        try requireVisible(review)
+        app.navigationBars.buttons.firstMatch.tap()
+        try accountMenu(app)
+        let photo = app.buttons["account.photo"]
+        XCTAssertEqual(photo.value as? String, "Profile photo")
+        capture(app, "drawer-with-photo")
+        try tapReachable(app.buttons["account.settings"], in: app)
+        let logout = app.buttons["settings.logout"]
+        try await mutate("fixture/fail-account/logout", as: guest)
+        try tapReachable(logout, in: app)
+        try tapReachable(app.sheets.buttons["Log Out"], in: app)
+        try requireVisible(app.alerts["Couldn’t log out"])
+        app.alerts.buttons["OK"].tap()
+        try tapReachable(logout, in: app)
+        try tapReachable(app.sheets.buttons["Log Out"], in: app)
+        try requireVisible(app.buttons["auth.login"])
+        XCTAssertFalse(app.buttons["plan.join"].exists || logout.exists)
+        try submitCredentials(app, fixture: c)
+        try requireVisible(app.staticTexts["schedule.empty"])
+        try assertCount(app, 0)
+        XCTAssertFalse(app.maps.firstMatch.exists || app.buttons["arrival.confirm"].exists)
+        XCTAssertFalse(app.buttons["review.approve"].exists || app.buttons["plan.join"].exists)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        try requireVisible(app.staticTexts["inbox.empty"])
+        XCTAssertFalse(review.exists || app.staticTexts["First session"].exists)
+        XCTAssertFalse(app.buttons["inbox.invitation." + c["id"]!].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try accountMenu(app)
+        XCTAssertEqual(photo.value as? String, "Initials")
+        XCTAssertFalse(app.staticTexts["@" + b["email"]!.components(separatedBy: "@")[0]].exists)
+        capture(app, "switched-account")
+        try tapReachable(app.buttons["account.close"], in: app)
+        try tapReachable(app.buttons["schedule.past"], in: app)
+        XCTAssertFalse(app.buttons["schedule.row." + b["id"]!].exists)
+        try tapReachable(app.buttons["plans.create"], in: app)
+        try tapReachable(app.buttons["editor.location"], in: app)
+        try requireVisible(app.staticTexts["history.empty"])
+        XCTAssertFalse(app.buttons["history." + b["id"]!].exists)
+        app.terminate()
+        app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraExtraLarge)
+        try requireVisible(app.staticTexts["schedule.empty"])
+        try accountMenu(app)
+        capture(app, "drawer-ja")
+        try tapReachable(photo, in: app)
+        try requireVisible(app.buttons["photo.choose"])
+        XCTAssertEqual(app.buttons["photo.save"].label, "保存")
+        capture(app, "drawer-photo-ja")
+        try tapReachable(app.buttons["photo.close"], in: app)
+        try tapReachable(app.buttons["account.settings"], in: app)
+        try requireVisible(logout)
+        XCTAssertTrue(logout.label.contains("ログアウト"))
+        XCTAssertTrue(app.buttons["settings.blocked"].label.contains("ブロック"))
+        capture(app, "settings-ja")
+    }
+
+    @MainActor
+    func testFilteredPlanDraftCanBeCorrected() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/schedule")
+        let data = try XCTUnwrap(seed as? [String: String])
+        let path = "api/plans/" + data["day2"]!
+        let record = try await get(path, as: data["guest"]) as? [String: Any]
+        let original = try XCTUnwrap(record?["title"] as? String)
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: data)
+        try tapReachable(app.buttons["schedule.row." + data["day2"]!], in: app)
+        try tapReachable(app.buttons["plan.edit"], in: app)
+        let title = app.textFields["editor.title"]
+        let submit = app.buttons["editor.submit"]
+        try tapReachable(title, in: app)
+        let suffix = " shit"
+        title.typeText(suffix + "\n")
+        try tapReachable(submit, in: app)
+        let error = app.descendants(matching: .any)["editor.saveError"]
+        try requireVisible(error)
+        XCTAssertTrue(error.label.contains("plan name"))
+        XCTAssertEqual(title.value as? String, original + suffix)
+        XCTAssertTrue(submit.isEnabled)
+        let unchanged = try await get(path, as: data["guest"]) as? [String: Any]
+        XCTAssertEqual(unchanged?["title"] as? String, original)
+        // Correct the rejected suffix with the keyboard. A long press can
+        // move the insertion point without showing the system edit menu.
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        title.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: suffix.count))
+        XCTAssertEqual(title.value as? String, original)
+        title.typeText(" today\n")
+        XCTAssertEqual(title.value as? String, original + " today")
+        try tapReachable(submit, in: app)
+        try requireVisible(app.buttons["plan.edit"])
+        let updated = try await get(path, as: data["guest"]) as? [String: Any]
+        XCTAssertEqual(updated?["title"] as? String, original + " today")
+    }
+
+    @MainActor
+    func testUnavailableProfileDoesNotOfferContact() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/profile")
+        let data = try XCTUnwrap(seed as? [String: String])
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: data)
+        try tapReachable(app.buttons["home.summary"], in: app)
+        try tapReachable(app.buttons["profile.friends"], in: app)
+        let peer = app.buttons["friend.profile." + data["hostId"]!]
+        try requireVisible(peer)
+        try await mutate("api/users/me", as: data["host"], method: "DELETE")
+        try tapReachable(peer, in: app)
+        try requireVisible(app.staticTexts["profile.unavailable"])
+        XCTAssertFalse(app.staticTexts["profile.name"].exists)
+        XCTAssertFalse(app.buttons["user.menu"].exists || app.buttons["friend.remove"].exists)
+        XCTAssertFalse(app.buttons["friend.send"].exists || app.buttons["profile.unblock"].exists)
+        assertNoPrivateProfileData(app)
+        capture(app, "profile-unavailable")
+    }
+
+    @MainActor
+    func testBlockFromSearchRemovesOnlyIneligibleInvitations() async throws {
+        try await waitForServer()
+        let first = try await get("fixture"), second = try await get("fixture")
+        let data = try XCTUnwrap(first as? [String: String])
+        let other = try XCTUnwrap(second as? [String: String])
+        let host = try await get("api/users/me", as: data["host"]) as? [String: Any]
+        let peer = try XCTUnwrap(host?["id"] as? Int)
+        let username = try XCTUnwrap(host?["username"] as? String)
+        for invite in [data, other] {
+            try await mutate("api/plans/" + invite["id"]! + "/share", as: invite["host"],
+                             method: "PUT", body: ["friends_only": false])
+        }
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: data)
+        try retainInvitation(app, data)
+        try retainInvitation(app, other)
+        try assertCount(app, 2)
+        try accountMenu(app)
+        try tapReachable(app.buttons["account.search"], in: app)
+        let field = app.textFields["people.query"]
+        try tapReachable(field, in: app)
+        field.typeText(username + "\n")
+        let match = app.buttons["friend.profile.\(peer)"]
+        try tapReachable(match, in: app)
+        try requireVisible(app.buttons["friend.send"])
+        try tapReachable(app.buttons["user.menu"], in: app)
+        try tapReachable(app.buttons["user.block"], in: app)
+        try tapReachable(app.sheets.buttons["Block"], in: app)
+        try requireVisible(app.buttons["profile.unblock"])
+        app.navigationBars.buttons.firstMatch.tap()
+        try requireVisible(app.staticTexts["people.none"])
+        XCTAssertFalse(match.exists || app.buttons["people.send.\(peer)"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        try assertCount(app, 1)
+        try tapReachable(app.buttons["home.requests"], in: app)
+        try requireVisible(app.buttons["inbox.invitation." + other["id"]!])
+        XCTAssertFalse(app.buttons["inbox.invitation." + data["id"]!].exists)
     }
 
     @MainActor

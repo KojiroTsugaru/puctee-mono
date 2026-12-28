@@ -44,6 +44,10 @@ final class LocationShareWSCoordinator {
     return manager
   }
 
+  func blockChanged(peer: Int, blocked: Bool) {
+    for manager in managers.values { manager.blockChanged(peer: peer, blocked: blocked) }
+  }
+
   func backgroundChanged(_ inBackground: Bool) {
     background = inBackground
     reconcile()

@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 @Observable @MainActor
@@ -54,8 +53,10 @@ final class AuthViewModel {
       if oldValue.last == .providerProfile, path.last != .providerProfile {
         if !didRegister && providerDraft?.identity.provider == .google { GoogleAuthorization.signOut() }
         providerDraft = nil
-        selectedPhotoItem = nil
-        profileImageData = nil
+        photo.clear()
+      }
+      if path.isEmpty || (path.last == .providerProfile && oldValue.last != .providerProfile) {
+        photo.clear()
       }
     }
   }
@@ -73,8 +74,7 @@ final class AuthViewModel {
   var confirmation = ""
   var loginEmail = ""
   var loginPassword = ""
-  var selectedPhotoItem: PhotosPickerItem?
-  var profileImageData: Data?
+  let photo = PhotoSelection()
   private(set) var work: Work?
   private(set) var error: String?
   private(set) var didRegister = false
@@ -217,24 +217,18 @@ final class AuthViewModel {
   }
 
   func loadPhoto() async {
-    guard let item = selectedPhotoItem, !didRegister else { return }
+    guard photo.item != nil, !didRegister else { return }
     work = .photo
     error = nil
-    defer { if item == selectedPhotoItem { work = nil } }
-    do {
-      guard let data = try await item.loadTransferable(type: Data.self),
-            let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85)
-      else { throw AuthError.invalidResponse }
-      guard !Task.isCancelled, item == selectedPhotoItem else { return }
-      profileImageData = jpeg
-    } catch {
-      guard !Task.isCancelled, item == selectedPhotoItem else { return }
-      self.error = String(localized: "Couldn’t load that photo. Choose another.")
+    await photo.loadSelection()
+    if work == .photo { work = nil }
+    if !Task.isCancelled && photo.failed {
+      error = String(localized: "Couldn’t load that photo. Choose another.")
     }
   }
 
   func signup(using account: AccountManager, skipPhoto: Bool = false) async {
-    guard !busy, !account.isAuthenticated else { return }
+    guard !busy, !account.isAuthenticated, !photo.failed, !photo.loading else { return }
     error = nil
     defer { work = nil }
     if !didRegister {
@@ -278,7 +272,7 @@ final class AuthViewModel {
     }
     // The session is already saved. Retrying a photo or profile read must
     // never issue another registration, including after a network interruption.
-    if !skipPhoto, !didUpload, let data = profileImageData {
+    if !skipPhoto, !didUpload, let data = photo.data {
       work = .uploading
       do {
         try await account.uploadProfileImage(imageData: data)
@@ -290,7 +284,7 @@ final class AuthViewModel {
       }
     }
     photoUploadFailed = false
-    if skipPhoto { profileImageData = nil }
+    if skipPhoto { photo.clear() }
     work = .loadingAccount
     await account.fetchCurrentUser()
     if account.currentUser == nil {

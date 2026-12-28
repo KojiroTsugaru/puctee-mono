@@ -49,6 +49,7 @@ struct FriendSearchView: View {
     .navigationBarTitleDisplayMode(.inline)
     .task { await friends.loadRelationships() }
     .task(id: query) { await search() }
+    .onChange(of: friends.blockRevision) { _, _ in results.reset() }
     .onChange(of: phase) { _, value in
       if value == .active && !term.isEmpty { Task { await search() } }
     }

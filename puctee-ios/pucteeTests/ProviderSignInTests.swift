@@ -169,7 +169,7 @@ struct ProviderSignInTests {
     await vm.signup(using: account)
     #expect(vm.error != nil && account.saves == 0 && !vm.busy)
     draft.username = " alex "
-    vm.profileImageData = Data([1])
+    await vm.photo.loadSyntheticPortrait()
     account.photoFails = true
     await vm.signup(using: account)
     #expect(vm.photoUploadFailed && account.saves == 1 && account.loads == 0)
@@ -246,6 +246,6 @@ struct ProviderSignInTests {
     let draft = try #require(vm.providerDraft)
     #expect(draft.displayName.isEmpty)
     vm.path.removeLast()
-    #expect(vm.providerDraft == nil && vm.profileImageData == nil && account.saves == 0)
+    #expect(vm.providerDraft == nil && vm.photo.data == nil && account.saves == 0)
   }
 }
