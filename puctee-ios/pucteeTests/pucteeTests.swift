@@ -137,6 +137,15 @@ struct LiveMapTests {
 }
 
 struct SharedInvitationTests {
+  @Test func onlyTheExactInviteURLCanCarryACredential() throws {
+    let value = String(repeating: "a", count: 32)
+    for address in ["puctee://invite?old=1", "puctee://user@invite", "puctee://invite:80",
+                    "puctee://invite/join", "puctee://invite/", "puctee://invite?"] {
+      let url = try #require(URL(string: address + "#" + value))
+      #expect(Invitation.token(from: url) == nil)
+    }
+  }
+
   @Test func onlyCredentialLinksOpenPreview() {
     let token = String(repeating: "a", count: 32)
     #expect(Invitation.token(from: URL(string: "puctee://invite#\(token)")!) == token)

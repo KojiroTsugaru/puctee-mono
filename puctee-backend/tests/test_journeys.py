@@ -676,3 +676,52 @@ async def test_private_profile_and_compatible_rosters(client, pair, monkeypatch,
     public(blocked)
     await call(client, a, "PUT", me, 422, json={"email": ""})
     assert (await call(client, a, "GET", me))["email"] == address
+
+
+@pytest.mark.parametrize("key", ["code", "token"])
+async def test_J01_private_preview_is_read_only_and_join_revalidates(client, pair, key):
+    (host, hid), (guest, gid) = pair
+    start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=1)
+    created = await call(client, host, "POST", PLANS + "/create", json={
+        "title": "Walk", "start_time": start.isoformat(),
+        "location": {"name": "West gate", "latitude": 0, "longitude": 0},
+        "penalty": {"content": "Coffee"},
+    })
+    path = f"{PLANS}/{created['id']}"
+    settings = path + "/share"
+    share_response = await client.get(settings, headers=host)
+    assert share_response.headers["cache-control"] == "private, no-store"
+    access = share_response.json()
+    assert access["friends_only"]
+    assert len(access["code"]) == 16 and len(access["token"]) == 32
+    credential = {key: access[key]}
+    preview = PLANS + "/preview"
+    await call(client, {}, "POST", preview, 401, json=credential)
+    await call(client, guest, "POST", preview, 403, json=credential)
+    await call(client, host, "PUT", settings, json={"friends_only": False})
+    for _ in range(2):
+        response = await client.post(preview, headers=guest, json=credential)
+        assert response.status_code == 200 and response.headers["cache-control"] == "private, no-store"
+        details = response.json()
+        assert set(details) == {"id", "title", "place", "host", "start_time", "penalty"}
+        assert details["id"] == created["id"] and details["host"] == "Alex"
+        assert details["title"] == "Walk" and details["place"] == "West gate"
+        assert details["penalty"] == "Coffee" and datetime.fromisoformat(details["start_time"]) == start
+        assert await listed(client, guest) == []
+        assert await call(client, guest, "GET", PLANS + "/arrival-reminders") == []
+        await call(client, guest, "GET", path, 404)
+        assert [user["id"] for user in (await call(client, host, "GET", path))["participants"]] == [hid]
+    await call(client, host, "PUT", settings, json={"action": "revoke"})
+    await call(client, guest, "POST", preview, 404, json=credential)
+    await call(client, guest, "POST", path + "/join", 404, json=credential)
+    fresh = await call(client, host, "PUT", settings, json={"action": "regenerate"})
+    await call(client, guest, "POST", preview, 404, json=credential)
+    updated = {key: fresh[key]}
+    await call(client, guest, "POST", preview, json=updated)
+    await call(client, guest, "POST", path + "/join", json=updated)
+    member = await call(client, guest, "GET", path)
+    assert member["locations"] and {user["id"] for user in member["participants"]} == {hid, gid}
+    await call(client, host, "DELETE", f"{path}/members/{gid}", 204)
+    await call(client, guest, "POST", preview, 403, json=updated)
+    await call(client, guest, "POST", path + "/join", 403, json=updated)
+    assert await listed(client, guest) == []

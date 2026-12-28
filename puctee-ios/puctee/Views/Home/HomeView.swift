@@ -17,6 +17,7 @@ struct HomeView: View {
   @State private var showSidebar = false
   @State private var pendingCreation: Plan?
   @State private var createdID: Int?
+  @ObservedObject private var invitation = Invitation.shared
   @State private var showLocationPermissionModal = false
   
   @Environment(\.planManager) private var planManager
@@ -83,6 +84,9 @@ struct HomeView: View {
       }
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
+      .navigationDestination(item: $invitation.destination) { id in
+        PlanDetailView(id: id)
+      }
       .navigationDestination(item: $createdID) { id in
         PlanDetailView(id: id, confirmCreation: true)
       }
@@ -135,7 +139,7 @@ struct HomeView: View {
     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
                                               : AnyLayout(HStackLayout(spacing: 12))
     return layout {
-      Button { Invitation.shared.enterCode() } label: {
+      Button { invitation.enterCode() } label: {
         Label("Join", systemImage: "number")
       }
       .buttonStyle(PassageButtonStyle(.secondary))

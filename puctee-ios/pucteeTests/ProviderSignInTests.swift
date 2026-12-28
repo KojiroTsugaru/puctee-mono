@@ -114,8 +114,8 @@ struct ProviderSignInTests {
     let callback = try #require(URL(string: scheme + ":/oauthredirect"))
     let invite = try #require(URL(string: "puctee://invite#" + String(repeating: "a", count: 32)))
     let invitation = Invitation()
-    let original = pending ? Invitation.token(from: invite) : nil
-    invitation.credential = original
+    let original = pending ? Invitation.token(from: invite).map(Invitation.Credential.token) : nil
+    if let original { invitation.receive(original, signedIn: false) }
     var calls = 0
     func route(_ url: URL) {
       pucteeApp.route(url, invitation: invitation, signedIn: false) { incoming in
@@ -185,7 +185,7 @@ struct ProviderSignInTests {
     let vm = makeModel()
     let account = ProviderAccount()
     let invitation = Invitation()
-    invitation.credential = String(repeating: "x", count: 32)
+    invitation.receive(.token(String(repeating: "x", count: 32)), signedIn: false)
     vm.path = [.login]
     await vm.signIn(provider, using: account) { nonce in
       #expect(invitation.credential != nil && !invitation.presenting)

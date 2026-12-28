@@ -1,29 +1,232 @@
-import SwiftUI
+import Foundation
+import Combine
 
+struct PreviewDetails: Identifiable, Decodable, Equatable {
+  let id: Int
+  let title: String
+  let host: String
+  let startTime: Date
+  let place: String?
+  let penalty: String?
+}
+
+/// Credentials and authorized previews live only in this sign-in session.
+/// Presentation identity is independent of the secret, including for deep links.
 @MainActor
 final class Invitation: ObservableObject {
   static let shared = Invitation()
-  @Published var presenting = false
-  @Published var credential: String?
+  typealias Post = @MainActor (String, [String: String]) async throws -> Data
+
+  enum Credential: Equatable {
+    case token(String)
+    case code(String)
+
+    static func typed(_ input: String) -> Self? {
+      let compact = input.filter { !$0.isWhitespace }
+      guard compact.utf8.count == 16, compact.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+      let code = compact.uppercased()
+      guard code.allSatisfy({ "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".contains($0) }) else { return nil }
+      return .code(code)
+    }
+
+    var fields: [String: String] {
+      switch self {
+      case let .code(code): ["code": code]
+      case let .token(token): ["token": token]
+      }
+    }
+  }
+
+  enum Failure { case network, restricted, expired, invalid }
+  private struct Entry {
+    let preview: PreviewDetails
+    let credential: Credential
+  }
+  private struct Accepted: Decodable { let id: Int }
+
+  @Published private(set) var presenting = false
+  @Published private(set) var presentationID = UUID()
+  @Published private(set) var credential: Credential?
+  @Published private(set) var preview: PreviewDetails?
+  @Published private(set) var loading = false
+  @Published private(set) var joining = false
+  @Published private(set) var failure: Failure?
+  @Published private var retained: [Int: Entry] = [:]
+  @Published var destination: Int?
+  private var accepted: Int?
+  private var expected: Int?
+  private var owner: Int?
+  private let post: Post
+  private let now: () -> Date
+
+  init(now: @escaping () -> Date = { Date() },
+       post: @escaping Post = { try await Invitation.send($0, fields: $1) }) {
+    self.now = now
+    self.post = post
+  }
 
   nonisolated static func token(from url: URL) -> String? {
-    guard url.scheme == "puctee", url.host == "invite", url.path.isEmpty,
-          let token = url.fragment, token.count == 32,
-          token.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return nil }
+    guard url.scheme == "puctee", url.host == "invite", url.path.isEmpty, url.query == nil,
+          url.user == nil, url.password == nil, url.port == nil,
+          let token = url.fragment, token.utf8.count == 32,
+          token.range(of: "^[A-Za-z0-9_-]{32}$", options: .regularExpression) != nil,
+          url.absoluteString == "puctee://invite#" + token else { return nil }
     return token
   }
 
+  var pendingSignIn: Bool { owner == nil && credential != nil }
+
+  var previews: [PreviewDetails] {
+    let date = now()
+    return retained.values.map(\.preview).filter { $0.startTime > date }
+      .sorted { ($0.startTime, $0.id) < ($1.startTime, $1.id) }
+  }
+
+  var nextExpiry: Date? { retained.values.map(\.preview.startTime).min() }
+
   func accountChanged(from previous: Int?, to current: Int?) {
     if previous != nil && previous != current {
-      presenting = false
-      credential = nil
+      close()
+      retained = [:]
+      destination = nil
+      accepted = nil
     }
+    owner = current
     if current != nil && credential != nil { presenting = true }
   }
 
+  /// Called for a verified URL format or a complete code. Before authentication
+  /// only the request to review an invitation is shown.
+  func receive(_ credential: Credential, signedIn: Bool) {
+    guard !joining else { return }
+    begin(credential, present: signedIn)
+  }
+
   func enterCode() {
+    guard !joining else { return }
+    begin(nil, present: true)
+  }
+
+  func reopen(id: Int) {
+    expire()
+    guard owner != nil, !joining, let entry = retained[id] else { return }
+    begin(entry.credential, present: true, expected: id)
+  }
+
+  /// Closing, including by an interactive swipe, preserves authorized entries.
+  func close() {
+    begin(nil, present: false)
+  }
+
+  func discard() {
+    removeCurrent()
+    close()
+  }
+
+  func didDismiss() {
+    if let accepted {
+      self.accepted = nil
+      destination = accepted
+    }
+  }
+
+  func expire() {
+    let date = now()
+    let expired = retained.filter { $0.value.preview.startTime <= date }.map(\.key)
+    for id in expired {
+      retained[id] = nil
+      if expected == id || preview?.id == id {
+        // A submission before the cutoff can still receive a valid acknowledgement.
+        // Expire the private details immediately without losing that response.
+        if joining {
+          reject(.expired)
+        } else {
+          begin(nil, present: presenting)
+          failure = .expired
+        }
+      }
+    }
+  }
+
+  private func begin(_ key: Credential?, present: Bool, expected: Int? = nil) {
+    presentationID = UUID()
+    self.expected = expected
+    credential = key
+    preview = nil
+    failure = nil
+    loading = false
+    joining = false
+    presenting = present
+  }
+
+  private func removeCurrent() {
+    if let id = expected ?? preview?.id { retained[id] = nil }
+    if let credential { retained = retained.filter { $0.value.credential != credential } }
+  }
+
+  /// Every reopen revalidates the original credential before rendering details.
+  func load() async {
+    guard owner != nil, presenting, !loading, !joining, preview == nil, let credential else { return }
+    let session = presentationID
+    loading = true
+    failure = nil
+    defer { if session == presentationID { loading = false } }
+    do {
+      let data = try await post("preview", credential.fields)
+      guard session == presentationID, !Task.isCancelled else { return }
+      let details = try SnakeCaseJSONDecoder().decode(PreviewDetails.self, from: data)
+      guard details.id > 0, expected == nil || expected == details.id else {
+        return reject(.invalid)
+      }
+      guard details.startTime > now() else { return reject(.expired) }
+      expected = details.id
+      retained[details.id] = Entry(preview: details, credential: credential)
+      preview = details
+    } catch {
+      if session == presentationID, !Task.isCancelled { handle(error) }
+    }
+  }
+
+  func join() async -> Bool {
+    expire()
+    guard owner != nil, presenting, !loading, !joining, let credential, let preview else { return false }
+    let session = presentationID
+    joining = true
+    failure = nil
+    defer { if session == presentationID { joining = false } }
+    do {
+      let data = try await post("\(preview.id)/join", credential.fields)
+      guard session == presentationID, !Task.isCancelled else { return false }
+      let result = try JSONDecoder().decode(Accepted.self, from: data)
+      guard result.id == preview.id else { throw AuthError.invalidResponse }
+      removeCurrent()
+      accepted = result.id
+      close()
+      return true
+    } catch {
+      if session == presentationID, !Task.isCancelled {
+        if preview.startTime <= now() { reject(.expired) }
+        else { handle(error) }
+      }
+      return false
+    }
+  }
+
+  private func handle(_ error: Error) {
+    switch error {
+    case AuthError.serverError(403): reject(.restricted)
+    case AuthError.serverError(404), AuthError.serverError(422): reject(.invalid)
+    case AuthError.serverError(410): reject(.expired)
+    default: failure = .network
+    }
+  }
+
+  private func reject(_ reason: Failure) {
+    removeCurrent()
+    expected = nil
     credential = nil
-    presenting = true
+    preview = nil
+    failure = reason
   }
 
   @discardableResult
@@ -34,159 +237,5 @@ final class Invitation: ObservableObject {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     if let fields { request.httpBody = try JSONSerialization.data(withJSONObject: fields) }
     return try await APIClient.shared.request(for: request).0
-  }
-}
-
-private struct PreviewDetails: Decodable {
-  let id: Int
-  let title: String
-  let host: String
-  let startTime: Date
-  let place: String?
-  let penalty: String?
-}
-
-struct JoinPlan: View {
-  let token: String?
-  @Environment(\.planManager) private var plans
-  @Environment(\.dismiss) private var dismiss
-  @State private var code = ""
-  @State private var preview: PreviewDetails?
-  @State private var busy = false
-  @State private var errorMessage: String?
-
-  private var fields: [String: String] {
-    if let token { return ["token": token] }
-    return ["code": code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()]
-  }
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        if let preview {
-          Section(preview.title) {
-            LabeledContent("Host", value: preview.host)
-            Text(preview.startTime.formatted())
-            if let place = preview.place { Label(place, systemImage: "mappin") }
-            if let penalty = preview.penalty { LabeledContent("Penalty", value: penalty) }
-          }
-          Button("Join") { submit(preview) }.accessibilityIdentifier("plan.join")
-        } else {
-          if token == nil {
-            TextField("Invitation code", text: $code)
-              .textInputAutocapitalization(.characters).autocorrectionDisabled()
-              .accessibilityIdentifier("plan.code")
-          }
-          Button("Preview plan") { submit(nil) }
-            .accessibilityIdentifier("plan.preview")
-            .disabled(token == nil && code.isEmpty)
-        }
-        if busy { ProgressView() }
-        if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
-      }
-      .disabled(busy)
-      .navigationTitle("Join a plan")
-      .toolbar { Button("Cancel") { dismiss() }.disabled(busy).accessibilityIdentifier("plan.cancel") }
-      .interactiveDismissDisabled(busy)
-      .onAppear { if token != nil && preview == nil { submit(nil) } }
-    }
-  }
-
-  private func submit(_ plan: PreviewDetails?) {
-    guard !busy else { return }
-    busy = true
-    errorMessage = nil
-    Task {
-      defer { busy = false }
-      do {
-        if let plan {
-          try await Invitation.send("\(plan.id)/join", fields: fields)
-          ArrivalCheckCoordinator.shared.refresh()
-          await plans.fetchPlans()
-          dismiss()
-        } else {
-          let data = try await Invitation.send("preview", fields: fields)
-          preview = try SnakeCaseJSONDecoder().decode(PreviewDetails.self, from: data)
-        }
-      } catch AuthError.serverError(403) {
-        errorMessage = "You can’t join this plan. Check with the host or send them a friend request."
-      } catch {
-        errorMessage = "Check your connection or ask the host for a valid invitation."
-      }
-    }
-  }
-}
-
-private struct Access: Decodable {
-  let friendsOnly: Bool
-  let code: String?
-  let token: String?
-}
-
-struct ManageInvitation: View {
-  let plan: Plan
-  @Environment(\.dismiss) private var dismiss
-  @Environment(\.planManager) private var plans
-  @State private var access: Access?
-  @State private var removed = Set<Int>()
-  @State private var busy = false
-  @State private var failed = false
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        if let access {
-          Section("Who can join") {
-            Picker("Access", selection: Binding(get: { access.friendsOnly }, set: { update(["friends_only": $0]) })) {
-              Text("Friends Only").tag(true)
-              Text("Anyone with the link").tag(false)
-            }.pickerStyle(.inline)
-            Text("This setting also applies to the code. Invitations expire at the start time.")
-              .font(.footnote)
-          }
-          Section("Invitation") {
-            if let token = access.token, let code = access.code,
-               let base = URL(string: Env.API.baseURL),
-               let link = URL(string: "/invite#\(token)", relativeTo: base)?.absoluteURL {
-              ShareLink("Share link", item: link)
-              Text(code).monospaced().textSelection(.enabled).accessibilityIdentifier("share.code")
-              ShareLink("Share code", item: code)
-              Button("Revoke invitation", role: .destructive) { update(["action": "revoke"]) }
-            }
-            Button("Generate new link and code") { update(["action": "regenerate"]) }
-          }
-          Section("Participants") {
-            ForEach(plan.participants.filter { $0.id != plan.hostId && !removed.contains($0.id) }, id: \.id) { member in
-              Button("Remove \(member.displayName)", role: .destructive) { update(remove: member.id) }
-            }
-          }
-        }
-        if busy { ProgressView() }
-        if failed { Button("Couldn’t update invitation. Reload") { update() } }
-      }
-      .disabled(busy)
-      .navigationTitle("Share plan")
-      .toolbar { Button("Done") { dismiss() } }
-      .onAppear { update() }
-    }
-  }
-
-  private func update(_ fields: [String: Any]? = nil, remove: Int? = nil) {
-    guard !busy else { return }
-    busy = true
-    failed = false
-    Task {
-      defer { busy = false }
-      do {
-        if let remove {
-          try await Invitation.send("\(plan.id)/members/\(remove)", method: "DELETE")
-          removed.insert(remove)
-          await plans.fetchPlans()
-        } else {
-          let data = try await Invitation.send("\(plan.id)/share", method: fields == nil ? "GET" : "PUT", fields: fields)
-          access = try SnakeCaseJSONDecoder().decode(Access.self, from: data)
-        }
-      } catch { failed = true }
-    }
   }
 }

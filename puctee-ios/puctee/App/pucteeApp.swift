@@ -40,8 +40,7 @@ struct pucteeApp: App {
   static func route(_ url: URL, invitation: Invitation, signedIn: Bool, handleGoogle: (URL) -> Bool) {
     if handleGoogle(url) { return }
     guard let token = Invitation.token(from: url) else { return }
-    invitation.credential = token
-    invitation.presenting = signedIn
+    invitation.receive(.token(token), signedIn: signedIn)
   }
 
   @StateObject private var invitation = Invitation.shared
@@ -72,8 +71,23 @@ struct pucteeApp: App {
               #endif
               RootView()
             }
-              .sheet(isPresented: $invitation.presenting, onDismiss: { invitation.credential = nil }) {
-                JoinPlan(token: invitation.credential).id(invitation.credential)
+              .sheet(isPresented: Binding(
+                // The system may echo a dismissal after a signed-out code was accepted.
+                // Only an interactive close of an open sheet should clear its draft.
+                get: { invitation.presenting },
+                set: { if !$0 && invitation.presenting { invitation.close() } }
+              ), onDismiss: invitation.didDismiss) {
+                JoinPlan(invitation: invitation).id(invitation.presentationID)
+              }
+              .task(id: invitation.nextExpiry) {
+                guard let expiry = invitation.nextExpiry else { return }
+                do {
+                  while expiry > Date() {
+                    try await Task.sleep(for: .seconds(min(86400, max(0, expiry.timeIntervalSinceNow))))
+                  }
+                  try Task.checkCancellation()
+                  invitation.expire()
+                } catch { return }
               }
               .onReceive(NotificationCenter.default.publisher(
                 for: ASAuthorizationAppleIDProvider.credentialRevokedNotification
@@ -167,6 +181,7 @@ struct pucteeApp: App {
                 if prior != .active && phase == .active && planManager.hasSnapshot {
                   Task { await planManager.fetchPlans() }
                 }
+                if phase == .active { invitation.expire() }
                 arrivals.sceneChanged(phase)
                 if phase == .active && !Env.localJourney {
                   NotificationManager.shared.recoverDeliveredPushes()

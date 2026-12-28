@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AuthRootView: View {
   @Bindable var vm: AuthViewModel
+  @ObservedObject private var invitation = Invitation.shared
   @Environment(\.locale) private var locale
   @ScaledMetric(relativeTo: .largeTitle) private var headlineSize = 47
 
@@ -27,9 +28,25 @@ struct AuthRootView: View {
           Text("Pick a spot. Invite friends. Meet on time.")
             .foregroundStyle(Color.passageSecondary)
             .fixedSize(horizontal: false, vertical: true)
-          WelcomeTicket(compact: compact)
-            .padding(.top, compact ? 2 : 6)
-            .accessibilityHidden(true)
+          if invitation.pendingSignIn {
+            VStack(alignment: .leading, spacing: 10) {
+              Label("Plan invitation", systemImage: "envelope").font(.headline)
+              Text("Sign in to preview the plan. You can decide whether to join.")
+                .accessibilityIdentifier("auth.invitation")
+              Button { invitation.discard() } label: {
+                Text("Dismiss invitation").frame(minHeight: 44).contentShape(Rectangle())
+              }
+              .foregroundStyle(Color(.accent))
+              .accessibilityIdentifier("auth.dismissInvitation")
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 22))
+          } else {
+            WelcomeTicket(compact: compact)
+              .padding(.top, compact ? 2 : 6)
+              .accessibilityHidden(true)
+          }
           Spacer(minLength: compact ? 0 : 8)
           if let message = vm.error {
             Text(message).font(.subheadline).foregroundStyle(Color.accentColor)
@@ -57,6 +74,17 @@ struct AuthRootView: View {
           .disabled(vm.busy || vm.pendingAccount != nil)
           .accessibilityIdentifier("auth.login")
           AuthLegalNotice()
+          if !invitation.pendingSignIn {
+            Button { invitation.enterCode() } label: {
+              Text("Have an invitation code?")
+                .font(.subheadline.bold())
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(Color(.accent))
+            .disabled(vm.busy)
+            .accessibilityIdentifier("auth.enterCode")
+          }
         }
         .padding(.horizontal, 24)
         .padding(.top, compact ? 8 : 16)
