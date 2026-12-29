@@ -1,147 +1,230 @@
-//
-//  PlanEditorLocationPicker.swift
-//  puctee
-//
-//  Created by kj on 5/10/25.
-//
-
 import SwiftUI
 import MapKit
 
-/// Presents a tap‑to‑select map where the caller receives a coordinate via Binding.
-/// You can specify the initial camera center and zoom (span).
 struct PlanEditorLocationPicker: View {
   @Environment(\.dismiss) private var dismiss
-  @State private var userCenter: CLLocationCoordinate2D? = nil
-  @Binding var coordinates: CLLocationCoordinate2D?
-  
-  /// fallback center if location permission is denied (Tokyo Station)
-  private let fallbackCenter = CLLocationCoordinate2D(latitude: 35.681236, longitude: 139.767125)
-  /// 緯度経度それぞれのデルタ（値を小さくすると拡大）
-  var span: CLLocationDegrees = 0.01
-  
+  @Environment(\.planManager) private var plans
+  @State private var draft: MeetingPointDraft
+  @State private var search = PlaceSearch()
+  @FocusState private var searching: Bool
+  private let use: (Location) -> Void
+
+  init(location: Location?, use: @escaping (Location) -> Void) {
+    _draft = State(initialValue: MeetingPointDraft(location: location))
+    self.use = use
+  }
+
   var body: some View {
-    ZStack(alignment: .bottom) {
-      if let center = coordinates ?? userCenter {
-        CoordinatePickerMap(selected: $coordinates,
-                            initialCenter: center,
-                            span: span)
-      } else {
-        ProgressView("Getting current location...")
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .background(Color(.systemGroupedBackground))
+    @Bindable var draft = draft
+    ScrollView {
+      VStack(alignment: .leading, spacing: 16) {
+        searchField
+        if search.query.isEmpty {
+          map
+          PassageField(label: "Meeting point", id: "picker.place", value: $draft.name, capitalization: .words)
+            .submitLabel(.done)
+          history(plans.pastLocations())
+        } else {
+          PlaceSearchResults(search: search, visits: plans.pastLocations(), selected: draft.value) { place in
+            if let place { draft.select(place) }
+            else { draft.name = search.query }
+            finishSearch()
+          } retry: {
+            search.search(search.input, near: draft.searchRegion)
+          } back: {
+            finishSearch()
+          }
+        }
       }
-      
-      Button {
-        dismiss()
-      } label: {
-        Text("Save")
-          .frame(maxWidth: .infinity)
-          .bold()
-          .padding(.vertical)
-          .background(.accent)
-          .foregroundColor(.white)
-          .cornerRadius(20)
-          .padding(.bottom, 44)
-          .padding(.horizontal)
+      .padding(20)
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if search.query.isEmpty {
+        Button("Use this location") {
+          guard let value = draft.value else { return }
+          use(value)
+          dismiss()
+        }
+        .buttonStyle(PassageButtonStyle())
+        .disabled(draft.value == nil)
+        .accessibilityIdentifier("picker.use")
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color.passageCanvas)
+        .overlay(alignment: .top) { Divider() }
       }
     }
-    .ignoresSafeArea()
-    .navigationTitle("Select Location")
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageCanvas)
+    .onDisappear { search.clear() }
+    .navigationTitle("Choose location")
     .navigationBarTitleDisplayMode(.inline)
     .task {
-      // View表示時に非同期で現在地を取得してStateに代入
-      do {
-        let coord = try await LocationManager.shared.getUserCoordinate()
-        userCenter = coord
-      } catch {
-        print("Location fetch failed:", error)
+      await draft.centerIfAllowed(status: LocationManager.shared.authorizationStatus) {
+        try await LocationManager.shared.getUserCoordinate(timeout: 6)
       }
     }
   }
-  
-  private var fallbackCenterIfDenied: CLLocationCoordinate2D? {
-    // If permission denied the published coordinate will stay nil; fall back.
-    if CLLocationManager().authorizationStatus == .denied {
-      return fallbackCenter
+
+  private func finishSearch() {
+    searching = false
+    search.clear()
+  }
+
+  private var searchField: some View {
+    let input = Binding(get: { search.input }, set: { value in
+      if search.query.isEmpty { draft.beginSearch() }
+      search.search(value, near: draft.searchRegion)
+    })
+    return PassageSearchField(placeholder: "Search stations or places", fieldID: "picker.search",
+                              clearID: "picker.clear", text: input, focused: $searching, clear: finishSearch)
+  }
+
+  private var map: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      CoordinatePickerMap(draft: draft, camera: draft.camera)
+        .simultaneousGesture(DragGesture().onChanged { _ in draft.beganGesture() })
+        .simultaneousGesture(MagnifyGesture().onChanged { _ in draft.beganGesture() })
+        .frame(height: 240)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(alignment: .topTrailing) {
+          VStack(spacing: 0) {
+            mapButton("Zoom in", image: "plus") { draft.zoom(0.5) }
+            Divider().frame(width: 32)
+            mapButton("Zoom out", image: "minus") { draft.zoom(2) }
+            Divider().frame(width: 32)
+            mapButton("Place pin at map center", image: "scope") { draft.placeAtCenter() }
+              .accessibilityIdentifier("picker.center")
+          }
+          .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 14))
+          .shadow(color: .black.opacity(0.08), radius: 3)
+          .padding(10)
+        }
+      if let pin = draft.pin {
+        Text("Tap to move the pin. Approximate location")
+        Text(verbatim: String(format: "%.6f, %.6f", pin.latitude, pin.longitude))
+          .monospacedDigit()
+          .accessibilityIdentifier("picker.coordinates")
+      } else {
+        Text("Tap the map to place a pin.")
+      }
     }
-    return nil
+    .font(.footnote)
+    .foregroundStyle(Color.passageSecondary)
+  }
+
+  private func mapButton(_ label: LocalizedStringKey, image: String,
+                         action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Label(label, systemImage: image)
+        .labelStyle(.iconOnly)
+        .font(.headline)
+        .foregroundStyle(Color(.accent))
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+  }
+
+  @ViewBuilder private func history(_ visits: [Plan]) -> some View {
+    Text("Past locations")
+      .font(.headline)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier("history.heading")
+    if visits.isEmpty {
+      Text("Places you’ve met at will appear here after your first meetup.")
+        .foregroundStyle(Color.passageSecondary)
+        .accessibilityIdentifier("history.empty")
+    } else {
+      LazyVStack(spacing: 0) {
+        ForEach(visits, id: \.id) { visit in
+          if visit.id != visits.first?.id { Divider() }
+          visitRow(visit)
+        }
+      }
+    }
+  }
+
+  private func visitRow(_ visit: Plan) -> some View {
+    let selected = draft.value == visit.location
+    return Button {
+      draft.select(visit.location)
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: "clock").foregroundStyle(Color(.accent))
+        VStack(alignment: .leading, spacing: 4) {
+          Text(visit.location.name).font(.headline)
+          Text("\(visit.startTime, format: .dateTime.month().day()) · \(visit.title)")
+            .font(.subheadline)
+            .foregroundStyle(Color.passageSecondary)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: selected ? "checkmark" : "chevron.right")
+          .foregroundStyle(Color(.accent)).accessibilityHidden(true)
+      }
+      .padding(.vertical, 12)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("history.\(visit.id)")
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 
-// MARK: – UIKit‑backed Map
 struct CoordinatePickerMap: UIViewRepresentable {
-  @Binding var selected: CLLocationCoordinate2D?
-  let initialCenter: CLLocationCoordinate2D
-  let span: CLLocationDegrees
-  
-  func makeCoordinator() -> Coordinator { Coordinator(self) }
-  
+  let draft: MeetingPointDraft
+  let camera: MeetingPointDraft.Camera
+
+  func makeCoordinator() -> Coordinator { Coordinator(draft: draft) }
+
   func makeUIView(context: Context) -> MKMapView {
     let map = MKMapView()
-    map.delegate = context.coordinator
-    // Set initial region
-    let region = MKCoordinateRegion(
-      center: initialCenter,
-      span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
-    )
-    map.setRegion(region, animated: false)
     map.isRotateEnabled = false
-    map.showsUserLocation = true
-    
-    // tap recogniser
-    let tap = UITapGestureRecognizer(
-      target: context.coordinator,
-      action: #selector(Coordinator.handleTap(_:))
-    )
-    map.addGestureRecognizer(tap)
+    map.delegate = context.coordinator
+    map.accessibilityIdentifier = "picker.map"
+    map.addGestureRecognizer(UITapGestureRecognizer(
+      target: context.coordinator, action: #selector(Coordinator.handleTap(_:))
+    ))
     return map
   }
-  
+
   func updateUIView(_ map: MKMapView, context: Context) {
-    map.removeAnnotations(map.annotations)
-    if let c = selected {
-      let pin = MKPointAnnotation()
-      pin.coordinate = c
-      map.addAnnotation(pin)
-      // Option: Recenter region when pin is selected
-      if !map.region.contains(c) {
-        let region = MKCoordinateRegion(center: c,
-                                        span: MKCoordinateSpan(latitudeDelta: span,
-                                                               longitudeDelta: span))
-        map.setRegion(region, animated: true)
+    let coordinator = context.coordinator
+    guard coordinator.lastCamera != camera.id else { return }
+    coordinator.lastCamera = camera.id
+    map.setRegion(camera.region, animated: false)
+    if let selected = draft.pin {
+      coordinator.pin.coordinate = selected
+      if !map.annotations.contains(where: { $0 === coordinator.pin }) {
+        map.addAnnotation(coordinator.pin)
       }
     }
   }
-  
-  // MARK: – Coordinator
-  class Coordinator: NSObject, MKMapViewDelegate {
-    var parent: CoordinatePickerMap
-    init(_ parent: CoordinatePickerMap) { self.parent = parent }
-    
+
+  @MainActor final class Coordinator: NSObject, MKMapViewDelegate {
+    let draft: MeetingPointDraft
+    var lastCamera: UUID?
+    let pin = MKPointAnnotation()
+
+    init(draft: MeetingPointDraft) { self.draft = draft }
+
+    func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+      guard annotation === pin else { return nil }
+      let view = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
+      view.markerTintColor = UIColor(resource: .accent)
+      view.displayPriority = .required
+      return view
+    }
+
+    func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+      draft.mapMoved(mapView.region)
+    }
+
     @objc func handleTap(_ gesture: UITapGestureRecognizer) {
       guard let map = gesture.view as? MKMapView else { return }
-      let point = gesture.location(in: map)
-      let coord = map.convert(point, toCoordinateFrom: map)
-      parent.selected = coord
+      draft.move(to: map.convert(gesture.location(in: map), toCoordinateFrom: map))
     }
   }
-  }
-
-
-private extension MKCoordinateRegion {
-  /// Returns true if the coordinate is within the current visible region.
-  func contains(_ coordinate: CLLocationCoordinate2D) -> Bool {
-    let north = center.latitude + span.latitudeDelta / 2
-    let south = center.latitude - span.latitudeDelta / 2
-    let east = center.longitude + span.longitudeDelta / 2
-    let west = center.longitude - span.longitudeDelta / 2
-    return (south...north).contains(coordinate.latitude) &&
-    (west...east).contains(coordinate.longitude)
-  }
-}
-
-#Preview {
-  @Previewable @State var selected: CLLocationCoordinate2D? = nil
-  PlanEditorLocationPicker(coordinates: $selected)
 }

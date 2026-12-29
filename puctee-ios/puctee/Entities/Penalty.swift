@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct Penalty: Codable, Identifiable {
+struct Penalty: Codable, Identifiable, Equatable {
   let id: Int
   let content: String
   

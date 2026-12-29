@@ -2,40 +2,57 @@ import SwiftUI
 
 struct FriendInviteListCell: View {
   let invite: FriendInvite
-  @State private var sender: User?
-  @State private var busy = false
+  @State private var fallback: User?
+  @State private var failed = false
   @Environment(\.accountManager) private var account
-  @Environment(\.friendManager) private var friends
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      if let sender {
-        NavigationLink(destination: UserProfileView(userProfileType: .other(user: sender))) {
-          Label(sender.displayName, systemImage: "person.circle").font(.headline)
-        }
-        HStack {
-          Button("Accept") { respond(true) }.buttonStyle(.borderedProminent)
-          Button("Decline") { respond(false) }.buttonStyle(.bordered)
-        }.disabled(busy)
+    VStack(spacing: 0) {
+      if let sender = invite.sender ?? fallback, sender.id == invite.senderId {
+        UserProfileFriendListCell(user: sender)
+        Divider().padding(.horizontal, 20)
+        FriendRequestActions(invite: invite).padding(20)
+      } else if failed || invite.sender != nil {
+        Button("Retry loading profile") { Task { await load() } }
+          .buttonStyle(PassageButtonStyle(.secondary)).padding(20)
       } else {
-        ProgressView("Loading request")
+        ProgressView("Loading request…").padding()
       }
     }
-    .padding()
-    .task(id: invite.id) { sender = await account.fetchUser(id: invite.senderId) }
+    .task(id: invite.id) { if invite.sender == nil { await load() } }
   }
 
-  private func respond(_ accept: Bool) {
-    guard !busy else { return }
-    busy = true
-    Task {
-      defer { busy = false }
-      if accept {
-        await friends.acceptFriendInvite(invite)
-        await friends.fetchFriends()
-      } else {
-        await friends.declineFriendInvite(invite)
+  // Servers from before the public sender projection returned only the ID.
+  private func load() async {
+    failed = false
+    let user = await account.fetchUser(id: invite.senderId)
+    guard !Task.isCancelled, account.currentUser?.id == invite.receiverId else { return }
+    fallback = user
+    failed = user?.id != invite.senderId
+  }
+}
+
+struct FriendRequestActions: View {
+  let invite: FriendInvite
+  @Environment(\.friendManager) private var friends
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10))
+                                              : AnyLayout(HStackLayout(spacing: 10))
+    VStack(spacing: 12) {
+      if friends.failed.contains(invite.senderId) {
+        Text("Couldn’t update your friends. Try again.").accessibilityIdentifier("friend.error")
+      }
+      layout {
+        Button("Decline friend request") { Task { await friends.respond(to: invite, accept: false) } }
+          .buttonStyle(PassageButtonStyle(.secondary))
+          .accessibilityIdentifier("friend.decline")
+        Button("Accept") { Task { await friends.respond(to: invite, accept: true) } }
+          .buttonStyle(PassageButtonStyle())
+          .accessibilityIdentifier("friend.accept")
       }
     }
+    .disabled(friends.working.contains(invite.senderId) || friends.received.failed || friends.received.loading)
   }
 }

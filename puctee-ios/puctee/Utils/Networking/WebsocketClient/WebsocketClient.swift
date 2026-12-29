@@ -1,11 +1,21 @@
 import Foundation
 
-/// The same Puctee bearer session authenticates the HTTP and WebSocket paths.
-@MainActor
+/// AuthService coalesces refreshes within one account. Never reuse a bearer
+/// across a session change or put personal data in a WebSocket URL.
 enum WebsocketClient {
-  private static var authorizing: Task<String, Error>?
+  static func request(plan: Int, start: Date, method: String) async throws -> URLRequest {
+    // The local SQLite fixture has no relay. Do not send any device samples.
+    guard !Env.localJourney else { throw URLError(.notConnectedToInternet) }
+    var request = try prepare(plan: plan, start: start, method: method)
+    try await AuthService.shared.authorizedRequest(&request)
+    try Task.checkCancellation()
+    guard request.value(forHTTPHeaderField: "Authorization") != nil else {
+      throw URLError(.userAuthenticationRequired)
+    }
+    return request
+  }
 
-  static func request(plan: Int, method: String) async throws -> URLRequest {
+  static func prepare(plan: Int, start: Date, method: String) throws -> URLRequest {
     guard var components = URLComponents(string: Env.API.baseURL + "plans/\(plan)/live"),
           let scheme = components.scheme, ["https", "http"].contains(scheme) else {
       throw URLError(.badURL)
@@ -14,21 +24,13 @@ enum WebsocketClient {
     guard let url = components.url else { throw URLError(.badURL) }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
     request.httpMethod = method
-    // Concurrent plans must not rotate the same refresh token twice.
-    if authorizing == nil {
-      authorizing = Task {
-        defer { authorizing = nil }
-        var authorized = URLRequest(url: url)
-        try await AuthService.shared.authorizedRequest(&authorized)
-        guard let bearer = authorized.value(forHTTPHeaderField: "Authorization") else {
-          throw URLError(.userAuthenticationRequired)
-        }
-        return bearer
-      }
-    }
-    let bearer = try await authorizing!.value
-    try Task.checkCancellation()
-    request.setValue(bearer, forHTTPHeaderField: "Authorization")
+    request.setValue(String(Int(start.timeIntervalSince1970)), forHTTPHeaderField: "X-Plan-Start")
     return request
+  }
+
+  static func send(_ request: URLRequest) async throws -> Int {
+    let (_, response) = try await URLSession.shared.data(for: request)
+    guard let result = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
+    return result.statusCode
   }
 }

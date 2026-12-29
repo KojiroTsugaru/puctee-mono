@@ -1,80 +1,54 @@
-//
-//  PlanDetailPenaltyCard.swift
-//  puctee
-//
-//  Created by kj on 5/22/25.
-//
-
 import SwiftUI
 
 struct PlanDetailPenaltySection: View {
-  @Environment(\.planManager) private var planManager
-  
-  let plan: Plan?
-  @Binding var penaltyStatus: Penalty.Status?
-  @State private var penaltyApprovalRequests: [PenaltyApprovalRequestResponse] = []
-  @State private var selectedRequest: PenaltyApprovalRequestResponse?
-  
-  var body: some View {
-    VStack(alignment: .leading) {
-      // title
-      HStack {
-        Label("Penalty", systemImage: "tag.fill")
-        
-        if penaltyStatus == .required {
-          Text("Action Required")
-            .font(.caption)
-            .foregroundStyle(.red)
-            .padding(.leading, 4)
-        }
-        Spacer()
-      }
-      .padding(.bottom, 4)
-      
-      // penalties capsule
-      if let pens = plan?.penalties {
-        ForEach(pens) { pen in
-          Text(pen.content)
-            .font(.subheadline)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 16)
-            .background(
-              Capsule()
-                .fill(Color(penaltyStatus == .required ? .systemRed : .accent).opacity(0.1))
-            )
-        }
-      } else {
-        ProgressView("Loading...")
-          .font(.subheadline)
-      }
-      
-      // approval requests
-      ForEach(penaltyApprovalRequests) { req in
-        ApprovalRequestRow(request: req) {
-          selectedRequest = req
-        }
-      }
-    }
-    .task {
-      // load penalty approval requests for a plan
-      if let id = plan?.id {
-        self.penaltyApprovalRequests = await planManager.fetchAllPenaltyApprovalRequests(planId: id)
-      }
-    }
-    .sheet(item: $selectedRequest, onDismiss: {
-      if let id = plan?.id {
-        Task { penaltyApprovalRequests = await planManager.fetchAllPenaltyApprovalRequests(planId: id) }
-      }
-    }) { req in
-      PlanPenaltyApprovalView(approvalRequestId: req.id)
-        .presentationDetents([.medium, .large])
-    }
-  }
-}
+  let plan: Plan
+  let proof: PlanDetailModel.ProofState
+  let retry: () -> Void
+  @EnvironmentObject private var modal: ModalCoordinator
 
-#Preview {
-  VStack {
-    PlanDetailPenaltySection(plan: SampleData.planPicnic, penaltyStatus: Binding.constant(.required))
-      .padding()
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if let penalties = plan.penalties, !penalties.isEmpty {
+        Text("Late penalty").font(.subheadline.bold()).foregroundStyle(Color.passageSecondary)
+        ForEach(penalties) { Text($0.content).font(.headline) }
+        switch proof {
+        case .idle: EmptyView()
+        case .loading:
+          ProgressView("Loading requests…").accessibilityIdentifier("penalty.loading")
+        case .failed:
+          Text("Couldn’t load the penalty or requests.").foregroundStyle(Color.passageSecondary)
+          Button("Retry", action: retry)
+            .buttonStyle(PassageButtonStyle(.secondary))
+            .accessibilityIdentifier("penalty.retry")
+        case let .loaded(status, rows):
+          Group {
+            switch status {
+            // Completed meetups show these action labels on the ticket.
+            case .required:
+              if plan.status != .completed { Text("Penalty due") }
+            case .pendingApproval:
+              if plan.status != .completed {
+                Text("Awaiting approval").accessibilityIdentifier("penalty.waiting")
+              }
+            case .completed: Text("Penalty completed").accessibilityIdentifier("penalty.completed")
+            case .exempted: Text("Exempt from this penalty").accessibilityIdentifier("penalty.exempt")
+            case .none: Text("No penalty due").accessibilityIdentifier("penalty.none")
+            }
+          }
+          .font(.subheadline.bold())
+          .foregroundStyle(status == .completed ? Color.passageSuccess : Color(.accent))
+          ForEach(rows) { request in
+            let author = plan.participants.first { $0.id == request.penaltyUserId }
+            ApprovalRequestRow(request: request, author: author) {
+              modal.enqueue(.penaltyApprovalRequest(requestId: request.id))
+            }
+            Divider()
+          }
+        }
+      } else if plan.status != .cancelled {
+        Text("No late penalty").font(.subheadline).foregroundStyle(Color.passageSecondary)
+          .accessibilityIdentifier("penalty.none")
+      }
+    }
   }
 }

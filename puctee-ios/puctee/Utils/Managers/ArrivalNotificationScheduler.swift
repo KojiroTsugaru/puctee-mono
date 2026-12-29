@@ -9,7 +9,8 @@ struct ArrivalReminder: Codable, Equatable {
 
   static let category = "ARRIVAL_REMINDER"
   var identifier: String { Env.name + ".arrival-\(userId)-\(planId)" }
-  var deadline: Date { startTime.addingTimeInterval(60) }
+  static let window: TimeInterval = 60
+  var deadline: Date { startTime.addingTimeInterval(Self.window) }
 
   func contains(_ date: Date) -> Bool {
     startTime <= date && date < deadline
@@ -17,8 +18,8 @@ struct ArrivalReminder: Codable, Equatable {
 
   func request() throws -> UNNotificationRequest {
     let content = UNMutableNotificationContent()
-    content.title = "It's time to check in!"
-    content.body = "\(title) has started. Open Puctee within 1 minute to confirm your arrival."
+    content.title = String(localized: "It's time to check in!")
+    content.body = String(localized: "\(title) has started. Open Puctee within 1 minute to confirm your arrival.")
     content.sound = .default
     content.categoryIdentifier = ArrivalReminder.category
     content.userInfo = ["reminder": try JSONEncoder().encode(self)]

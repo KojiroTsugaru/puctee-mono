@@ -1,106 +1,107 @@
-//
-//  SideBarProfileIcon.swift
-//  puctee
-//
-//  Created by kj on 7/29/25.
-//
-
-import SwiftUI
 import PhotosUI
-import Kingfisher
+import SwiftUI
+
+struct AccountPhotoButton: View {
+  let user: User
+  let size: CGFloat
+  let identifier: String
+  @State private var showing = false
+
+  var body: some View {
+    Button { showing = true } label: {
+      ProfilePortrait(user: user, size: size)
+        .overlay(alignment: .bottomTrailing) {
+          Image(systemName: "plus")
+            .font(.system(size: 13, weight: .bold)).foregroundStyle(Color.passageOnAccent)
+            .frame(width: 26, height: 26)
+            .background(Color(.accent), in: Circle())
+            .overlay(Circle().stroke(Color.passageTicket, lineWidth: 2))
+        }
+    }
+    .accessibilityLabel("Change photo")
+    .accessibilityValue(user.profileImageUrl == nil ? Text("Initials") : Text("Profile photo"))
+    .accessibilityIdentifier(identifier)
+    .sheet(isPresented: $showing) { HomeSideBarProfileIconPicker() }
+  }
+}
 
 struct HomeSideBarProfileIconPicker: View {
-  @Environment(\.accountManager) private var accountManager
-  @Binding var isShowingPhotoPicker: Bool
-  
-  @State private var profileImageData: Data?
-  @State private var profileImage: UIImage?
-  @State private var selectedPhotoItem: PhotosPickerItem?
-  
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.accountManager) private var account
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @State private var selection = PhotoSelection()
+  @State private var saving = false
+  @State private var failed = false
+
   var body: some View {
-    NavigationStack {
-      VStack(spacing: 40) {
-        Spacer()
-        Text("Change profile picture")
-          .multilineTextAlignment(.center)
-          .font(.title3).fontWeight(.bold)
-        
-        ZStack {
-          if let uiImage = profileImage {
-            Image(uiImage: uiImage)
-              .resizable()
-          } else {
-            KFImage(accountManager.currentUser?.profileImageUrl)
-              .onFailure { error in
-                print("⚠️ failed to load profile image:", error)
-              }
-              .placeholder {
-                PlaceholderInitial()
-                  .frame(width: 120, height: 120)
-              }
-              .resizable()
+    let loading = selection.loading
+    VStack(spacing: 0) {
+      PassageSheetHeader(title: Text("Change profile photo"), closeID: "photo.close") { dismiss() }
+        .disabled(saving)
+      ScrollView {
+        VStack(spacing: 14) {
+          if let data = selection.data, let preview = UIImage(data: data) {
+            Image(uiImage: preview).resizable().scaledToFill()
+              .frame(width: 126, height: 126).clipShape(Circle())
+              .accessibilityLabel("New profile photo")
+          } else if let user = account.currentUser {
+            ProfilePortrait(user: user, size: 126)
           }
-        }
-        .scaledToFill()
-        .frame(width: 120, height: 120)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(.gray, lineWidth: 1))
-        .padding()
-        
-        PhotosPicker(
-          selection: $selectedPhotoItem,
-          matching: .images,
-          photoLibrary: .shared()
-        ) {
-          Text(profileImageData == nil ? "Select photo" : "Change photo")
-            .font(.headline).fontWeight(.semibold)
-            .foregroundColor(.white)
-            .frame(width: 200)
-            .padding(.vertical, 14)
-            .background(RoundedRectangle(cornerRadius: 12)
-              .fill(Color.accentColor))
-        }
-        // Handle selection and update preview
-        .onChange(of: selectedPhotoItem) { _, newItem in
-          Task {
-            if let item = newItem,
-               let data = try? await item.loadTransferable(type: Data.self),
-               let uiImage = UIImage(data: data) {
-              // Update state on main actor
-              profileImageData = data
-              profileImage = uiImage
+          PhotosPicker(selection: $selection.item, matching: .images) {
+            if loading {
+              ProgressView("Loading photo…")
+            } else {
+              Text("Change photo")
             }
           }
+          .buttonStyle(PassageButtonStyle(.quiet))
+          .accessibilityIdentifier("photo.choose")
+          .disabled(saving || selection.loading)
+          .task(id: selection.item) {
+            if selection.item != nil { failed = false }
+            await selection.loadSelection()
+          }
+          if selection.failed {
+            Text("Couldn’t load that photo. Choose another.").foregroundStyle(Color(.accent))
+          } else if failed {
+            Text("Couldn’t save this photo. Try again.")
+              .foregroundStyle(Color(.accent)).accessibilityIdentifier("photo.error")
+          }
         }
-        
-        Spacer()
+        .frame(maxWidth: .infinity)
+        .padding(20)
       }
-      .padding()
-      .toolbar {
-        ToolbarItem(placement: .navigationBarLeading) {
-          Button("Cancel") {
-            isShowingPhotoPicker = false
-            profileImageData = nil
-            profileImage = nil
-          }
-        }
-        ToolbarItem(placement: .navigationBarTrailing) {
-          Button("Save") {
-            if let data = profileImageData {
-              Task {
-                do {
-                  try await accountManager.uploadProfileImage(imageData: data)
-                } catch {
-                  print("⚠️ failed to upload icon:", error)
-                }
-              }
-            }
-            isShowingPhotoPicker = false
-            profileImageData = nil
-            profileImage = nil
-          }
-          .disabled(profileImageData == nil)
-        }
+      .scrollBounceBehavior(.basedOnSize)
+      Button(action: save) {
+        if saving { ProgressView("Saving…") }
+        else if failed { Text("Retry upload") }
+        else { Text("Save") }
+      }
+      .buttonStyle(PassageButtonStyle())
+      .disabled(selection.data == nil || selection.failed || selection.loading || saving)
+      .accessibilityIdentifier("photo.save")
+      .padding(.horizontal, 20).padding(.bottom, 14)
+    }
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageTicket)
+    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(failed ? 442 : 380), .large])
+    .presentationDragIndicator(.visible)
+    .interactiveDismissDisabled(saving)
+  }
+
+  private func save() {
+    guard let data = selection.data, account.currentUser != nil,
+          !selection.failed, !selection.loading, !saving else { return }
+    saving = true
+    let ticket = account.session
+    Task {
+      defer { saving = false }
+      guard account.session == ticket else { return }
+      do {
+        try await account.uploadProfileImage(imageData: data)
+        if account.session == ticket { dismiss() }
+      } catch {
+        if account.session == ticket { failed = true }
       }
     }
   }

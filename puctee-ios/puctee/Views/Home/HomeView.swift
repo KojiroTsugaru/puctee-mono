@@ -6,166 +6,137 @@
 //
 
 import SwiftUI
-import CoreLocation
 
 struct HomeView: View {
   @State private var showCreatePlanSheet = false
+  @State private var selectedTab = HomePlanListTabView.ListTab.upcoming
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var accountDestination: HomeSideBarMenu.Destination?
   @State private var showSidebar = false
-  @State private var showCelebrateModal = false
-  @State private var showLocationPermissionModal = false
+  @State private var pendingCreation: Plan?
+  @State private var createdID: Int?
+  @ObservedObject private var invitation = Invitation.shared
+  @ObservedObject private var notifications = NotificationManager.shared
   
   @Environment(\.planManager) private var planManager
   @Environment(\.friendManager) private var friendManager
   @Environment(\.trustStatsManager) private var trustStatsManager
   @Environment(\.accountManager) private var accountManager
-  @Environment(\.colorScheme) private var colorScheme
-  
-  @ObservedObject private var locationManager = LocationManager.shared
   
   // load data automatically only when homeview appears for the first time
   @State private var didAutoLoadOnAppear = false
   
-  // Track if user has ever granted Always permission
-  @AppStorage("hasGrantedAlwaysPermission") private var hasGrantedAlwaysPermission = false
-  
-  // Track if modal was dismissed in current session (reset on app restart)
-  @State private var dismissedInCurrentSession = false
-  
   var body: some View {
     NavigationStack {
       ZStack(alignment: .bottomTrailing) {
-        VStack {
-          HomeHeader(showSidebar: $showSidebar)
-          ScrollView(showsIndicators: false) {
+        VStack(spacing: 0) {
+          if !typeSize.isAccessibilitySize { header }
+          ScrollView {
             VStack(spacing: 24) {
-              HomeTrustStatsCardView()
-              Button {
-                Invitation.shared.enterCode()
-              } label: {
-                Label("Join with a code", systemImage: "number")
-              }
-              .accessibilityIdentifier("plans.enterCode")
-              HomePlanListTabView()
+              if typeSize.isAccessibilitySize { header }
+              HomePlanListTabView(selectedTab: $selectedTab)
+                .padding(.horizontal, 20)
             }
-            .padding(.vertical)
+            .padding(.vertical, 12)
           }
-          .refreshable {
-            await load()
+          .refreshable { await load(refresh: true) }
+          .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !showSidebar { dock }
           }
         }
-        .disabled(showSidebar || showCelebrateModal)
-        .offset(x: showSidebar ? UIScreen.main.bounds.width * 0.6 : 0)
-        
-        HomeCreatePlanButton {
-          showCreatePlanSheet.toggle()
-        }
-        .padding(.bottom, 8)
-        .padding(.trailing, 24)
-        .offset(x: showSidebar ? UIScreen.main.bounds.width * 0.6 : 0)
-        .disabled(showSidebar || showCelebrateModal)
-        
+        .disabled(showSidebar)
+        .accessibilityHidden(showSidebar)
+
         if showSidebar {
-          Color.black.opacity(0.4)
-            .ignoresSafeArea()
-            .onTapGesture {
-              withAnimation(.easeInOut) {
-                showSidebar = false
-              }
+          Color.black.opacity(0.32).ignoresSafeArea()
+            .onTapGesture { closeSidebar() }.accessibilityHidden(true)
+          GeometryReader { geometry in
+            HomeSideBarMenu(close: closeSidebar) { destination in
+              showSidebar = false
+              accountDestination = destination
             }
-        }
-        
-        HomeSideBarMenu()
-          .frame(width: UIScreen.main.bounds.width * 0.6)
-          .background(colorScheme == .dark ? Color.black : Color.white)
-          .offset(x: showSidebar ? -UIScreen.main.bounds.width * 0.4 : -UIScreen.main.bounds.width)
-          .animation(.easeInOut, value: showSidebar)
-        
-        // MARK: Show modals
-        if showCelebrateModal {
-          CelebratePlanCreationModal(isPresented: $showCelebrateModal)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .zIndex(1)
-        }
-        
-        if showLocationPermissionModal {
-          LocationAlwaysPermissionModal(isPresented: $showLocationPermissionModal)
-            .transition(.opacity)
-            .zIndex(2)
+            .frame(width: typeSize.isAccessibilitySize ? geometry.size.width - 28 : min(310, geometry.size.width - 36))
+            .transition(reduceMotion ? .identity : .move(edge: .leading))
+          }
         }
       }
-      .background(Color(.systemGroupedBackground).ignoresSafeArea())
+      .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
+      .navigationDestination(isPresented: $notifications.showInbox) { NotificationListView() }
+      .navigationDestination(item: $invitation.destination) { id in
+        PlanDetailView(id: id)
+      }
+      .navigationDestination(item: $createdID) { id in
+        PlanDetailView(id: id, confirmCreation: true)
+      }
+      .navigationDestination(item: $accountDestination) { destination in
+        switch destination {
+        case .profile:
+          UserProfileView(userProfileType: .me {
+            selectedTab = .past
+            accountDestination = nil
+          })
+        case .settings: SettingView()
+        case .search: FriendSearchView()
+        }
+      }
       .task {
         guard !didAutoLoadOnAppear else { return }
-        didAutoLoadOnAppear = true
         await load()
+        if !Task.isCancelled { didAutoLoadOnAppear = true }
       }
       .onChange(of: accountManager.isAuthenticated) { _, isAuthed in
         if !isAuthed { didAutoLoadOnAppear = false }
       }
-      .onChange(of: locationManager.authorizationStatus) { _, newStatus in
-        // Track if user granted Always permission
-        if newStatus == .authorizedAlways {
-          hasGrantedAlwaysPermission = true
-        }
-        checkLocationPermission(status: newStatus)
-      }
-      .onAppear {
-        checkLocationPermission(status: locationManager.authorizationStatus)
-      }
-      .onChange(of: showLocationPermissionModal) { _, isShowing in
-        if !isShowing {
-          dismissedInCurrentSession = true
-        }
-      }
     }
-    .sheet(isPresented: $showCreatePlanSheet) {
-      PlanEditorView {
-        // Called by PlanEditorView when a NEW plan is created
-        showCreatePlanSheet = false
-        // slight delay to make dismissal feel smooth before showing celebration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-          withAnimation(.easeInOut) {
-            showCelebrateModal = true
-          }
-        }
+    .sheet(isPresented: $showCreatePlanSheet, onDismiss: {
+      if let pendingCreation {
+        selectedTab = .upcoming
+        createdID = pendingCreation.id
+        self.pendingCreation = nil
       }
+    }) {
+      PlanEditorView { pendingCreation = $0 }
     }
   }
-  
-  private func load() async {
-    await planManager.fetchPlans(by: [.upcoming, .cancelled, .completed, .ongoing])
 
-    await friendManager.fetchReceivedInvites()
-    await trustStatsManager.fetchTrustStats()
+  private func closeSidebar() {
+    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { showSidebar = false }
   }
-  
-  private func checkLocationPermission(status: CLAuthorizationStatus) {
-    // Show modal if:
-    // 1. User has WhenInUse permission (not Always)
-    // 2. User hasn't dismissed modal in current session
-    // 3. User previously had Always permission but downgraded (hasGrantedAlwaysPermission is true but current status is not Always)
-    //    OR user never had Always permission
-    
-    // Don't show if already dismissed in this session
-    guard !dismissedInCurrentSession else { return }
-    
-    switch status {
-    case .authorizedWhenInUse:
-      // User has WhenInUse but not Always
-      // Show modal if they never had Always, or if they downgraded from Always
-      withAnimation {
-        showLocationPermissionModal = true
+
+  private var header: some View {
+    HomeHeader(showSidebar: $showSidebar) { accountDestination = .profile }
+  }
+
+  private var dock: some View {
+    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
+                                              : AnyLayout(HStackLayout(spacing: 12))
+    return layout {
+      Button { invitation.enterCode() } label: {
+        Label("Join", systemImage: "number")
       }
-    case .authorizedAlways:
-      // Already has Always permission - no need to show
-      break
-    case .notDetermined, .denied, .restricted:
-      // Don't show modal for these states
-      break
-    @unknown default:
-      break
+      .buttonStyle(PassageButtonStyle(.secondary))
+      .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+      .accessibilityIdentifier("plans.enterCode")
+      Button { showCreatePlanSheet = true } label: {
+        Label("Create plan", systemImage: "plus")
+      }
+      .buttonStyle(PassageButtonStyle())
+      .accessibilityIdentifier("plans.create")
     }
+    .padding(.horizontal, 20)
+    .padding(.vertical, 12)
+    .background(Color.passageCanvas)
+    .overlay(alignment: .top) { Divider() }
+  }
+
+  private func load(refresh: Bool = false) async {
+    async let schedule: Void = planManager.fetchPlans()
+    async let invites: Void = friendManager.fetchReceivedInvites()
+    async let trust: Void = trustStatsManager.fetchTrustStats(for: accountManager, refresh: refresh)
+    async let unread: Void = notifications.messages.fetchUnread()
+    _ = await (schedule, invites, trust, unread)
   }
 }
 

@@ -13,9 +13,10 @@ cleanup() {
 trap cleanup EXIT
 
 # main is the production migration baseline. Never rewrite its migration history.
-git diff --exit-code --no-renames --diff-filter=DMRT origin/main -- alembic/versions
+base_ref=${MIGRATION_BASE_REF:-origin/main}
+git diff --exit-code --no-renames --diff-filter=DMRT "$base_ref" -- alembic/versions
 mkdir -p "$work/main"
-git -C .. archive origin/main:puctee-backend/alembic versions | tar -x -C "$work/main"
+git -C .. archive "$base_ref:puctee-backend/alembic" versions | tar -x -C "$work/main"
 head_revision() {
     python - "$1" <<'PY'
 import sys

@@ -1,6 +1,8 @@
 name: iOS
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -8,10 +10,13 @@ permissions:
 
 jobs:
   ios:
-    # Give reruns a separate pool when GitHub cannot allocate an Arm runner.
-    runs-on: ${{ github.run_attempt == '1' && 'macos-15' || 'macos-15-intel' }}
-    # The Intel fallback can take 36 minutes including simulator boot and teardown.
-    timeout-minutes: 60
+    # Prefer Intel during Arm capacity shortages. Retry on the other pool.
+    runs-on: ${{ github.run_attempt == '2' && 'macos-15' || 'macos-15-intel' }}
+    # Allow for the full journey suite on Intel.
+    timeout-minutes: 120
+    env:
+      # Both runner images default to Swift 6.1. Isolated deinit needs 6.2.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
       run:
         working-directory: puctee-ios
@@ -28,38 +33,77 @@ jobs:
         run: python -m pip install -r ../puctee-backend/requirements-dev.txt
       - name: Configure simulator fixtures
         run: |
+          python3 -m unittest test_configure
           python3 configure.py <<'JSON'
           {
-            "staging": {"project":"abcdefghijklmnopqrst","key":"sb_publishable_abcdefghijklmnopqrstuv"},
-            "production": {"project":"tfpaghmrfsmdllfajdfu","key":"sb_publishable_zyxwvutsrqponmlkjihgf"}
+            "staging": {
+              "google_ios_client_id":"100000000001-simulatorios.apps.googleusercontent.com",
+              "google_server_client_id":"100000000001-simulatorserver.apps.googleusercontent.com"},
+            "production": {
+              "google_ios_client_id":"100000000002-simulatorios.apps.googleusercontent.com",
+              "google_server_client_id":"100000000002-simulatorserver.apps.googleusercontent.com"}
           }
           JSON
       - name: Boot iOS 18.5 simulator
         run: |
+          xcodebuild -version
+          xcrun swift --version
           device=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-18-5"]
           print(next(d["udid"] for d in devices if d["name"] == "iPhone 16"))')
           xcrun simctl bootstatus "$device" -b
           echo "SIMULATOR_ID=$device" >> "$GITHUB_ENV"
-      - name: Run Swift tests
+      - name: Run Swift and UI tests with the isolated journey server
         run: |
+          (cd ../puctee-backend && exec python -u -m scripts.journey_server) &
+          server=$!
+          trap 'kill -TERM "$server" 2>/dev/null || true' EXIT
+          # Cold imports on Intel can outlast a 30-second probe.
+          startup_timeout=300
+          started=$SECONDS
+          while true; do
+            if ! kill -0 "$server" 2>/dev/null; then
+              echo "::error::Journey server exited before becoming ready"
+              wait "$server"
+              exit 1
+            fi
+            if curl -fs --max-time 2 -o /dev/null http://127.0.0.1:18765/ready; then
+              kill -0 "$server"
+              echo "Journey server ready after $((SECONDS - started))s"
+              break
+            fi
+            if (( SECONDS - started >= startup_timeout )); then
+              echo "::error::Journey server did not become ready within $startup_timeout seconds"
+              exit 1
+            fi
+            sleep 1
+          done
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
             -only-testing:pucteeTests test
-      - name: Run signed-in and onboarding UI tests
-        run: |
-          (cd ../puctee-backend && exec python -m scripts.journey_server) &
-          server=$!
-          trap 'kill -TERM "$server" 2>/dev/null || true' EXIT
-          curl -fsS --max-time 5 --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/ready
-          kill -0 "$server"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "Running five UI smoke tests"
+            ui_tests=(
+              -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled
+              -only-testing:pucteeUITests/SignedInJourneys/testSignupAndPasswordRules
+              -only-testing:pucteeUITests/SignedInJourneys/testSignedOutCodeWaitsForExplicitJoin
+              -only-testing:pucteeUITests/SignedInJourneys/testInboxCheckInReturnsToConsentAndExpires
+              -only-testing:pucteeUITests/SignedInJourneys/testCompleteMeetupFromSavedPinToPeerReview
+            )
+          else
+            echo "Running the full UI journey suite"
+            ui_tests=(
+              -only-testing:pucteeUITests/SignedInJourneys
+              -only-testing:pucteeUITests/pucteeUITests/testSignupRequiresName
+              -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled
+            )
+          fi
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
-            -only-testing:pucteeUITests/SignedInJourneys \
-            -only-testing:pucteeUITests/pucteeUITests/testSignupRequiresName \
-            -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled test
+            "${ui_tests[@]}" test
       - name: Build Release
+        if: github.event_name != 'pull_request'
         run: |
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -configuration Release build

@@ -67,6 +67,21 @@ flowchart LR
 - **Real-time Notifications**: Local iOS arrival reminders and APNs for friend requests and penalty reviews
 - **Complex Relationships**: Advanced SQLAlchemy patterns with eager loading optimization
 
+### Provider sign-in
+
+Configure each deployment independently. Missing client settings return a recoverable 503. Keep the signing key and the encryption key in the server secret store. Use different values for staging and production.
+
+| Provider | Configuration |
+|---|---|
+| Apple | Set `APPLE_CLIENT_ID` to the authorized App ID’s bundle identifier. Set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` from the Sign in with Apple key. Set `APPLE_TOKEN_KEY` to a separate stable Fernet key for encrypting the refresh token. Preserve it across deploys. Follow [Apple’s account deletion guidance](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple). |
+| Google | Set `GOOGLE_IOS_CLIENT_ID` to the native client and `GOOGLE_SERVER_CLIENT_ID` to the matching web client. Both are checked on the [Google ID token](https://developers.google.com/identity/sign-in/ios/backend-auth). Google consent is disconnected through the app’s SDK on deletion. |
+
+1. POST the provider to `/api/auth/provider/challenge`. Keep the returned challenge in memory. Pass the returned nonce unchanged to the provider.
+2. POST the provider, challenge, identity token and Apple authorization code where applicable to `/api/auth/provider/exchange`. A known subject gets the usual Puctee token pair. A new subject with a verified address gets a single-use enrollment and the read-only email. A collision requires signing in with the original method.
+3. POST the enrollment, username and display name to `/api/auth/provider/enroll`. A name conflict can be retried. Restart authorization if either five-minute step expires. Never log request or response bodies. Both private tables require the API database role.
+
+Run `python -m pytest tests/test_providers.py` with isolated test settings and the full migration gate before merging. These checks use local signing keys and mocked network responses. Signed device tests with the intended clients are required before release.
+
 ### Supabase Storage setup
 
 Create a public Storage bucket named `images`, then set these server environment variables:

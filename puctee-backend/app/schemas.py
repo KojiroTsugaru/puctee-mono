@@ -1,8 +1,8 @@
 from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, List, Dict, Any, Literal
+from typing import Annotated, Optional, List, Dict, Any, Literal
 from datetime import datetime, timezone
-from pydantic import field_validator, AwareDatetime
+from pydantic import AfterValidator, computed_field, field_serializer, field_validator, AwareDatetime
 import re
 from app.core.content_filter import filter_user_input
 # Base schemas
@@ -12,7 +12,19 @@ class UserBase(BaseModel):
     username: str
     profile_image_url: Optional[str] = None
 
-class UserCreate(UserBase):
+class RegistrationName(BaseModel):
+    username: str
+    display_name: str
+
+    @field_validator("username", "display_name")
+    @classmethod
+    def nonempty(cls, value):
+        if not value.strip():
+            raise ValueError("Name is required")
+        return checked_text(value, 100)
+
+
+class UserCreate(UserBase, RegistrationName):
     password: str = Field(min_length=8)
 
     @field_validator("password")
@@ -22,12 +34,33 @@ class UserCreate(UserBase):
             raise ValueError("Include uppercase and lowercase letters and a digit")
         return value
 
-    @field_validator("username", "display_name")
-    @classmethod
-    def nonempty(cls, value):
-        if not value.strip():
-            raise ValueError("Name is required")
-        return checked_text(value, 100)
+
+Provider = Literal["apple", "google"]
+
+
+class ProviderStart(BaseModel, extra="forbid"):
+    provider: Provider
+
+
+class ProviderChallenge(BaseModel):
+    challenge: str
+    nonce: str
+
+
+class ProviderExchange(ProviderStart):
+    challenge: str = Field(min_length=1, max_length=128)
+    identity_token: str = Field(min_length=1, max_length=16384)
+    authorization_code: str | None = Field(default=None, min_length=1, max_length=4096)
+
+
+class ProviderEnrollment(BaseModel):
+    enrollment: str
+    email: EmailStr
+
+
+class ProviderProfile(RegistrationName, extra="forbid"):
+    enrollment: str = Field(min_length=1, max_length=128)
+
 
 class UserUpdate(BaseModel):
     @field_validator("username", "display_name")
@@ -40,9 +73,8 @@ class UserUpdate(BaseModel):
     username: Optional[str] = None
     push_token: Optional[str] = None
 
-class UserResponse(BaseModel):
+class ProfileFields(BaseModel):
     id: int
-    email: EmailStr
     display_name: str
     username: str
     profile_image_url: Optional[str] = None
@@ -50,20 +82,21 @@ class UserResponse(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
-        
-class UserSearchResponse(BaseModel):
-    profile_image_url: Optional[str] = None
+    model_config = {"from_attributes": True}
 
-class User(UserBase):
-    id: int
-    is_active: bool
-    created_at: datetime
-    updated_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+class AccountResponse(ProfileFields):
+    email: EmailStr
+
+
+class PublicUserResponse(ProfileFields):
+    # Older clients require a string. Never copy the address from the ORM
+    # object into the public projection, including nested plan participants.
+    @computed_field
+    @property
+    def email(self) -> Literal[""]:
+        return ""
+
 
 # Auth schemas
 class Token(BaseModel):
@@ -90,7 +123,6 @@ class FriendInvite(FriendInviteBase):
     def utc_timestamp(cls, value):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
-
     id: int
     sender_id: int
     status: str
@@ -99,7 +131,12 @@ class FriendInvite(FriendInviteBase):
 
     class Config:
         from_attributes = True
-        
+
+
+class ReceivedFriendInvite(FriendInvite):
+    sender: PublicUserResponse
+
+
 # Penalty schemas
 class PenaltyBase(BaseModel):
     content: str
@@ -206,18 +243,25 @@ class Plan(PlanBase):
     status: str
     created_at: datetime
     updated_at: Optional[datetime] = None
-    participants: List[User] = []
+    participants: List[PublicUserResponse] = []
     locations: List[Location] = []
     host_id: Optional[int] = None
     penalties: List[Penalty] = []
 
-    class Config: 
-        from_attributes = True
-        # Output all datetime in seconds-precision ISO8601 (no fractional)
-        json_encoders = {
-            datetime: lambda v: v.strftime("%Y-%m-%dT%H:%M:%SZ")
-        }
-        
+    model_config = {"from_attributes": True}
+
+    @field_serializer("created_at", "updated_at", "start_time", when_used="json-unless-none")
+    def iso_seconds(self, value: datetime) -> str:
+        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+
+class PlanListItem(Plan):
+    viewer_penalty_status: str
+    pending_review_ids: list[int]
+    arrival_enabled: bool
+
+
 class NotificationBase(BaseModel):
     title: str
     content: str
@@ -234,6 +278,13 @@ class NotificationResponse(NotificationBase):
     class Config:
         from_attributes = True
 
+# SQLite returns offset-less UTC values for the same columns PostgreSQL
+# returns with offsets. iOS requires an explicit timezone on proof and moderation dates.
+UTCDate = Annotated[datetime, AfterValidator(
+    lambda value: value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+)]
+
+
 # Penalty Status Schemas
 class PenaltyStatusUpdate(BaseModel):
     plan_id: int
@@ -244,7 +295,7 @@ class PenaltyStatusResponse(BaseModel):
     plan_id: int
     user_id: int
     penalty_status: str
-    penalty_completed_at: Optional[datetime] = None
+    penalty_completed_at: Optional[UTCDate] = None
 
     class Config:
         from_attributes = True
@@ -263,9 +314,9 @@ class PenaltyApprovalRequestResponse(BaseModel):
     proof_image_url: Optional[str] = None
     status: str
     approver_user_id: Optional[int] = None
-    approved_at: Optional[datetime] = None
-    created_at: datetime
-    updated_at: Optional[datetime] = None
+    approved_at: Optional[UTCDate] = None
+    created_at: UTCDate
+    updated_at: Optional[UTCDate] = None
 
     class Config:
         from_attributes = True
@@ -275,7 +326,7 @@ class PenaltyApprovalStatus(BaseModel):
     penalty_user_id: int
     has_approval: bool
     approver_user_id: Optional[int] = None
-    approved_at: Optional[datetime] = None
+    approved_at: Optional[UTCDate] = None
 
 class PushTokenUpdate(BaseModel):
     push_token: str 
@@ -357,8 +408,8 @@ class ContentReportResponse(BaseModel):
     reason: str
     description: Optional[str] = None
     status: str
-    created_at: datetime
-    reviewed_at: Optional[datetime] = None
+    created_at: UTCDate
+    reviewed_at: Optional[UTCDate] = None
 
     class Config:
         from_attributes = True
@@ -372,13 +423,7 @@ class BlockedUserResponse(BaseModel):
     blocker_user_id: int
     blocked_user_id: int
     reason: Optional[str] = None
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-class BlockedUserListResponse(BaseModel):
-    blocked_users: List[UserResponse]
+    created_at: UTCDate
 
     class Config:
         from_attributes = True

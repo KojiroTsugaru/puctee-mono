@@ -70,6 +70,9 @@ struct PlanResponse: Codable {
   let participants: [User]
   let locations: [LocationResponse]
   let penalties: [PenaltyResponse]?
+  var viewerPenaltyStatus: Penalty.Status?
+  var pendingReviewIds: [Int]?
+  var arrivalEnabled: Bool?
 }
 
 extension PlanResponse {
@@ -81,7 +84,7 @@ struct LocationCheckRequest: Codable {
   let longitude: Double
 }
 
-struct LocationCheckResponse: Codable {
+struct LocationCheckResponse: Codable, Equatable {
   let isArrived: Bool
   let distance: Double?
   let prevTrustLevel: Double
@@ -100,7 +103,7 @@ struct PenaltyApprovalRequest: Codable {
   let proof_image_data: String?
 }
 
-struct PenaltyApprovalRequestResponse: Identifiable, Codable {
+struct PenaltyApprovalRequestResponse: Identifiable, Codable, Equatable {
   enum Status: String, Codable {
     case pending
     case approved
@@ -118,22 +121,4 @@ struct PenaltyApprovalRequestResponse: Identifiable, Codable {
   let approvedAt: Date?
   let createdAt: Date
   let updatedAt: Date?
-}
-
-struct ValidationResponse: Codable {
-  let valid: Bool
-  let userInfo: UserInfo?
-  let error: String?
-  
-  struct UserInfo: Codable {
-    let userId: Int
-    let displayName: String
-    let profileImageUrl: String?
-    
-    enum CodingKeys: String, CodingKey {
-      case userId = "user_id"
-      case displayName = "display_name"
-      case profileImageUrl = "profile_image_url"
-    }
-  }
 }

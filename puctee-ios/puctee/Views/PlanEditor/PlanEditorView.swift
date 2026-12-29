@@ -1,72 +1,101 @@
-//
-//  PlanEditorView.swift
-//  puctee
-//
-//  Created by kj on 5/10/25.
-//
-
 import SwiftUI
-import CoreLocation
 
 struct PlanEditorView: View {
-  let plan: Plan?
-  var onCreate: () -> Void = {}
-  
-  @State private var showDatePicker: Bool = false
-  @State private var showCoordinatePicker: Bool = false
-  @State private var showCelebrateModal: Bool = false
-  
-  @State private var vm: PlanEditorViewModel = .init()
-  @Environment(\.planManager) var planManager
-  @Environment(\.accountManager) var accountManager
-  
-  init(plan: Plan? = nil, onCreate: @escaping () -> Void = {}) {
-    self.plan = plan
+  private let onCreate: (Plan) -> Void
+  @State private var vm: PlanEditorViewModel
+  @Environment(\.planManager) private var plans
+  @Environment(\.dismiss) private var dismiss
+
+  init(plan: Plan? = nil, onCreate: @escaping (Plan) -> Void = { _ in }) {
     _vm = State(initialValue: PlanEditorViewModel(plan: plan))
     self.onCreate = onCreate
   }
-  
+
   var body: some View {
     NavigationStack {
-      PlanEditorHeaderView(onCreate: onCreate, vm: $vm)
-        .padding(.horizontal)
-      if let err = vm.serverError {
-        Text(err)
-          .font(.caption)
-          .foregroundColor(.red)
-      }
-      ScrollView(showsIndicators: false) {
-        VStack(alignment: .leading, spacing: 24) {
-          PlanEditorTitleTextfield(vm: $vm)
-          PlanEditorPenaltySection(vm: vm)
-          PlanEditorDateSection(vm: $vm)
-          PlanEditorTimeSection(vm: $vm)
-          PlanEditorLocationSection(vm: $vm, showCoordinatePicker: $showCoordinatePicker)
+      ScrollViewReader { reader in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            Text("Where shall we meet?")
+              .font(.title.bold())
+              .accessibilityAddTraits(.isHeader)
+            PassageTicket {
+              VStack(alignment: .leading, spacing: 16) {
+                PlanEditorLocationSection(vm: vm)
+                  .id("location")
+                PlanEditorDateSection(start: $vm.startTime)
+                  .id("date")
+                if let error = vm.dateError { EditorError(error, id: "editor.dateError") }
+              }
+              .padding(18)
+            } footer: {
+              VStack(alignment: .leading, spacing: 12) {
+                PlanEditorTitleTextfield(vm: vm).id("title")
+                PlanEditorPenaltySection(vm: vm)
+              }
+              .padding(18)
+            }
 
+            if let error = vm.saveError {
+              EditorError(error, id: "editor.saveError")
+            }
+            Button {
+              Task {
+                await vm.save(send: plans.save, created: onCreate)
+                if vm.saved { dismiss() }
+                else if vm.locationError != nil { reader.scrollTo("location", anchor: .top) }
+                else if vm.dateError != nil { reader.scrollTo("date", anchor: .top) }
+                else if vm.titleError != nil { reader.scrollTo("title", anchor: .center) }
+              }
+            } label: {
+              if vm.busy {
+                ProgressView().tint(Color.passageOnAccent).accessibilityLabel("Saving plan…")
+              } else {
+                Text(vm.planId == nil ? "Create plan" : "Save changes")
+              }
+            }
+            .buttonStyle(PassageButtonStyle())
+            .accessibilityIdentifier("editor.submit")
+          }
+          .padding(20)
         }
-        .padding(.horizontal)
-      }
-      .background(Color(.systemBackground).ignoresSafeArea())
-      .navigationBarHidden(true)
-      .navigationDestination(isPresented: $showCoordinatePicker) {
-        PlanEditorLocationPicker(coordinates: $vm.selectedCoordinates)
+        .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(Color.passageInk)
+        .background(Color.passageCanvas)
+        .navigationTitle(vm.planId == nil ? "Create plan" : "Edit plan")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color.passageCanvas, for: .navigationBar)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel", systemImage: "xmark") { dismiss() }
+              .labelStyle(.iconOnly)
+              .frame(minWidth: 44, minHeight: 44)
+              .accessibilityIdentifier("editor.cancel")
+          }
+        }
       }
     }
-    .overlay {
-      if vm.isLoading {
-        ProgressView(plan == nil ? "Creating plan..." : "Saving plan...")
-          .padding()
-          .background(.regularMaterial)
-          .cornerRadius(12)
-      }
-    }
-
+    .disabled(vm.busy || vm.saved)
+    .interactiveDismissDisabled(vm.busy)
   }
 }
 
-// MARK: - Preview
-struct PlanEditorView_Previews: PreviewProvider {
-  static var previews: some View {
-    PlanEditorView(plan: nil)
+struct EditorError: View {
+  let message: LocalizedStringKey
+  let id: String
+
+  init(_ message: LocalizedStringKey, id: String) {
+    self.message = message
+    self.id = id
+  }
+
+  var body: some View {
+    Label(message, systemImage: "exclamationmark.circle")
+      .font(.subheadline.weight(.medium))
+      .foregroundStyle(Color(.accent))
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityIdentifier(id)
   }
 }
+
+#Preview { PlanEditorView() }

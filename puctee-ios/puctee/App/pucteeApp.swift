@@ -7,6 +7,8 @@
 
 import SwiftUI
 import UserNotifications
+import AuthenticationServices
+import Kingfisher
 
 @main
 struct pucteeApp: App {
@@ -20,13 +22,12 @@ struct pucteeApp: App {
   init() {
     #if DEBUG && targetEnvironment(simulator)
     if Env.localJourney && ProcessInfo.processInfo.arguments.contains("-freshJourney") {
-      for service in ["accessToken", "refreshToken", "accessExp"] {
-        KeychainHelper.standard.delete(service: service, account: "com.puctee")
-      }
+      AuthService.clearSession()
     }
     #endif
     let defaults = UserDefaults.standard
     if defaults.string(forKey: "lastEnvironment") != Env.name {
+      GoogleAuthorization.signOut()
       let center = UNUserNotificationCenter.current()
       center.removeAllPendingNotificationRequests()
       center.removeAllDeliveredNotifications()
@@ -37,22 +38,74 @@ struct pucteeApp: App {
     self._accountManager = State(initialValue: accountManager)
     self._planManager = State(initialValue: PlanManager(accountManager: accountManager))
   }
+  static func route(_ url: URL, invitation: Invitation, signedIn: Bool, handleGoogle: (URL) -> Bool) {
+    if handleGoogle(url) { return }
+    guard let token = Invitation.token(from: url) else { return }
+    invitation.receive(.token(token), signedIn: signedIn)
+  }
+
   @StateObject private var invitation = Invitation.shared
   @StateObject private var arrivals = ArrivalCheckCoordinator.shared
   @StateObject private var deepLink = DeepLinkHandler.shared
   @StateObject private var modal = ModalCoordinator.shared
   @Environment(\.scenePhase) private var scenePhase
+  @State private var wasBackgrounded = false
    
+    private var activeArrivalIDs: Set<Int> {
+      Set(planManager.myPlans.lazy.filter { $0.canRoute && $0.arrivalEnabled != false }.map(\.id))
+    }
+
+    private var boundary: Date? {
+      guard scenePhase == .active, accountManager.currentUser != nil else { return nil }
+      return planManager.schedule(at: planManager.scheduleTime, reminders: arrivals.scheduledPlanIDs).nextBoundary
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
-              .sheet(isPresented: $invitation.presenting, onDismiss: { invitation.credential = nil }) {
-                JoinPlan(token: invitation.credential).id(invitation.credential)
+            VStack(spacing: 0) {
+              #if DEBUG
+              Text("STAGING")
+                .accessibilityIdentifier("STAGING")
+                .font(.caption2.bold())
+                .foregroundStyle(.black)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.orange, in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 12)
+                .background(Color.passageCanvas.ignoresSafeArea(edges: .top))
+                .allowsHitTesting(false)
+              #endif
+              RootView()
+            }
+              .sheet(isPresented: Binding(
+                // The system may echo a dismissal after a signed-out code was accepted.
+                // Only an interactive close of an open sheet should clear its draft.
+                get: { invitation.presenting },
+                set: { if !$0 && invitation.presenting { invitation.close() } }
+              ), onDismiss: invitation.didDismiss) {
+                JoinPlan(invitation: invitation).id(invitation.presentationID)
+              }
+              .task(id: friendManager.blockRevision) { await invitation.recheckAccess() }
+              .task(id: invitation.nextExpiry) {
+                guard let expiry = invitation.nextExpiry else { return }
+                do {
+                  while expiry > Date() {
+                    try await Task.sleep(for: .seconds(min(86400, max(0, expiry.timeIntervalSinceNow))))
+                  }
+                  try Task.checkCancellation()
+                  invitation.expire()
+                } catch { return }
+              }
+              .onReceive(NotificationCenter.default.publisher(
+                for: ASAuthorizationAppleIDProvider.credentialRevokedNotification
+              )) { _ in
+                Task { await accountManager.checkAppleCredential() }
               }
               .onOpenURL { url in
-                guard let token = Invitation.token(from: url) else { return }
-                invitation.credential = token
-                invitation.presenting = accountManager.currentUser != nil
+                Self.route(url, invitation: invitation, signedIn: accountManager.currentUser != nil) {
+                  GoogleAuthorization.shared.handle($0)
+                }
               }
               .environment(\.accountManager, accountManager)
               .environment(\.planManager, planManager)
@@ -60,83 +113,76 @@ struct pucteeApp: App {
               .environment(\.friendManager, friendManager)
               .environmentObject(deepLink)
               .environmentObject(modal)
-              .overlay {
-                GlobalModalHost()
-                  .environment(\.accountManager, accountManager)
-                  .environment(\.planManager, planManager)
-                  .environmentObject(modal)
-                  .environmentObject(deepLink)
+              .background {
+                ModalWindow(visible: accountManager.currentUser != nil && (arrivals.presenting || modal.current != nil)) {
+                  GlobalModalHost()
+                    .environment(\.accountManager, accountManager)
+                    .environment(\.planManager, planManager)
+                    .environment(\.trustStatsManager, trustStatsManager)
+                    .environmentObject(arrivals)
+                    .environmentObject(modal)
+                    .environmentObject(deepLink)
+                }
               }
-              #if DEBUG
-              .overlay(alignment: .topTrailing) {
-                Text("STAGING").font(.caption2.bold()).padding(4)
-                  .background(.orange, in: Capsule()).allowsHitTesting(false)
+              .onChange(of: activeArrivalIDs) { previous, current in
+                // The worker can settle a missed check-in while this app is
+                // away. Leaving a plan, cancellation and the initial history
+                // load do not affect trust. Presented results refresh below.
+                guard let owner = accountManager.currentUser?.id, !previous.isSubset(of: current),
+                      planManager.myPlans.contains(where: {
+                        $0.status == .completed && previous.contains($0.id) && !arrivals.finished.contains($0.id)
+                      }) else { return }
+                Task {
+                  guard accountManager.currentUser?.id == owner else { return }
+                  await trustStatsManager.fetchTrustStats(for: accountManager, refresh: true)
+                }
               }
-              #endif
-              .onChange(of: modal.current) { _, route in
-                if case .arrival = route {
-                  Task {
-                    await planManager.fetchPlans(by: [.upcoming, .ongoing, .completed, .cancelled])
-                    await trustStatsManager.fetchTrustStats()
-                  }
+              .onChange(of: arrivals.resultRevision) { _, _ in
+                guard let owner = accountManager.currentUser?.id else { return }
+                Task {
+                  guard accountManager.currentUser?.id == owner else { return }
+                  async let plans: Void = planManager.fetchPlans()
+                  await trustStatsManager.fetchTrustStats(for: accountManager, refresh: true)
+                  await plans
                 }
               }
               .onChange(of: accountManager.currentUser?.id, initial: true) { old, id in
+                invitation.accountChanged(from: old, to: id)
                 if old != nil && old != id {
-                  invitation.presenting = false
-                  invitation.credential = nil
-                  planManager.myPlans = []
+                  URLCache.shared.removeAllCachedResponses()
+                  ImageCache.default.clearMemoryCache()
+                  ImageCache.default.clearDiskCache()
+                  planManager.reset()
+                  friendManager.invalidate()
                   friendManager = FriendManager()
                   trustStatsManager = TrustStatsManager()
                   modal.clearSession()
                 }
-                if id != nil && invitation.credential != nil { invitation.presenting = true }
                 arrivals.accountChanged(id)
-                NotificationManager.shared.accountChanged(id)
+                NotificationManager.shared.accountChanged(id, friends: friendManager)
                 if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }
               }
-              .overlay {
-                if let reminder = arrivals.prompts.first {
-                  let reason = arrivals.retryReasons[reminder.planId]
-                  ZStack {
-                    Color.black.opacity(0.4).ignoresSafeArea()
-                    VStack(spacing: 16) {
-                      Text(reason == nil ? "Check in now?" : "Try checking in again?").font(.headline)
-                      Text(reminder.title)
-                      Text(reason ?? "Confirm to use your current location for this check-in.").font(.subheadline)
-                      if reason != nil {
-                        Text(timerInterval: reminder.startTime...reminder.deadline, countsDown: true)
-                          .monospacedDigit().accessibilityLabel("Time left to check in")
-                      }
-                      Button(reason == nil ? "Check in" : "Retry") { arrivals.respond(to: reminder, confirm: true) }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("arrival.confirm")
-                      Button("Decline", role: .cancel) { arrivals.respond(to: reminder, confirm: false) }
+              .task(id: boundary) {
+                if let boundary { await planManager.refreshAtBoundary(boundary) }
+              }
+              .onChange(of: scenePhase, initial: true) { prior, phase in
+                if prior != .active && phase == .active && planManager.hasSnapshot {
+                  Task { await planManager.fetchPlans() }
+                }
+                if phase == .background { wasBackgrounded = true }
+                if phase == .active {
+                  invitation.expire()
+                  if wasBackgrounded, accountManager.currentUser != nil {
+                    Task { await friendManager.refreshActivity() }
+                    let messages = NotificationManager.shared.messages
+                    Task {
+                      if messages.list.loaded { await messages.refresh() }
+                      else { await messages.fetchUnread() }
                     }
-                    .multilineTextAlignment(.center).padding(24)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    .padding().accessibilityAddTraits(.isModal)
                   }
-                } else if let active = arrivals.checking.values.min(by: { $0.deadline < $1.deadline }) {
-                  VStack(spacing: 10) {
-                    ProgressView("Checking in…")
-                    Text(active.title).font(.subheadline)
-                  }
-                  .padding(24)
-                  .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                  .accessibilityIdentifier("arrival.progress")
+                  wasBackgrounded = false
                 }
-              }
-              .alert("Arrival check-in", isPresented: Binding(
-                get: { arrivals.notice != nil },
-                set: { [id = arrivals.notice?.id] presented in
-                  if !presented, let id { arrivals.dismissNotice(id) }
-                }
-              ), presenting: arrivals.notice) { _ in
-                Button("OK", role: .cancel) {}
-              } message: { notice in
-                Text(notice.text)
-              }
-              .onChange(of: scenePhase, initial: true) { _, phase in
+                planManager.liveSceneChanged(phase)
                 arrivals.sceneChanged(phase)
                 if phase == .active && !Env.localJourney {
                   NotificationManager.shared.recoverDeliveredPushes()
@@ -150,17 +196,12 @@ struct pucteeApp: App {
 
 class AppDelegate: NSObject, UIApplicationDelegate {
   
-  /// configure notification & location
+  /// Location access is requested by the action that needs it.
   func application(_ application: UIApplication,
                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     if Env.localJourney { return true }
     NotificationManager.shared.configure()
-    LocationManager.shared.requestAuthorization()
-    
-    Task { @MainActor in
-      NotificationManager.shared.registerForAPNs()
-    }
-    
+
     return true
   }
   
@@ -172,11 +213,5 @@ class AppDelegate: NSObject, UIApplicationDelegate {
   ) {
     NotificationManager.shared.didRegister(deviceToken: deviceToken)
   }
-  
-  func application(
-    _ application: UIApplication, 
-    didFailToRegisterForRemoteNotificationsWithError error: Error
-  ) {
-    NotificationManager.shared.didFailToRegister(error: error)
-  }
+
 }

@@ -1,70 +1,51 @@
-//
-//  PlanEditorLocationSection.swift
-//  puctee
-//
-//  Created by kj on 5/10/25.
-//
-
 import SwiftUI
 import MapKit
 
 struct PlanEditorLocationSection: View {
-  @Binding var vm: PlanEditorViewModel
-  @Binding var showCoordinatePicker: Bool
-  
+  let vm: PlanEditorViewModel
+  @State private var pickerSession: UUID?
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Image(systemName: "mappin").foregroundStyle(.gray)
-        UnderlinedTextField("Enter location name",
-                            text: $vm.locationNameText,
-                            font: .preferredFont(forTextStyle: .body))
-      }
-      
-      // MapKit to pick location on map
-      ZStack {
-        if vm.selectedCoordinates != nil {
-          StaticMapView(coordinate: vm.selectedCoordinates!)
+    Button { pickerSession = UUID() } label: {
+      VStack(spacing: 0) {
+        if let place = vm.location, place.isUsable {
+          MeetingPointPreview(coordinate: place.coordinate)
         } else {
-          Color.gray.opacity(0.1)
-          VStack(spacing: 8) {
-            Image(systemName: "plus.circle")
-            Text("Tap to specify location from map")
-              .font(.caption)
-          }.foregroundStyle(.primary.opacity(0.8))
+          Map(position: .constant(.region(MeetingPointDraft.fallback)), interactionModes: [])
+            .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll, showsTraffic: false))
+            .mapControlVisibility(.hidden)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .frame(height: 96)
         }
-      }.clipShape(RoundedRectangle(cornerRadius: 12))
-        .frame(height: 80)
-        .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
-        .onTapGesture {
-          showCoordinatePicker.toggle()
+        HStack(spacing: 10) {
+          Image(systemName: "mappin.and.ellipse").dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .foregroundStyle(Color(.accent)).accessibilityHidden(true)
+          Group {
+            if let place = vm.location, place.isUsable { Text(place.name) }
+            else { Text("Choose a meeting point") }
+          }
+          .multilineTextAlignment(.leading)
+          .font(.headline)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Image(systemName: "chevron.right").dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .foregroundStyle(Color(.accent)).accessibilityHidden(true)
         }
-      if let err = vm.locationError {
-        Text(err)
-          .font(.caption)
-          .foregroundColor(.red)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 46)
       }
+      .contentShape(Rectangle())
+      .clipShape(RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.passageSecondary.opacity(0.3)))
     }
-  }
-  
-  /// A static map that centers on the given coordinates and does not accept any user interaction.
-  struct StaticMapView: View {
-    let coordinate: CLLocationCoordinate2D
-    var span: CLLocationDegrees = 0.005   // Zoom level
-    
-    private var region: MKCoordinateRegion {
-      .init(center: coordinate,
-            span: .init(latitudeDelta: span, longitudeDelta: span))
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("editor.location")
+    .accessibilityHint("Choose location")
+    .navigationDestination(item: $pickerSession) { session in
+      // A popped picker must not reuse its discarded reference-type draft.
+      PlanEditorLocationPicker(location: vm.location) { vm.location = $0 }.id(session)
     }
-    
-    var body: some View {
-      Map(                                      // ← New API
-        position: .constant(.region(region)), // MapCameraPosition
-        interactionModes: []                  // All operations off
-      ) {
-        Marker("", coordinate: coordinate)    // iOS 17 Marker
-          .tint(.red)
-      }
-    }
+    if let error = vm.locationError { EditorError(error, id: "editor.locationError") }
   }
 }

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CoreLocation
 
 struct LocationShare: Codable, Identifiable, Equatable {
   let id: Int?
@@ -19,6 +20,8 @@ struct LocationShare: Codable, Identifiable, Equatable {
   let updatedAt: String?
   
   var expiresAt: TimeInterval? = nil
+
+  var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
 
   enum CodingKeys: String, CodingKey {
     case expiresAt = "expires_at"

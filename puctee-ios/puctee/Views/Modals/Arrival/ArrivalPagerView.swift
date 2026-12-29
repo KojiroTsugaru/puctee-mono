@@ -1,70 +1,31 @@
-//
-//  ArrivalPagerView.swift
-//  puctee
-//
-//  Created by kj on 8/19/25.
-//
-
 import SwiftUI
 
 struct ArrivalPagerView: View {
-  @Binding var isPresented: Bool
-  
-  let title: String
-  let isArrived: Bool
-  let previous: Double
-  let new: Double
+  let reminder: ArrivalReminder
+  let result: LocationCheckResponse
+  let onDone: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var showingTrust = false
 
-  private enum Step { case result, trustStats }
-  @State private var step: Step = .result
-  
   var body: some View {
-    GeometryReader { proxy in
-      ZStack {
-        Color.black.opacity(0.2).ignoresSafeArea()
-        
-        ZStack {
-          switch step {
-            case .result:
-              ArrivalResultPage(title: title, isArrived: isArrived) {
-                withAnimation(.easeInOut) { step = .trustStats }
-              }
-              .transition(.asymmetric(
-                insertion: .move(edge: .trailing).combined(with: .opacity),
-                removal:   .move(edge: .leading).combined(with: .opacity)
-              ))
-              
-            case .trustStats:
-              ArrivalTrustStatsPage(
-                prevLevel: previous,
-                newLevel: new,
-                onBack: {
-                  withAnimation(.easeInOut) { step = .result }
-                },
-                onDone: {
-                  withAnimation(.easeInOut) { isPresented = false }
-                }
-              )
-              .transition(.asymmetric(
-                insertion: .move(edge: .leading).combined(with: .opacity),
-                removal:   .move(edge: .trailing).combined(with: .opacity)
-              ))
+    PassageDialog {
+      VStack(spacing: 20) {
+        HStack(spacing: 6) {
+          ForEach([false, true], id: \.self) { second in
+            Capsule().fill(second == showingTrust ? Color(.accent) : .passageTrack)
+              .frame(width: second == showingTrust ? 22 : 7, height: 7)
           }
         }
-        .animation(.easeInOut, value: step)
-        .frame(height: proxy.size.height * 0.4)
-        .frame(maxWidth: .infinity)
-        .padding()
-        .background(
-          RoundedRectangle(cornerRadius: 24, style: .continuous)
-            .fill(Color(.systemBackground))
-            .shadow(color: .black.opacity(0.1), radius: 16, x: 0, y: 8)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .padding(.horizontal, 16)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityHidden(true)
+        if showingTrust {
+          ArrivalTrustStatsPage(result: result, onBack: { showingTrust = false }, onDone: onDone)
+        } else {
+          ArrivalResultPage(reminder: reminder, result: result) { showingTrust = true }
+        }
       }
+      .multilineTextAlignment(.center)
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showingTrust)
     }
+    .accessibilityAction(.escape, onDone)
   }
 }
-

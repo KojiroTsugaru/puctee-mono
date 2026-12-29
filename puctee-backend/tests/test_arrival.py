@@ -358,3 +358,217 @@ async def test_A03_F04_G08_races(sessions):
         assert set(await db.scalars(select(plan_participants.c.user_id).where(
             plan_participants.c.plan_id == pid))) == {1, 2}
         assert any(row["title"] == "Dinner" for row in await reminders("2", db))
+
+
+async def test_R05_R10_result_across_delayed_worker_and_historical_records(sessions, monkeypatch):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from app.api.routers.plans import arrival
+    from app.core.auth import get_current_username
+    from app.db.session import get_db
+
+    async def session():
+        async with sessions() as db:
+            yield db
+
+    class Clock:
+        instant = START - timedelta(seconds=1)
+
+        @classmethod
+        def now(cls, tz):
+            return cls.instant.astimezone(tz)
+
+    monkeypatch.setattr(arrival, "datetime", Clock)
+    app = FastAPI()
+    app.include_router(arrival.router, prefix="/api/plans")
+    app.dependency_overrides[get_db] = session
+    app.dependency_overrides[get_current_username] = lambda: "1"
+    path = "/api/plans/1/me/arrival-result"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        assert (await http.get(path)).status_code == 404
+        Clock.instant = END + timedelta(days=1)
+        for _ in range(2):
+            assert (await http.get(path)).status_code == 202
+        async with sessions() as db:
+            assert not any(await db.scalars(select(UserTrustStats.total_plans)))
+            assert not any(await db.scalars(select(plan_participants.c.checked_at)))
+        await sweep(END, sessions)
+        result = await http.get(path)
+        assert result.status_code == 200
+        assert result.json()["distance"] is None and not result.json()["is_arrived"]
+        assert result.json()["prev_trust_level"] == 60
+        await sweep(END, sessions)
+        assert (await http.get(path)).json() == result.json()
+        async with sessions.begin() as db:
+            stats = (await db.scalars(select(UserTrustStats))).all()
+            assert [(s.total_plans, s.late_plans) for s in stats] == [(1, 1), (1, 1)]
+            assert list(await db.scalars(select(plan_participants.c.penalty_status))) == ["required"] * 2
+            user = await db.get(User, 1)
+            for enabled, status in [(False, "upcoming"), (True, "completed"), (True, "cancelled")]:
+                db.add(Plan(title="Historic", arrival_enabled=enabled, status=status, participants=[user],
+                            start_time=START, locations=[Location(name="Cafe", user_id=1, latitude=0, longitude=0)]))
+            db.add(Plan(title="No pin", participants=[user], start_time=START))
+            db.add(Plan(title="No access", participants=[user], start_time=START,
+                        locations=[Location(name="Cafe", user_id=1, latitude=0, longitude=0)]))
+            await db.flush()
+            db.add(PlanInvite(plan_id=6, user_id=1, status="rejected"))
+        for pid in range(2, 7):
+            assert (await http.get(f"/api/plans/{pid}/me/arrival-result")).status_code == 404
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+@pytest.mark.parametrize("action", ["submit", "approve", "decline"])
+@pytest.mark.parametrize("block_first", [True, False])
+async def test_P04_P06_block_races_submission_and_review(sessions, monkeypatch, action, block_first):
+    from app.api.routers.moderation import block_user
+    from app.api.routers.plans.penalty import penalty_requests as proof
+    from app.models import BlockedUser, PenaltyApprovalRequest as Request
+    from app.schemas import BlockUserCreate, PenaltyApprovalRequestCreate
+    from app.services.penalty_review import reviewer_ids
+
+    await sweep(END, sessions)
+    deliveries = []
+
+    async def deliver(**message):
+        async with sessions() as db:
+            # A notification can precede a later block, never follow it.
+            deliveries.append((message["recipient_id"], await db.scalar(select(BlockedUser.id))))
+        return True
+
+    monkeypatch.setattr(proof, "send_penalty_approval_request_notification", deliver)
+    async with sessions.begin() as db:
+        (await db.get(User, 1)).push_token = "reviewer"
+        original = await db.scalar(select(UserTrustStats.trust_level).where(UserTrustStats.user_id == 2))
+
+    async def submit(db):
+        request = await proof.send_penalty_approval_request(1, PenaltyApprovalRequestCreate(comment="Done"), "2", db)
+        return request.id
+
+    if action != "submit":
+        async with sessions() as db:
+            rid = await submit(db)
+        assert deliveries == [(1, None)]
+        deliveries.clear()
+
+    async def compete(db):
+        if action == "submit":
+            return await submit(db)
+        try:
+            response = await proof.decide(db, 1, rid, "1", action == "approve")
+            return response.status
+        except HTTPException as exc:
+            assert exc.status_code == 403
+            return "blocked"
+
+    async def block(db):
+        await block_user(BlockUserCreate(blocked_user_id=2), "1", db)
+
+    # Ensure both orders run, with the other live transaction contending
+    # for the same plan. No scheduler-dependent winner assumptions.
+    async def race():
+        async with sessions() as winner, sessions() as other:
+            await winner.scalar(select(Plan.id).where(Plan.id == 1).with_for_update())
+            await other.execute(select(1))
+            first, second = (block, compete) if block_first else (compete, block)
+            return await asyncio.gather(first(winner), second(other))
+
+    result = (await asyncio.wait_for(race(), timeout=12))[int(block_first)]
+    async with sessions() as db:
+        request, = (await db.scalars(select(Request))).all()
+        member = (await db.execute(select(plan_participants).where(plan_participants.c.user_id == 2))).one()
+        if block_first or action == "submit":
+            if action != "submit":
+                assert result == "blocked"
+            else:
+                assert result == request.id
+            assert request.status == "approved" and request.approver_user_id == 2
+        else:
+            assert request.status == result == ("approved" if action == "approve" else "declined")
+            assert request.approver_user_id == 1
+        approved = request.status == "approved"
+        assert member.penalty_status == ("completed" if approved else "required")
+        assert (member.penalty_completed_at is not None) == approved
+        assert not (await db.scalars(reviewer_ids(1, 2))).all()
+        assert not deliveries or (not block_first and action == "submit" and deliveries == [(1, None)])
+        stats = await db.scalar(select(UserTrustStats).where(UserTrustStats.user_id == 2))
+        assert stats.total_plans == stats.late_plans == 1 and stats.trust_level == original
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_N02_concurrent_first_registration_has_exactly_one_owner(sessions):
+    from app.api.routers.users import update_push_token
+    from app.schemas import PushTokenUpdate
+
+    async def register(user_id):
+        async with sessions() as db:
+            await update_push_token(PushTokenUpdate(push_token="new-device"), None, await db.get(User, user_id), db)
+
+    await asyncio.wait_for(asyncio.gather(register(1), register(2)), timeout=10)
+    async with sessions() as db:
+        owners = (await db.scalars(select(User.id).where(User.push_token == "new-device"))).all()
+        assert len(owners) == 1 and owners[0] in (1, 2)
+
+
+async def competing_writes(sessions, first_write, second_write):
+    """Force the first write to hold the user lock while the other is waiting."""
+    async with sessions() as first, sessions() as second:
+        await first.scalar(select(User.id).where(User.id == 1).with_for_update())
+        pid = await second.scalar(text("SELECT pg_backend_pid()"))
+        attempt = asyncio.create_task(second_write(second))
+        try:
+            while not await first.scalar(text(
+                    "SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}):
+                if attempt.done():
+                    raise AssertionError("Second write did not wait for the user")
+                await asyncio.sleep(0.01)
+            return await first_write(first), await attempt
+        finally:
+            if not attempt.done():
+                attempt.cancel()
+                await asyncio.gather(attempt, return_exceptions=True)
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_M01_same_report_sent_concurrently(sessions):
+    from app.api.routers.moderation import create_content_report
+    from app.models import ContentReport
+    from app.schemas import ContentReportCreate
+
+    async def report(db):
+        try:
+            await create_content_report(ContentReportCreate(
+                content_type="user_profile", reported_user_id=2, reason="spam"), "1", db)
+            return 201
+        except HTTPException as exc:
+            return exc.status_code
+
+    outcomes = await asyncio.wait_for(competing_writes(sessions, report, report), timeout=10)
+    assert sorted(outcomes) == [201, 400]
+    async with sessions() as db:
+        reports = (await db.scalars(select(ContentReport))).all()
+        assert len(reports) == 1 and reports[0].reported_user_id == 2
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_M02_block_races_friend_accept(sessions):
+    from app.api.routers.friends import accept_friend_invite
+    from app.api.routers.moderation import block_user
+    from app.models import FriendInvite, user_friends
+    from app.schemas import BlockUserCreate
+
+    async with sessions.begin() as db:
+        db.add(FriendInvite(sender_id=2, receiver_id=1))
+
+    async def accept(db):
+        try:
+            await accept_friend_invite(1, "1", db)
+        except HTTPException as exc:
+            assert exc.status_code == 404
+
+    async def block(db):
+        await block_user(BlockUserCreate(blocked_user_id=2), "1", db)
+
+    await asyncio.wait_for(competing_writes(sessions, block, accept), timeout=10)
+    async with sessions() as db:
+        assert not (await db.execute(select(user_friends))).all()
+        assert not await db.scalar(select(FriendInvite.id).where(FriendInvite.status == "pending"))

@@ -12,11 +12,8 @@ struct UserAll: Codable {
   let email: String
   let displayName: String
   let username: String
-  let hashedPassword: String
   let isActive: Bool
-  let pushToken: String?
   let profileImageUrl: URL?
-  let trustStats: TrustStats
 }
 
 struct ProfileImageResponse: Codable {

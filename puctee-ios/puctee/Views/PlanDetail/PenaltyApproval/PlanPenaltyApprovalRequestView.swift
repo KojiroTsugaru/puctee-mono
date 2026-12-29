@@ -1,225 +1,190 @@
-//
-//  PlanPenaltyApprovalRequestView.swift
-//  puctee
-//
-//  Created by kj on 8/20/25.
-//
-
-import SwiftUI
 import PhotosUI
+import SwiftUI
+
+@MainActor @Observable
+final class ProofDraft {
+  let photo = PhotoSelection()
+  var comment = ""
+  private(set) var sending = false
+  private(set) var sent: PenaltyApprovalRequestResponse?
+  private(set) var error: LocalizedStringKey?
+
+  var tooLong: Bool { trimmed.unicodeScalars.count > 500 }
+  var canSubmit: Bool {
+    !sending && sent == nil && !tooLong && !photo.loading && !photo.failed && photo.item == nil
+  }
+  private var trimmed: String { comment.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  func submit(plan: Plan, account: AccountManager,
+              send: (Int, PenaltyApprovalRequest, Bool) async throws -> PenaltyApprovalRequestResponse) async
+    -> PenaltyApprovalRequestResponse? {
+    guard canSubmit, let owner = account.currentUser?.id,
+          plan.access(for: owner, at: .now) != .unavailable else { return nil }
+    sending = true
+    error = nil
+    defer { sending = false }
+    let draft = PenaltyApprovalRequest(comment: trimmed, proof_image_data: photo.data?.base64EncodedString())
+    do {
+      let result = try await send(plan.id, draft, plan.participants.count == 1)
+      guard !Task.isCancelled, owner == account.currentUser?.id else { return nil }
+      guard result.planId == plan.id, result.penaltyUserId == owner else { throw AuthError.invalidResponse }
+      sent = result
+      return result
+    } catch {
+      guard !Task.isCancelled, owner == account.currentUser?.id else { return nil }
+      switch error {
+      case AuthError.serverError(400), AuthError.serverError(422):
+        self.error = "Check the comment and photo, or reopen the plan to see the current status."
+      case AuthError.serverError(403), AuthError.serverError(404):
+        self.error = "This request is no longer available."
+      default:
+        self.error = "Couldn’t send proof. Check your connection and try again."
+      }
+      return nil
+    }
+  }
+}
 
 struct PlanPenaltyApprovalRequestView: View {
-  let plan: Plan?
-  
-  @Binding var isPresented: Bool
-  @State private var pickerItem: PhotosPickerItem?
-  @State private var photoData: Data?
-  @State private var isLoadingPhoto = false
-  @State private var comment = ""
-  @State private var showSentAlert = false
-  @State private var showErrorAlert = false
-  @State private var isSending = false
-  @FocusState private var isCommentFocused: Bool
-  
-  private var isSolo: Bool {
-    plan?.participants.count == 1
+  let plan: Plan
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.accountManager) private var account
+  @Environment(\.planManager) private var plans
+  @State private var draft = ProofDraft()
+  @State private var showingReceipt = false
+  @FocusState private var editing: Bool
+
+  private var title: LocalizedStringKey {
+    switch draft.sent?.status {
+    case .approved: "Penalty completed"
+    case .declined: "Request declined"
+    default: "Sent for approval"
+    }
   }
-  
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
-      // close button
-      HStack {
-        Button {
-          isPresented.toggle()
-        } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 28))
-            .foregroundStyle(.gray)
-        }
-        Spacer()
-      }
-      
-      // Title
-      VStack(alignment: .leading, spacing: 12) {
-        HStack {
-          Image(systemName: "tag.fill")
-          Text("Penalty:")
-        }
-        .font(.system(size: 16, weight: .semibold))
-        
-        Text(plan?.penalties?.first?.content ?? "")
-          .font(.system(size: 24, weight: .bold))
-      }
-      .padding(.top, 8)
-      
-      // Photo card (uploaded or placeholder)
-      PhotoCard(
-        imageData: photoData,
-        isLoading: isLoadingPhoto
-      )
-      .overlay(
-        PhotosPicker(selection: $pickerItem, matching: .images) {
-          Color.clear.contentShape(Rectangle()) // full-card tappable
-        }
-      )
-      
-      // Rounded comment field like screenshot
-      CommentField(text: $comment, isFocused: $isCommentFocused)
-      
-      // Action buttons
-      VStack(spacing: 20) {
-        if isSending {
-          HStack {
-            ProgressView()
-            Text(isSolo ? "Approving penalty for myself..." : "Sending an approval request...")
+    VStack(spacing: 0) {
+      PassageSheetHeader(title: Text("Complete penalty"), closeID: "penalty.close") { dismiss() }
+        .disabled(draft.sending || draft.sent != nil)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          Text(plan.title).font(.subheadline).foregroundStyle(Color.passageSecondary)
+          if let name = plan.penalties?.first?.content { Text(name).font(.title.bold()) }
+          if !editing { photoPicker }
+          VStack(alignment: .leading, spacing: 8) {
+            Text("Comment (optional)").font(.subheadline).foregroundStyle(Color.passageSecondary)
+              .accessibilityHidden(true)
+            TextField("", text: $draft.comment, axis: .vertical)
+              .focused($editing).lineLimit(3...7)
+              .padding(14)
+              .background(Color.passageCanvas, in: RoundedRectangle(cornerRadius: 16))
+              .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.passageSecondary.opacity(0.26)))
+              .accessibilityLabel("Comment (optional)")
+              .accessibilityIdentifier("penalty.comment")
+            if draft.tooLong {
+              Text("Use 500 characters or fewer.").font(.footnote).foregroundStyle(Color(.accent))
+            }
           }
-          .font(.caption)
         }
-        
-        Button(action: {
-          handleSendApproval()
-        }) {
-          Label(isSolo ? "Approve Myself" : "Send for Approval", systemImage: "paperplane")
-            .font(.system(size: 16, weight: .bold))
+        .padding(.horizontal, 20)
+        .padding(.vertical, editing ? 8 : 20)
+        .disabled(draft.sending || draft.sent != nil)
+      }
+      .scrollDismissesKeyboard(.interactively)
+      .scrollBounceBehavior(.basedOnSize)
+      VStack(spacing: 8) {
+        if editing {
+          Button("Done") { editing = false }
+            .buttonStyle(PassageButtonStyle(.quiet))
+            .accessibilityIdentifier("penalty.keyboardDone")
+        } else {
+          if draft.sending {
+            ProgressView("Sending proof…").accessibilityIdentifier("penalty.sending")
+          } else if let problem = draft.error {
+            Text(problem).font(.subheadline).foregroundStyle(Color(.accent)).accessibilityIdentifier("penalty.error")
+          }
+          Button(submitTitle, action: send)
+            .buttonStyle(PassageButtonStyle())
+            .disabled(!draft.canSubmit)
+            .accessibilityIdentifier("penalty.submit")
+          Button("Cancel") { dismiss() }.buttonStyle(PassageButtonStyle(.quiet))
+            .disabled(draft.sending || draft.sent != nil)
         }
-        .buttonStyle(CapsuleFillButtonStyle(.red))
-        .disabled(isLoadingPhoto || isSending)
-        .accessibilityIdentifier("penalty.submit")
-        
-        Button("Cancel") { isPresented.toggle() }
-          .font(.system(size: 16))
-          .foregroundColor(.primary)
-          .padding(.bottom, 8)
       }
+      .padding(.horizontal, 20).padding(.vertical, 8)
     }
-    .padding(20)
-    .simultaneousGesture(
-      TapGesture().onEnded { _ in
-        isCommentFocused = false
+    .foregroundStyle(Color.passageInk)
+    .background(Color.passageTicket)
+    // The picker is out of the way during typing. Keep image preparation
+    // attached to the form so opening the keyboard cannot interrupt it.
+    .task(id: draft.photo.item) { await draft.photo.loadSelection() }
+    .alert(title, isPresented: $showingReceipt) {
+      Button("OK", role: .cancel) { dismiss() }
+    }
+  }
+
+  private var submitTitle: LocalizedStringKey {
+    if draft.error != nil { return "Retry" }
+    return plan.participants.count == 1 ? "Complete penalty" : "Send for approval"
+  }
+
+  private var photoPicker: some View {
+    @Bindable var photo = draft.photo
+    let loading = photo.loading
+    let photoHeight: CGFloat = draft.error == nil ? 160 : 116
+    let preview = photo.data.flatMap { UIImage(data: $0) }
+    return VStack(spacing: 8) {
+      PhotosPicker(selection: $photo.item, matching: .images) {
+        Group {
+          if loading {
+            ProgressView("Loading photo…")
+          } else if let preview {
+            Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: photoHeight)
+              .padding(.horizontal, 48) // Keep the full receipt clear of the remove button.
+              .accessibilityLabel("Change photo")
+          } else {
+            VStack(spacing: 10) {
+              Image(systemName: "photo").font(.title).foregroundStyle(Color(.accent)).accessibilityHidden(true)
+              Text("Add proof photo (optional)").font(.subheadline).foregroundStyle(Color.passageSecondary)
+            }
+          }
+        }
+        .frame(maxWidth: .infinity).frame(minHeight: photoHeight)
+        .padding(8)
+        .background(Color.passageCanvas, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+          RoundedRectangle(cornerRadius: 16)
+            .stroke(Color.passageSecondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+        .contentShape(Rectangle())
       }
-    )
-    .alert(isSolo ? "Approved Penalty!" : "Sent approval request!", isPresented: $showSentAlert) {
-      Button("OK", role: .cancel) { isPresented = false }
-    }
-    .alert("Couldn’t send proof. Check your photo and connection, then retry.", isPresented: $showErrorAlert) {
-      Button("OK", role: .cancel) { }
-    }
-    .onChange(of: pickerItem) { _, newValue in
-      guard let item = newValue else { return }
-      isLoadingPhoto = true
-      Task {
-        defer { isLoadingPhoto = false }
-        if let data = try? await item.loadTransferable(type: Data.self) {
-          photoData = UIImage(data: data)?.jpegData(compressionQuality: 0.85)
-          if photoData == nil { showErrorAlert = true }
-        } else { showErrorAlert = true }
+      .accessibilityIdentifier("penalty.photo")
+      .disabled(photo.loading)
+      .overlay(alignment: .topTrailing) {
+        if photo.data != nil || photo.failed {
+          Button { photo.clear() } label: {
+            Image(systemName: "trash")
+              .frame(width: 48, height: 48).background(Color.passageTicket, in: Circle())
+          }
+          .accessibilityLabel("Remove photo")
+          .padding(6)
+        }
+      }
+      if photo.failed {
+        Text("Couldn’t load that photo. Choose another.").foregroundStyle(Color(.accent))
       }
     }
   }
-  
-  private func handleSendApproval() {
-    guard !isSending, plan != nil else { return }
-    isSending = true
+
+  private func send() {
+    editing = false
     Task {
-      if let planId = plan?.id {
-        do {
-          let request = PenaltyApprovalRequest(comment: comment, proof_image_data: photoData?.base64EncodedString())
-          try await PlanService.shared.requestPenaltyApproval(planId: planId, request: request, isSolo: isSolo)
-          showSentAlert.toggle()
-          isSending = false
-        } catch {
-          showErrorAlert.toggle()
-          isSending = false
-        }
-      }
+      guard let owner = account.currentUser?.id,
+            let result = await draft.submit(plan: plan, account: account, send: { id, body, solo in
+              try await PlanService.shared.requestPenaltyApproval(planId: id, request: body, isSolo: solo)
+            }) else { return }
+      showingReceipt = true
+      await plans.proofChanged(result, viewer: owner)
     }
   }
-}
-
-// MARK: - Subviews
-
-private struct PhotoCard: View {
-  let imageData: Data?
-  let isLoading: Bool
-  
-  private let corner: CGFloat = 16
-  
-  var body: some View {
-    ZStack {
-      Color(.secondarySystemBackground)
-      
-      if isLoading {
-        ProgressView()
-      } else if let data = imageData, let uiImg = UIImage(data: data) {
-        Image(uiImage: uiImg)
-          .resizable()
-          .aspectRatio(contentMode: .fill)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .accessibilityLabel("Uploaded proof image")
-      } else {
-        VStack(spacing: 8) {
-          Image(systemName: "photo.badge.plus")
-            .font(.system(size: 32))
-            .foregroundColor(.secondary)
-          Text("Upload Proof")
-            .font(.headline)
-            .foregroundColor(.secondary)
-          Text("(optional)")
-            .font(.caption)
-            .foregroundColor(.secondary)
-        }
-      }
-    }
-    .frame(height: 360)
-    .frame(width: 360)
-    .mask(
-      RoundedRectangle(cornerRadius: corner, style: .continuous)
-    )
-    .compositingGroup()
-    .overlay(
-      RoundedRectangle(cornerRadius: corner, style: .continuous)
-        .stroke(Color(.quaternaryLabel), lineWidth: 0.5)
-    )
-    .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 3)
-    .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-  }
-}
-
-private struct CommentField: View {
-  @Binding var text: String
-  @FocusState.Binding var isFocused: Bool
-  
-  var body: some View {
-    ZStack(alignment: .leading) {
-      RoundedRectangle(cornerRadius: 16, style: .continuous)
-        .fill(Color(.systemBackground))
-        .overlay(
-          RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Color(.quaternaryLabel), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 1)
-      
-      TextField("Add a comment (optional)", text: $text, axis: .vertical)
-        .focused($isFocused)
-        .submitLabel(.done)
-        .onSubmit { isFocused = false }
-        .onChange(of: text) { _, newValue in
-          if newValue.last == "\n" {
-            text.removeLast()
-            isFocused = false
-          }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .font(.body)
-    }
-    .frame(height: 56)
-  }
-}
-
-#Preview {
-  NavigationStack {
-    PlanPenaltyApprovalRequestView(plan: SampleData.planPicnic, isPresented: Binding.constant(true))
-  }
-  .preferredColorScheme(.light)
 }

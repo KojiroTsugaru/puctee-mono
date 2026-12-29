@@ -1,59 +1,74 @@
-//
-//  HomeHeader.swift
-//  puctee
-//
-//  Created by kj on 5/13/25.
-//
-
 import SwiftUI
 import Kingfisher
 
-struct HomeHeader: View {
-  @Environment(\.accountManager) private var accountManager
-  @Environment(\.planManager) private var planManager
-  @Environment(\.friendManager) private var friendManager
-  @Binding var showSidebar: Bool
-  
-  var body: some View {
-    HStack {
-      KFImage(accountManager.currentUser?.profileImageUrl)
-        .onFailure { error in
-          print("⚠️ failed to load profile image:", error)
-        }
-        .placeholder {
-          PlaceholderInitial()
-            .frame(width: 30, height: 30)
-        }
-        .resizable()
-        .scaledToFill()
-        .frame(width: 30, height: 30)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(.gray, lineWidth: 1))
-        .accessibilityElement()
-        .accessibilityLabel("Account menu")
-        .accessibilityIdentifier("home.account")
-        .accessibilityAddTraits(.isButton)
-        .onTapGesture {
-          withAnimation(.easeInOut) {
-            showSidebar.toggle()
-          }
-        }
-      
-      Text("Home")
-        .font(.title3)
-        .fontWeight(.semibold)
-        .padding(.horizontal, 4)
-      Spacer()
+struct ProfilePortrait: View {
+  let user: User
+  var size: CGFloat = 44
 
-      NavigationLink {
-        NotificationListView()
-      } label: {
-        HomeNotificationIcon()
-          .padding(.trailing)
+  var body: some View {
+    KFImage(user.profileImageUrl)
+      .cancelOnDisappear(true)
+      .placeholder {
+        Text(verbatim: String(user.displayName.prefix(1)).uppercased())
+          .font(size >= 80 ? .largeTitle.bold() : size >= 60 ? .title2.bold() : .headline)
+          .lineLimit(1).minimumScaleFactor(0.5)
+          .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+          .frame(width: size * 0.78, height: size * 0.78)
+          .foregroundStyle(Color.passageInk)
       }
-      .accessibilityLabel("Friend requests")
-      .accessibilityIdentifier("home.requests")
+      .resizable()
+      .scaledToFill()
+      .frame(width: size, height: size)
+      .background(Color.passageWash)
+      .clipShape(Circle())
+      .overlay(Circle().stroke(Color.passageTicket, lineWidth: 2))
+      .accessibilityHidden(true)
+  }
+}
+
+struct HomeHeader: View {
+  @Environment(\.accountManager) private var account
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var inbox = InboxSummary()
+  @Binding var showSidebar: Bool
+  let openProfile: () -> Void
+
+  init(showSidebar: Binding<Bool>, openProfile: @escaping () -> Void) {
+    self._showSidebar = showSidebar
+    self.openProfile = openProfile
+  }
+
+  var body: some View {
+    VStack(spacing: 4) {
+      HStack(spacing: 6) {
+        if let owner = account.currentUser {
+          Button {
+            withAnimation(reduceMotion ? nil : .easeInOut) { showSidebar.toggle() }
+          } label: {
+            ProfilePortrait(user: owner, size: 36).frame(width: 44, height: 44)
+              .contentShape(Rectangle())
+          }
+          .accessibilityLabel("Account menu")
+          .accessibilityIdentifier("home.account")
+        }
+        Spacer(minLength: 0)
+        if typeSize < .xxLarge {
+          HomeTrustStatsCardView(openProfile: openProfile)
+          Spacer(minLength: 0)
+        }
+        Button { NotificationManager.shared.showInbox = true } label: {
+          HomeNotificationIcon(pending: inbox.pending, unread: inbox.unread)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Notifications")
+        .accessibilityValue(Text(inbox.value))
+        .accessibilityIdentifier("home.requests")
+      }
+      if typeSize >= .xxLarge { HomeTrustStatsCardView(openProfile: openProfile) }
     }
-    .padding(.horizontal)
+    .buttonStyle(.plain)
+    .padding(.horizontal, 14)
+    .foregroundStyle(Color.passageInk)
   }
 }

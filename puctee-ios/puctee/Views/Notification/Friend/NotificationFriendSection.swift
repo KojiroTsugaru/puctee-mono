@@ -1,31 +1,28 @@
-//
-//  NotificationFriendSection.swift
-//  puctee
-//
-//  Created by kj on 7/29/25.
-//
-
 import SwiftUI
 
 struct NotificationFriendSection: View {
-  @Environment(\.friendManager) private var friendManager
-  
+  var showAll = false
+  @Environment(\.friendManager) private var friends
+
   var body: some View {
-    if friendManager.inboxError {
-      Button("Reload requests") { Task { await friendManager.fetchReceivedInvites() } }
-    } else if friendManager.receivedRequsts.isEmpty {
-      VStack {
-        ContentUnavailableView("No friend invitations", systemImage: "person.2.fill")
-          .padding(.top, 280)
+    let received = friends.received
+    VStack(spacing: 0) {
+      if received.failed {
+        PeopleHint(icon: "exclamationmark.circle", title: "Can’t load requests", id: "requests.error")
+        Button("Reload requests") { Task { await friends.fetchReceivedInvites() } }
+          .buttonStyle(PassageButtonStyle(.secondary))
+          .accessibilityIdentifier("inbox.retryFriends")
+          .padding(20)
+      } else if !received.loaded {
+        ProgressView("Loading requests…").padding()
+      } else if received.rows.isEmpty && showAll {
+        PeopleHint(icon: "person.2", title: "No friend requests",
+                   help: "New requests will appear here.", id: "requests.empty").padding(.top, 32)
       }
-    } else {
-      VStack(alignment: .leading) {
-        ForEach(friendManager.receivedRequsts) { invite in
-          FriendInviteListCell(invite: invite)
-          Divider()
-        }
+      ForEach(showAll ? received.rows : Array(received.rows.prefix(1))) { invite in
+        FriendInviteListCell(invite: invite)
+        if showAll { Divider().padding(.horizontal, 20) }
       }
-      .padding(.top)
     }
   }
 }

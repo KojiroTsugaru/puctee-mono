@@ -179,7 +179,8 @@ def test_expiry_and_reschedule(group):
 
 def test_private_tables_reject_direct_clients():
     tables = ("users", "plans", "plan_participants", "plan_invites", "plan_removals",
-              "alembic_version", "location_shares", "revoked_live_sessions")
+              "alembic_version", "location_shares", "revoked_live_sessions",
+              "provider_attempts", "provider_identities")
     conn = psycopg2.connect(URL.replace("+asyncpg", ""))
     try:
         with conn.cursor() as cursor:
@@ -241,3 +242,35 @@ def test_L02_block_filters_both_streams(group):
         assert stream.receive_json() == []
     with client.websocket_connect(path, headers=auth[0]) as stream:
         assert stream.receive_json() == []
+
+
+def test_L04_previous_sharing_consent_does_not_follow_new_start(group):
+    """Moving between two eligible times must end the old stream and sender."""
+    client, cursor, users, plans, auth = group
+    plan = plans[0]
+    path = f"/api/plans/{plan}/live"
+    cursor.execute("SELECT floor(extract(epoch FROM start_time))::bigint FROM plans WHERE id=%s", (plan,))
+    previous = str(cursor.fetchone()[0])
+    viewer = {**auth[0], "X-Plan-Start": previous}
+    with client.websocket_connect(path, headers=viewer) as stream:
+        assert stream.receive_json() == []
+        cursor.execute("UPDATE plans SET start_time=start_time+interval '1 minute' WHERE id=%s", (plan,))
+        assert client.put(path, json=sample(), headers=auth[1]).status_code == 204
+        with pytest.raises(WebSocketDisconnect):
+            stream.receive_json()
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(path, headers=viewer):
+            pytest.fail("Stale subscription")
+    assert client.put(path, json=sample(), headers=viewer).status_code == 403
+    current = {**viewer, "X-Plan-Start": str(int(previous) + 60)}
+    assert client.put(path, json=sample(), headers=current).status_code == 204
+    assert client.delete(path, headers=viewer).status_code == 204
+    with client.websocket_connect(path, headers=auth[1]) as stream:
+        assert [row["user_id"] for row in stream.receive_json()] == [users[0]]
+    assert client.delete(path, headers=current).status_code == 204
+    with client.websocket_connect(path, headers=current) as stream:
+        assert [row["user_id"] for row in stream.receive_json()] == [users[1]]
+        assert client.delete(f"/api/plans/{plan}/leave", headers=auth[1]).status_code == 204
+        with pytest.raises(WebSocketDisconnect):
+            stream.receive_json()
+    assert client.put(path, json=sample(), headers=current).status_code == 403

@@ -1,9 +1,10 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from app.core.auth import private_response
 from .penalties import router as penalties_router
 from .penalty_status import router as penalty_status_router
 from .penalty_requests import router as penalty_requests_router
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(private_response)])
 
 # Include all penalty-related routers
 router.include_router(penalties_router, tags=["penalties"])

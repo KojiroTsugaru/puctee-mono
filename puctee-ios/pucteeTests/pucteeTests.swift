@@ -5,6 +5,15 @@ import SwiftUI
 import UserNotifications
 @testable import puctee
 
+#if targetEnvironment(simulator)
+struct TestEnvironmentTests {
+  @Test func testHostUsesJourneyServer() {
+    #expect(Env.localJourney)
+    #expect(Env.API.baseURL == "http://127.0.0.1:18765/api/")
+  }
+}
+#endif
+
 struct ArrivalReminderTests {
   private let start = Date(timeIntervalSince1970: 2_000_000_000)
 
@@ -116,6 +125,22 @@ struct ArrivalReminderTests {
 }
 
 struct LiveMapTests {
+  @MainActor @Test func cannotOpenAnotherMembersWindow() {
+    let account = AccountManager()
+    account.currentUser = User(id: 77, email: "", displayName: "Visitor", username: "visitor")
+    let now = Date()
+    let plan = Plan(hostId: 1, id: 81, title: "Garden", startTime: now + 240, status: .upcoming,
+                    location: Location(name: "Gate", latitude: 0, longitude: 0),
+                    createdAt: now, updatedAt: nil,
+                    participants: [1, 2].map { User(id: $0, email: "", displayName: "Peer", username: "peer") },
+                    penalties: nil)
+    let coordinator = LocationShareWSCoordinator(accountManager: account)
+    coordinator.updatePlans([plan])
+    let opensForOutsider = coordinator.getWebsocket(planId: plan.id) != nil
+    #expect(!opensForOutsider)
+    coordinator.updatePlans([])
+  }
+
   @Test func filtersAndExpiresSnapshots() throws {
     let json = #"[{"plan_id":1,"user_id":2,"display_name":"Test","latitude":1,"longitude":2,"expires_at":105.5}]"#
     let rows = try JSONDecoder().decode([LocationShare].self, from: Data(json.utf8))
@@ -128,6 +153,15 @@ struct LiveMapTests {
 }
 
 struct SharedInvitationTests {
+  @Test func onlyTheExactInviteURLCanCarryACredential() throws {
+    let value = String(repeating: "a", count: 32)
+    for address in ["puctee://invite?old=1", "puctee://user@invite", "puctee://invite:80",
+                    "puctee://invite/join", "puctee://invite/", "puctee://invite?"] {
+      let url = try #require(URL(string: address + "#" + value))
+      #expect(Invitation.token(from: url) == nil)
+    }
+  }
+
   @Test func onlyCredentialLinksOpenPreview() {
     let token = String(repeating: "a", count: 32)
     #expect(Invitation.token(from: URL(string: "puctee://invite#\(token)")!) == token)
@@ -240,6 +274,17 @@ struct CheckInConsentTests {
     #expect(point.latitude == 37 && manager.stopped)
   }
 
+  @Test(arguments: [true, false])
+  func deadlineDistinguishesStaleFromMissingSamples(stale: Bool) async throws {
+    let plan = ArrivalReminder(planId: 330, userId: 890, title: "Station", startTime: Date() - 59.2)
+    let manager = StationaryLocationManager()
+    let read = Task { try await CheckInLocation(manager: manager).read(for: plan) }
+    for _ in 0..<50 where manager.starts == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    if stale { manager.send(age: 15, accuracy: 5) }
+    await #expect(throws: stale ? CheckInLocation.Failure.stale : .noUpdates) { try await read.value }
+    #expect(manager.stopped && manager.starts == 1)
+  }
+
   @Test func reportsBestAccuracyWhenNoReadingQualifies() async throws {
     let plan = ArrivalReminder(planId: 326, userId: 885, title: "Lunch",
                                startTime: Date().addingTimeInterval(-59.5))
@@ -313,7 +358,8 @@ struct CheckInConsentTests {
   @Test func deniedLocationShowsSettingsGuidanceWithoutSubmitting() async throws {
     let plan = ArrivalReminder(planId: 313, userId: 876, title: "Lunch",
                                startTime: Date().addingTimeInterval(-10))
-    let checks = ArrivalCheckCoordinator(loadReminders: { [plan] }, locate: { _ in
+    var loads = 0
+    let checks = ArrivalCheckCoordinator(loadReminders: { loads += 1; return [plan] }, locate: { _ in
       throw LocationManager.LocationError.notAuthorized
     }, submit: { _, _ in
       Issue.record("Check-in submitted without location permission")
@@ -328,6 +374,13 @@ struct CheckInConsentTests {
     for _ in 0..<50 where checks.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
     let notice = try #require(checks.notice)
     #expect(notice.text.contains("Settings"))
+    // Dismissing iOS permission UI makes the scene active, which reloads the schedule.
+    checks.sceneChanged(.inactive)
+    checks.sceneChanged(.active)
+    checks.refresh()
+    for _ in 0..<50 where loads < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads == 2)
+    #expect(checks.prompts.isEmpty)
     checks.dismissNotice(UUID())
     await Task.yield()
     #expect(checks.notice?.id == notice.id)
@@ -335,6 +388,28 @@ struct CheckInConsentTests {
     #expect(checks.notice?.id == notice.id)
     for _ in 0..<50 where checks.notice != nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(checks.notice == nil)
+    checks.sceneChanged(.background)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where loads < 3 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads == 3)
+    #expect(checks.prompts.isEmpty)
+
+    // An explicit inbox retry can still open Settings. Only returning from
+    // that trip should offer fresh consent, never submit a reading on its own.
+    checks.reopen(plan)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(checks.prompts == [plan])
+    checks.respond(to: plan, confirm: true)
+    for _ in 0..<50 where checks.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
+    let next = try #require(checks.notice)
+    checks.dismissNotice(next.id, openingSettings: true)
+    checks.refresh()
+    for _ in 0..<50 where loads < 5 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(loads == 5 && checks.prompts.isEmpty)
+    checks.sceneChanged(.background)
+    checks.sceneChanged(.active)
+    for _ in 0..<50 where checks.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(checks.prompts == [plan] && checks.notice == nil)
   }
 
   @Test(arguments: [true, false])
@@ -372,5 +447,120 @@ struct CheckInConsentTests {
     let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(update)) as? [String: Any]
     #expect(body?["penalty"] is NSNull)
     #expect(body?["participants"] == nil)
+  }
+}
+
+struct PassageAppearanceTests {
+  @MainActor @Test func launchScreenUsesTheTicketPalette() throws {
+    let launch = try #require(Bundle.main.object(forInfoDictionaryKey: "UILaunchScreen") as? [String: Any])
+    #expect(launch["UIColorName"] as? String == "PassageCanvas")
+    #expect(launch["UIImageName"] as? String == "PassageMark")
+    for scheme in [ColorScheme.light, .dark] {
+      let renderer = ImageRenderer(content: PassageLaunch()
+        .frame(width: 393, height: 852).environment(\.colorScheme, scheme))
+      let image = try #require(renderer.uiImage)
+      #expect(image.size == CGSize(width: 393, height: 852))
+      #if compiler(>=6.2)
+      let data = try #require(image.pngData())
+      Attachment.record(data, named: scheme == .light ? "launch-light.png" : "launch-dark.png")
+      #endif
+    }
+  }
+
+  @Test func ticketAndPrimaryActionResolveInBothAppearances() throws {
+    let colors: [(String, Int, Int)] = [
+      ("AccentColor", 0xA34326, 0xFFAC86), ("PassageOnAccent", 0xFFFFFF, 0x19191A),
+      ("PassageTicket", 0xFFFDFA, 0x302E2B), ("PassageCanvas", 0xF7F2E9, 0x201F1C),
+      ("PassageInk", 0x2B302E, 0xFFF9F1), ("PassageSecondary", 0x615F59, 0xD0C8BD)
+    ]
+    for (name, light, dark) in colors {
+      let color = try #require(UIColor(named: name))
+      for style in [UIUserInterfaceStyle.light, .dark] {
+        let resolved = color.resolvedColor(with: .init(userInterfaceStyle: style))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        #expect(resolved.getRed(&r, green: &g, blue: &b, alpha: &a))
+        let rgb = [r, g, b].reduce(0) { $0 * 256 + Int(($1 * 255).rounded()) }
+        #expect(rgb == (style == .light ? light : dark))
+        #expect(a == 1)
+      }
+    }
+  }
+
+  @MainActor @Test func secondaryActionsUseTheTicketsAppearance() throws {
+    // A dark sheet can be hosted by a light scene and vice versa. Inspect
+    // a solid foreground sample, independent of fonts or translated labels.
+    for style in [PassageButtonStyle.Kind.quiet, .secondary] {
+      for scheme in [ColorScheme.light, .dark] {
+        let action = Button {} label: { Rectangle().frame(width: 16, height: 16) }
+          .buttonStyle(PassageButtonStyle(style)).frame(width: 100, height: 60)
+          .background(Color.passageTicket)
+          .environment(\.colorScheme, scheme)
+        let image = try #require(ImageRenderer(content: action).cgImage)
+        let sample = try #require(image.cropping(to: CGRect(x: 50, y: 30, width: 1, height: 1)))
+        var rgba = [UInt8](repeating: 0, count: 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+          let context = try #require(CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                               bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+          context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let expected: [Int] = scheme == .dark ? [255, 172, 134] : [163, 67, 38]
+        let actual = rgba.prefix(3).map(Int.init)
+        #expect(zip(actual, expected).allSatisfy { abs($0 - $1) <= 2 },
+                "\(style) in \(scheme) produced \(actual), expected \(expected)")
+      }
+    }
+  }
+
+  @Test func displayDateUsesLocaleAndTimePreference() {
+    let date = Date(timeIntervalSince1970: 1_748_955_600)
+    #expect(formattedDateText(from: date) == date.formatted(date: .abbreviated, time: .shortened))
+
+    let utc = TimeZone(secondsFromGMT: 0)!
+    let instant = DateComponents(calendar: .init(identifier: .gregorian), timeZone: utc,
+                                 year: 2027, month: 1, day: 9, hour: 16, minute: 30).date!
+    func display(_ locale: String) -> String {
+      formattedDateText(from: instant, locale: Locale(identifier: locale), timeZone: utc)
+    }
+    #expect(display("en_US").contains("Jan 9, 2027"))
+    #expect(display("en_US").contains("4:30"))
+    #expect(display("en_GB").contains("16:30"))
+    #expect(display("ja_JP").contains("2027年1月9日"))
+    #expect(display("ja_JP").contains("16:30"))
+  }
+}
+
+
+struct PlanListCompatibilityTests {
+  @Test func viewerFieldsPreserveExistingPlanAndRosterDecoding() throws {
+    let json = #"""
+      [{
+        "id": 7, "host_id": 1, "title": "Meetup", "status": "completed",
+        "start_time": "2026-01-02T12:00:00Z", "created_at": "2026-01-01T12:00:00Z",
+        "updated_at": null,
+        "participants": [{"id": 1, "username": "alex", "display_name": "Alex", "email": ""}],
+        "locations": [{"id": 2, "name": "Park", "latitude": 0, "longitude": 0}],
+        "penalties": [{"id": 3, "plan_id": 7, "user_id": 1, "content": "Coffee"}],
+        "arrival_enabled": false, "viewer_penalty_status": "exempted", "pending_review_ids": [5, 6]
+      }]
+      """#
+    let decoder = SnakeCaseJSONDecoder()
+    let responses = try decoder.decode([PlanResponse].self, from: Data(json.utf8))
+    let plan = try Plan(from: #require(responses.first))
+    #expect(plan.id == 7 && plan.hostId == 1 && plan.status == .completed)
+    #expect(plan.title == "Meetup" && plan.location.name == "Park")
+    #expect(plan.startTime.timeIntervalSince(plan.createdAt) == 86400)
+    #expect(plan.participants.map(\.username) == ["alex"] && plan.participants.first?.email == "")
+    #expect(plan.penalties?.first?.content == "Coffee")
+    #expect(plan.viewerPenaltyStatus == .exempted && plan.pendingReviewIds == [5, 6])
+    #expect(plan.arrivalEnabled == false)
+    var older = try #require((JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])?.first)
+    for key in ["viewer_penalty_status", "pending_review_ids", "arrival_enabled"] { older[key] = nil }
+    let response = try decoder.decode(PlanResponse.self, from: JSONSerialization.data(withJSONObject: older))
+    let legacy = try Plan(from: response)
+    #expect(legacy.viewerPenaltyStatus == nil && legacy.pendingReviewIds == nil && legacy.arrivalEnabled == nil)
+    older["locations"] = []
+    let missingPin = try decoder.decode(PlanResponse.self, from: JSONSerialization.data(withJSONObject: older))
+    #expect(throws: AuthError.self) { try Plan(from: missingPin) }
   }
 }
