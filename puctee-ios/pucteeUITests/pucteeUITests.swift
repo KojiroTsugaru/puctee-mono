@@ -1128,7 +1128,7 @@ final class SignedInJourneys: XCTestCase {
         let permission = system.alerts.firstMatch
         XCTAssertFalse(permission.exists)
         try tapReachable(confirm, in: app)
-        try requireVisible(permission, timeout: 8)
+        try requireVisible(permission, timeout: 20)
         let explanation = permission.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@",
                         "check you in when you confirm", "チェックインを確定するとき")

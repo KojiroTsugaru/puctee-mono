@@ -16,7 +16,7 @@ The chart follows a shared invitation and a Coffee penalty. See J01–J10 for ac
 | Push to `main`, including a merge | All backend tests with the previous `main` commit as the migration baseline | All Swift tests, the full UI journey suite and a simulator Release build |
 | Manual workflow run | Full backend suite when running Backend | Full iOS suite and simulator Release build when running iOS |
 
-The [PR selection](.github/workflows/ios.yml) checks login validation, signup, explicit Join after sign-in, location consent and the meetup journey from saved pin through proof review. Run affected journeys locally before opening a PR. Use the manual iOS workflow for a full check before merging a risky change. The automatic full run on `main` happens after merge.
+The [PR selection](.github/workflows/ios.yml) checks login validation, signup, explicit Join after sign-in, inbox check-in consent and expiry, and the meetup journey from saved pin through proof review. The full suite also verifies the native location prompt and Settings round trip. Run affected journeys locally before opening a PR. Use the manual iOS workflow for a full check before merging a risky change. The automatic full run on `main` happens after merge.
 
 ## How to run
 
