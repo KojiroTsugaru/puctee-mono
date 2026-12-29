@@ -8,6 +8,16 @@ Use this checklist for the Passage iOS app and FastAPI. Each ID is a family of c
 
 The chart follows a shared invitation and a Coffee penalty. See J01–J10 for access, R07–R13 for check-in timing and P04–P06 for who can approve. With no eligible reviewer, a successful submission completes the obligation automatically.
 
+## GitHub Actions
+
+| Event | Backend | iOS |
+| --- | --- | --- |
+| Pull request to any branch | All PostgreSQL migration and API tests | All Swift tests and five UI smoke tests |
+| Push to `main`, including a merge | All backend tests with the previous `main` commit as the migration baseline | All Swift tests, the full UI journey suite and a simulator Release build |
+| Manual workflow run | Full backend suite when running Backend | Full iOS suite and simulator Release build when running iOS |
+
+The [PR selection](.github/workflows/ios.yml) checks login validation, signup, explicit Join after sign-in, location consent and the meetup journey from saved pin through proof review. Run affected journeys locally before opening a PR. Use the manual iOS workflow for a full check before merging a risky change. The automatic full run on `main` happens after merge.
+
 ## How to run
 
 Use a clean worktree, Python 3.11 with [backend development dependencies](puctee-backend/requirements-dev.txt) in `puctee-backend/.venv`, PostgreSQL tools and a local `origin/main` ref. Use a signed-out dedicated iOS 18.5 simulator and Xcode 26 or later. Set `SIMULATOR_ID` to its UDID from `xcrun simctl list devices available`. Keep personal accounts and production settings out of the run.

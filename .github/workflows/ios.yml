@@ -1,6 +1,8 @@
 name: iOS
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -80,12 +82,28 @@ jobs:
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
             -only-testing:pucteeTests test
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            echo "Running five UI smoke tests"
+            ui_tests=(
+              -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled
+              -only-testing:pucteeUITests/SignedInJourneys/testSignupAndPasswordRules
+              -only-testing:pucteeUITests/SignedInJourneys/testSignedOutCodeWaitsForExplicitJoin
+              -only-testing:pucteeUITests/SignedInJourneys/testCheckInRequestsLocationAfterConsentAndHandlesDenial
+              -only-testing:pucteeUITests/SignedInJourneys/testCompleteMeetupFromSavedPinToPeerReview
+            )
+          else
+            echo "Running the full UI journey suite"
+            ui_tests=(
+              -only-testing:pucteeUITests/SignedInJourneys
+              -only-testing:pucteeUITests/pucteeUITests/testSignupRequiresName
+              -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled
+            )
+          fi
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
-            -only-testing:pucteeUITests/SignedInJourneys \
-            -only-testing:pucteeUITests/pucteeUITests/testSignupRequiresName \
-            -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled test
+            "${ui_tests[@]}" test
       - name: Build Release
+        if: github.event_name != 'pull_request'
         run: |
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -configuration Release build
