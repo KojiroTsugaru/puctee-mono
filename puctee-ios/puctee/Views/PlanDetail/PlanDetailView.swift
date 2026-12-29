@@ -116,6 +116,51 @@ struct PlanDetailView: View {
   }
 
   var body: some View {
+    let confirmationTitle: LocalizedStringKey = access == .host ? "Delete plan?" : "Leave plan?"
+    let confirmationAction: LocalizedStringKey = access == .host ? "Delete plan" : "Leave plan"
+    presentedDetail
+      .alert(confirmationTitle, isPresented: $confirming) {
+        Button(confirmationAction, role: .destructive) {
+          depart()
+        }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        if access == .host { Text("This plan can’t be recovered.") }
+        else { Text(detail.plan?.title ?? "") }
+      }
+      .alert("Couldn’t update the plan", isPresented: showingFailure, presenting: failure) { _ in
+        Button("OK", role: .cancel) {}
+      } message: { Text($0) }
+  }
+
+  private var showingFailure: Binding<Bool> {
+    Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
+  }
+
+  private var presentedDetail: some View {
+    detailPage
+      .sheet(item: $sheet, onDismiss: { Task { await reload() } }) { item in
+        if let plan = detail.plan, access != .unavailable {
+          switch item {
+          case .created:
+            CelebratePlanCreationModal(plan: plan, share: { sheet = .share }, close: { sheet = nil })
+          case .share: ManageInvitation(plan: plan)
+          case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: plan.hostId)
+          case .proof:
+            PlanPenaltyApprovalRequestView(plan: plan)
+              .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(640), .large])
+              .presentationContentInteraction(.scrolls)
+              .presentationDragIndicator(.visible)
+              .interactiveDismissDisabled()
+          }
+        }
+      }
+      .fullScreenCover(isPresented: $editing, onDismiss: { Task { await reload() } }) {
+        if let plan = detail.plan { PlanEditorView(plan: plan) }
+      }
+  }
+
+  private var detailPage: some View {
     Group {
       if let plan = detail.plan, access != .unavailable {
         content(plan)
@@ -175,39 +220,6 @@ struct PlanDetailView: View {
       if sheet == nil && !editing && !sending { Task { await reload() } }
     }
     .onChange(of: account.currentUser?.id) { _, _ in revoke() }
-    .sheet(item: $sheet, onDismiss: { Task { await reload() } }) { item in
-      if let plan = detail.plan, access != .unavailable {
-        switch item {
-        case .created:
-          CelebratePlanCreationModal(plan: plan, share: { sheet = .share }, close: { sheet = nil })
-        case .share: ManageInvitation(plan: plan)
-        case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: plan.hostId)
-        case .proof:
-          PlanPenaltyApprovalRequestView(plan: plan)
-            .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(640), .large])
-            .presentationContentInteraction(.scrolls)
-            .presentationDragIndicator(.visible)
-            .interactiveDismissDisabled()
-        }
-      }
-    }
-    .fullScreenCover(isPresented: $editing, onDismiss: { Task { await reload() } }) {
-      if let plan = detail.plan { PlanEditorView(plan: plan) }
-    }
-    .alert(access == .host ? "Delete plan?" : "Leave plan?", isPresented: $confirming) {
-      Button(access == .host ? "Delete plan" : "Leave plan", role: .destructive) {
-        depart()
-      }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      if access == .host { Text("This plan can’t be recovered.") }
-      else { Text(detail.plan?.title ?? "") }
-    }
-    .alert("Couldn’t update the plan", isPresented: Binding(
-      get: { failure != nil }, set: { if !$0 { failure = nil } }
-    ), presenting: failure) { _ in
-      Button("OK", role: .cancel) {}
-    } message: { Text($0) }
   }
 
   private var options: some View {

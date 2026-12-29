@@ -58,6 +58,7 @@ jobs:
           server=$!
           trap 'kill -TERM "$server" 2>/dev/null || true' EXIT
           # Cold imports on Intel can outlast a 30-second probe.
+          startup_timeout=300
           started=$SECONDS
           while true; do
             if ! kill -0 "$server" 2>/dev/null; then
@@ -70,8 +71,8 @@ jobs:
               echo "Journey server ready after $((SECONDS - started))s"
               break
             fi
-            if (( SECONDS - started >= 180 )); then
-              echo "::error::Journey server did not become ready within 180 seconds"
+            if (( SECONDS - started >= startup_timeout )); then
+              echo "::error::Journey server did not become ready within $startup_timeout seconds"
               exit 1
             fi
             sleep 1
