@@ -1148,11 +1148,22 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
         XCTAssertFalse(permission.exists || confirm.exists)
 
-        // Request another attempt from the inbox and follow the real Settings
-        // handoff. Returning, even without changing access, still needs consent.
+        // Denial must still allow an explicit retry from the inbox.
         try tapReachable(app.buttons["home.requests"], in: app)
         let row = app.buttons["inbox.arrival." + (try XCTUnwrap(fixture["id"]))]
         try tapReachable(row, in: app)
+        try tapReachable(confirm, in: app)
+        try requireVisible(settings)
+        try tapReachable(app.buttons["Close"], in: app)
+        XCTAssertTrue(settings.waitForNonExistence(timeout: 5))
+
+        // Give the native Settings round trip its own one-minute window.
+        // Preserve the denied permission and keep this start time unchanged
+        // across the handoff so only the explicit Settings retry can reopen it.
+        XCUIDevice.shared.press(.home)
+        try await mutate(clock + "/schedule")
+        app.activate()
+        try requireVisible(confirm, timeout: 25)
         try tapReachable(confirm, in: app)
         try tapReachable(settings, in: app)
         let preferences = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
