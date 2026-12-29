@@ -1,9 +1,15 @@
 """Local simulator fixture. Run with python -m scripts.journey_server."""
+import faulthandler
 import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from tempfile import TemporaryDirectory
+
+if __name__ == "__main__":
+    # Surface blocked imports or fixture creation before CI stops the server.
+    print("Loading journey server dependencies")
+    faulthandler.dump_traceback_later(60, repeat=True)
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Depends, Response
@@ -90,6 +96,8 @@ async def lifespan(app):
         try:
             # Exercise signup and plan creation before Uvicorn accepts /ready.
             app.state.first_fixture = await create_fixture()
+            if __name__ == "__main__":
+                faulthandler.cancel_dump_traceback_later()
             yield
         finally:
             users.store_profile_image = original_portrait

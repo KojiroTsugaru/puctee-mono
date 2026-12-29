@@ -54,11 +54,28 @@ jobs:
           echo "SIMULATOR_ID=$device" >> "$GITHUB_ENV"
       - name: Run Swift and UI tests with the isolated journey server
         run: |
-          (cd ../puctee-backend && exec python -m scripts.journey_server) &
+          (cd ../puctee-backend && exec python -u -m scripts.journey_server) &
           server=$!
           trap 'kill -TERM "$server" 2>/dev/null || true' EXIT
-          curl -fsS --max-time 5 --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:18765/ready
-          kill -0 "$server"
+          # Cold imports on the Intel fallback can outlast a 30-second probe.
+          started=$SECONDS
+          while true; do
+            if ! kill -0 "$server" 2>/dev/null; then
+              echo "::error::Journey server exited before becoming ready"
+              wait "$server"
+              exit 1
+            fi
+            if curl -fs --max-time 2 -o /dev/null http://127.0.0.1:18765/ready; then
+              kill -0 "$server"
+              echo "Journey server ready after $((SECONDS - started))s"
+              break
+            fi
+            if (( SECONDS - started >= 180 )); then
+              echo "::error::Journey server did not become ready within 180 seconds"
+              exit 1
+            fi
+            sleep 1
+          done
           xcodebuild -project puctee.xcodeproj -scheme puctee -disableAutomaticPackageResolution \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO \
             -only-testing:pucteeTests test
