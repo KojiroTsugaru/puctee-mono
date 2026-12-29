@@ -26,6 +26,10 @@ struct UserProfileView: View {
   @State private var safety = ProfileSafety()
   private var inbox = InboxSummary()
 
+  init(userProfileType: UserProfileType) {
+    self.userProfileType = userProfileType
+  }
+
   var body: some View {
     ScrollView {
       if let user = userProfileType.user(in: account), account.currentUser != nil {

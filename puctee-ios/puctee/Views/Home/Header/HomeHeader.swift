@@ -34,6 +34,11 @@ struct HomeHeader: View {
   @Binding var showSidebar: Bool
   let openProfile: () -> Void
 
+  init(showSidebar: Binding<Bool>, openProfile: @escaping () -> Void) {
+    self._showSidebar = showSidebar
+    self.openProfile = openProfile
+  }
+
   var body: some View {
     VStack(spacing: 4) {
       HStack(spacing: 6) {
