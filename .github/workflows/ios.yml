@@ -8,9 +8,9 @@ permissions:
 
 jobs:
   ios:
-    # Give reruns a separate pool when GitHub cannot allocate an Arm runner.
-    runs-on: ${{ github.run_attempt == '1' && 'macos-15' || 'macos-15-intel' }}
-    # The complete journey suite also runs on the slower Intel fallback.
+    # Prefer Intel during Arm capacity shortages. Retry on the other pool.
+    runs-on: ${{ github.run_attempt == '2' && 'macos-15' || 'macos-15-intel' }}
+    # Allow for the full journey suite on Intel.
     timeout-minutes: 120
     env:
       # Both runner images default to Swift 6.1. Isolated deinit needs 6.2.
@@ -57,7 +57,7 @@ jobs:
           (cd ../puctee-backend && exec python -u -m scripts.journey_server) &
           server=$!
           trap 'kill -TERM "$server" 2>/dev/null || true' EXIT
-          # Cold imports on the Intel fallback can outlast a 30-second probe.
+          # Cold imports on Intel can outlast a 30-second probe.
           started=$SECONDS
           while true; do
             if ! kill -0 "$server" 2>/dev/null; then

@@ -18,8 +18,12 @@ struct InvitationTests {
 
   @Test func codeAndLinkUseServerFormats() throws {
     #expect(Invitation.Credential.typed(" a2a2 A2A2\na2a2 a2a2 ") == .code(code))
-    for bad in ["", String(code.dropFirst()), code + "A", "A0" + code.dropLast(2),
-                "A8" + code.dropLast(2), code + "=", "ß" + code.dropLast(2)] {
+    let suffix = String(code.dropLast(2))
+    let invalidCodes: [String] = [
+      "", String(code.dropFirst()), code + "A", "A0" + suffix,
+      "A8" + suffix, code + "=", "ß" + suffix
+    ]
+    for bad in invalidCodes {
       #expect(Invitation.Credential.typed(bad) == nil)
     }
     let access = InvitationAccess(friendsOnly: true, code: code, token: token)
