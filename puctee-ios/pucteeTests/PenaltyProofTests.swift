@@ -34,8 +34,18 @@ extension PenaltyProofTests {
 
   private func proof(_ status: Proof.Status = .pending, id: Int = 44, reviewer: Int? = nil) -> Proof {
     Proof(id: id, planId: 6, penaltyUserId: 2, penaltyName: "Coffee for everyone",
-          comment: "Coffee", proofImageUrl: nil, status: status, approverUserId: reviewer,
+          comment: "Coffee", status: status, approverUserId: reviewer,
           approvedAt: status == .approved ? .now : nil, createdAt: .now, updatedAt: nil)
+  }
+
+  @Test func proofPhotoDeadlineIsExclusive() throws {
+    var receipt = proof(.approved)
+    let deadline = Date(timeIntervalSince1970: 2_000_000_000)
+    #expect(!receipt.photoExpired(at: deadline))
+    receipt.proofExpiresAt = deadline
+    #expect(!receipt.photoExpired(at: deadline - 1))
+    #expect(receipt.photoExpired(at: deadline))
+    #expect(receipt.photoExpired(at: deadline + 1))
   }
 
   @Test func photoFailureRetryAndDuplicateSubmissionKeepOneDraft() async throws {
@@ -81,6 +91,16 @@ extension PenaltyProofTests {
     let result = await retry.value
     #expect(duplicate == nil && result?.status == .approved && posts == 2)
     #expect(draft.sent == result && draft.error == nil && !draft.canSubmit)
+  }
+
+  @Test func removedMeetupPreventsProofRetry() async {
+    let account = AccountManager()
+    account.currentUser = member(2)
+    let draft = ProofDraft()
+    let result = await draft.submit(plan: plan(), account: account) { _, _, _ in
+      throw AuthError.serverError(404)
+    }
+    #expect(result == nil && draft.unavailable && !draft.canSubmit)
   }
 
   @Test func filteredCommentKeepsTheDraftAndAcceptsACorrection() async {

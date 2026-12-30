@@ -311,7 +311,8 @@ class PenaltyApprovalRequestResponse(BaseModel):
     penalty_user_id: int
     penalty_name: Optional[str] = None
     comment: Optional[str] = None
-    proof_image_url: Optional[str] = None
+    has_proof_image: bool = False
+    proof_expires_at: Optional[UTCDate] = None
     status: str
     approver_user_id: Optional[int] = None
     approved_at: Optional[UTCDate] = None

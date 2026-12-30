@@ -178,6 +178,14 @@ class Penalty(Base):
     user = relationship("User", back_populates="penalties")
     approval_requests = relationship("PenaltyApprovalRequest", back_populates="penalty")
 
+class ProofDeletion(Base):
+    __tablename__ = "proof_deletions"
+
+    key = Column(String, primary_key=True)
+    due_at = Column(PlanTime, nullable=False, index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+
+
 class PenaltyApprovalRequest(Base):
     __tablename__ = "penalty_approval_requests"
 
@@ -186,7 +194,16 @@ class PenaltyApprovalRequest(Base):
     penalty_id = Column(Integer, ForeignKey('penalties.id'), nullable=True)  # Optional link to specific penalty
     penalty_user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)  # User requesting approval
     comment = Column(Text, nullable=True)  # Optional comment from user
-    proof_image_url = Column(String, nullable=True)  # Optional proof image URL
+    # Only for controlled migration. Never serialize a legacy public URL.
+    legacy_proof_url = Column("proof_image_url", String)
+    proof_key = Column(String, unique=True)
+    proof_expires_at = Column(PlanTime, index=True)
+
+    @property
+    def has_proof_image(self):
+        from app.services.proof_photos import accessible
+        return accessible(self)
+
     status = Column(String, default='pending')  # pending, approved, declined
     approver_user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)  # User who approved/declined
     approved_at = Column(DateTime(timezone=True), nullable=True)  # When approved/declined

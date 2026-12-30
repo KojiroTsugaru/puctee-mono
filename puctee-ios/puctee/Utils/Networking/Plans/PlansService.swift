@@ -169,6 +169,7 @@ extension PlanService {
                                                body: Data? = nil) async throws -> Result {
     guard let url = URL(string: Env.API.baseURL + "plans/" + path) else { throw AuthError.badURL }
     var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.setValue("1", forHTTPHeaderField: "X-Proof-Version")
     request.httpMethod = method
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")

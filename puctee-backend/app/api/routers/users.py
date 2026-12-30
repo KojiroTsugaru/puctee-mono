@@ -17,8 +17,8 @@ from app.core.auth import (
 )
 from app.db.db_users import get_current_user as current_account
 from app.db.session import get_db
-from app.services.penalty_review import complete_without_reviewers, lock_member_plans
-from app.models import User, UserTrustStats, blocked, Plan, PenaltyApprovalRequest, ProviderIdentity, ProviderAttempt
+from app.services.penalty_review import complete_without_reviewers, lock_member_plans, retire_meetups
+from app.models import User, UserTrustStats, blocked, Plan, ProviderIdentity, ProviderAttempt
 from app.schemas import (
     AccountResponse, ProfileImageResponse, PublicUserResponse,
     PushTokenUpdate, Token, UserCreate, UserUpdate, UserTrustStatsResponse,
@@ -367,20 +367,19 @@ async def delete_account(
     
     try:
         plan_ids = await lock_member_plans(db, user.id)
-        # A departing host takes the meeting pin with them. Retire their
-        # upcoming plans before deleting the account so guests are never charged.
-        hosted = await db.scalars(select(Plan).where(
-            Plan.host_id == user.id, Plan.status == "upcoming").with_for_update())
-        for plan in hosted:
-            await db.execute(delete(PenaltyApprovalRequest).where(PenaltyApprovalRequest.plan_id == plan.id))
-            await db.delete(plan)
-        await db.flush()
+        # Retire hosted obligations before the final-reviewer rule runs.
+        # Trust is already settled separately and must not be recomputed.
+        hosted = list(await db.scalars(select(Plan).where(
+            Plan.host_id == user.id, Plan.status.in_(("upcoming", "completed"))
+        ).order_by(Plan.id).with_for_update()))
+        retired = {plan.id for plan in hosted}
+        await retire_meetups(db, hosted, departing_user=user.id)
+        plan_ids = [pid for pid in plan_ids if pid not in retired]
         identity = await db.scalar(select(ProviderIdentity).where(ProviderIdentity.user_id == user.id))
         if identity:
             await db.execute(delete(ProviderAttempt).where(
                 ProviderAttempt.provider == identity.provider, ProviderAttempt.subject == identity.subject))
             await db.delete(identity)
-        await db.execute(delete(PenaltyApprovalRequest).where(PenaltyApprovalRequest.penalty_user_id == user.id))
         await db.delete(user)
         await db.flush()
         await complete_without_reviewers(db, plan_ids)

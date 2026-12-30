@@ -37,7 +37,7 @@ struct SettingView: View {
           Button("Delete", role: .destructive) { perform(.delete) }
           Button("Cancel", role: .cancel) {}
         } message: {
-          Text("Your account and upcoming plans you host will be deleted. This can’t be undone.")
+          Text("Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone.")
         }
         if let working {
           ProgressView(working == .delete ? "Deleting account…" : "Logging out…")

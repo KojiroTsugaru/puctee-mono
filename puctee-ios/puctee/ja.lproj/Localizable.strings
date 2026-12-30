@@ -389,7 +389,6 @@
 "You’ll need to log in again." = "次回は再度ログインが必要です。";
 "Delete account" = "アカウント削除";
 "Delete account?" = "アカウントを削除しますか？";
-"Your account and upcoming plans you host will be deleted. This can’t be undone." = "アカウントとあなたが主催する今後の予定が削除されます。この操作は取り消せません。";
 "Deleting your account is permanent." = "アカウントを削除すると元に戻せません。";
 "Deleting account…" = "アカウントを削除中…";
 "Logging out…" = "ログアウト中…";
@@ -439,3 +438,8 @@
 "Profile unavailable" = "プロフィールを表示できません";
 "Check the plan name, meeting point, time and penalty." = "予定名、集合場所、日時、ペナルティを確認してください。";
 "STAGING" = "テスト環境";
+"Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone." = "アカウントと、あなたが主催する今後および終了した予定が削除されます。これらの予定の未完了のペナルティは取り消されます。この操作は元に戻せません。";
+"Proof photo expired" = "証明写真の有効期限が切れました";
+"Photo expires %@" = "写真の有効期限：%@";
+"Approved photos are available for up to seven days." = "承認された写真は最長7日間閲覧できます。";
+"This meetup is no longer available." = "この予定はもう利用できません。";

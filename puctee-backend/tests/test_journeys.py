@@ -349,7 +349,7 @@ async def test_P05_failed_proof(client, pair, monkeypatch):
     assert await penalty(client, b, path) == "required"
     assert await call(client, a, "GET", submit + "s") == []
     result = await call(client, b, "POST", submit, json=data)
-    assert result["proof_image_url"] == "https://example.com/proof.jpg"
+    assert result["has_proof_image"] and "proof_image_url" not in result
     assert len(await call(client, a, "GET", submit + "s")) == 1
 
 
@@ -942,7 +942,7 @@ async def test_P05_only_image_rejected_text_and_delivery_failure(client, pair, m
     upload.assert_not_awaited()
     notify.assert_not_awaited()
     request = await call(client, author, "POST", submit, json=payload)
-    assert request["comment"] is None and request["proof_image_url"] == upload.return_value
+    assert request["comment"] is None and request["has_proof_image"] and "proof_image_url" not in request
     assert request["status"] == "pending" and await penalty(client, author, path) == "pendingApproval"
     assert upload.await_count == notify.await_count == 1
     await call(client, author, "POST", submit, 400, json=payload)
@@ -1164,3 +1164,192 @@ async def test_M03_filtered_text_then_edit_shared_meetup(client, pair):
         saved = await call(client, actor, "GET", path)
         assert saved["title"] == "Lunch break" and saved["penalties"][0]["content"] == "Coffee"
         assert any(peer["display_name"] == "Alex A" for peer in saved["participants"])
+
+
+@pytest.mark.parametrize("state", ["required", "pending", "approved", "declined"])
+@pytest.mark.parametrize("group", [True, False])
+async def test_completed_host_deletion(client, pair, registered, monkeypatch, state, group):
+    (host, _), (guest, _) = pair
+    survivors = [guest]
+    path = await meetup(client, pair, monkeypatch)
+    if group:
+        peer = bearer(registered)
+        invite = await call(client, host, "GET", path + "/share")
+        await call(client, peer, "POST", path + "/join", json={"code": invite["code"]})
+        survivors.append(peer)
+    for actor in [host, *survivors]:
+        await call(client, actor, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    if state != "required":
+        proof = await call(client, guest, "POST", path + "/penalty-approval-request", json={"comment": "done"})
+        rid = proof["id"]
+        if state in ("approved", "declined"):
+            route = "approval" if state == "approved" else "decline"
+            await call(client, host, "POST", f"{path}/penalty-{route}/{rid}")
+    stats = "/api/users/me/trust-stats"
+    before = [await call(client, actor, "GET", stats) for actor in survivors]
+    await call(client, host, "DELETE", "/api/users/me")
+    for actor, expected in zip(survivors, before):
+        assert await call(client, actor, "GET", stats) == expected
+        assert await listed(client, actor) == []
+        await call(client, actor, "GET", path, 404)
+        await call(client, actor, "GET", path + "/me/penalty-status", 404)
+        if state != "required":
+            await call(client, actor, "GET", f"{PLANS}/penalty-approval-requests/{rid}", 404)
+            await call(client, actor, "POST", f"{path}/penalty-approval/{rid}", 404)
+
+
+@pytest.mark.parametrize("mode", ["manual", "solo", "delete", "decline", "block"])
+async def test_private_proof_lifecycle(client, pair, registered, monkeypatch, mode):
+    from io import BytesIO
+    from base64 import b64encode
+    from PIL import Image
+    from sqlalchemy import select
+    from app.api.routers.plans.penalty import penalty_requests
+    from app.services import proof_photos
+    from app.models import ProofDeletion
+
+    (host, hid), (guest, _) = pair
+    solo = mode == "solo"
+    author = host if solo else guest
+    path = await meetup(client, pair, monkeypatch, solo=solo)
+    for actor in ([host] if solo else [host, guest]):
+        await call(client, actor, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    objects = {}
+
+    async def upload(image_data, key):
+        objects[key] = image_data
+
+    async def read(key):
+        return objects[key]
+
+    async def remove(key):
+        objects.pop(key, None)
+
+    async def outage(key):
+        raise TimeoutError
+
+    monkeypatch.setattr(penalty_requests, "upload_proof_image", upload)
+    monkeypatch.setattr(penalty_requests, "read_proof_image", read)
+    image = BytesIO()
+    Image.new("RGB", (2, 2)).save(image, "PNG")
+    result = await call(client, author, "POST", path + "/penalty-approval-request",
+                        json={"proof_image_data": b64encode(image.getvalue()).decode()})
+    rid = result["id"]
+    route = f"{PLANS}/penalty-approval-requests/{rid}"
+    photo = route + "/image"
+    assert result["has_proof_image"] and next(iter(objects)) not in str(result)
+    response = await client.get(photo, headers=host)
+    assert response.content.startswith(b"\xff\xd8") and response.headers["cache-control"] == "private, no-store"
+    await call(client, bearer(registered), "GET", photo, 404)
+    if mode == "block":
+        await call(client, guest, "POST", "/api/moderation/block", 201, json={"blocked_user_id": hid})
+        await call(client, host, "GET", photo, 404)
+        assert (await client.get(photo, headers=guest)).status_code == 200
+        return
+    if not solo:
+        action = "decline" if mode == "decline" else "approval"
+        await call(client, host, "POST", f"{path}/penalty-{action}/{rid}", 409)
+        result = await call(client, host | {"X-Proof-Version": "1"}, "POST", f"{path}/penalty-{action}/{rid}")
+    if mode == "delete":
+        await call(client, host, "DELETE", "/api/users/me")
+    elif mode != "decline":
+        end = datetime.fromisoformat(result["proof_expires_at"])
+        assert end == datetime.fromisoformat(result["approved_at"]) + timedelta(hours=168)
+        monkeypatch.setattr(proof_photos, "now", lambda: end - timedelta(seconds=1))
+        assert (await client.get(photo, headers=author)).status_code == 200
+        monkeypatch.setattr(proof_photos, "now", lambda: end)
+        expired = await call(client, author, "GET", route)
+        assert not expired["has_proof_image"] and expired["status"] == "approved"
+    await call(client, author, "GET", photo, 404)
+    monkeypatch.setattr(proof_photos.storage, "delete_proof_image", outage)
+    async with journey_session() as db:
+        await proof_photos.sweep(db)
+        job = await db.scalar(select(ProofDeletion))
+        assert job.attempts == 1 and job.key in objects
+        retry = job.due_at
+    monkeypatch.setattr(proof_photos, "now", lambda: retry)
+    monkeypatch.setattr(proof_photos.storage, "delete_proof_image", remove)
+    async with journey_session() as db:
+        await proof_photos.sweep(db)
+        await proof_photos.sweep(db)
+        assert not objects and not await db.scalar(select(ProofDeletion))
+
+
+@pytest.mark.parametrize("case", ["pending", "expired", "approved", "unknown", "mismatch"])
+async def test_migrate_proof(client, pair, monkeypatch, case):
+    from sqlalchemy import select
+    from app.core import storage
+    from app.models import PenaltyApprovalRequest as Request, ProofDeletion
+    from scripts.migrate_proofs import migrate_one, classify
+
+    (host, _), (guest, uid) = pair
+    path = await meetup(client, pair, monkeypatch)
+    await call(client, guest, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    request = await call(client, guest, "POST", path + "/penalty-approval-request", json={"comment": "ok"})
+    rid = request["id"]
+    monkeypatch.setattr(storage.settings, "SUPABASE_URL", "https://fixture.invalid")
+    monkeypatch.setattr(storage.settings, "SUPABASE_STORAGE_BUCKET", "avatars")
+    key = f"penalty_proof_images/{uid}_{rid}.jpg"
+    original = "https://fixture.invalid/storage/v1/object/public/avatars/" + key
+    approved = datetime.now(timezone.utc) - timedelta(days=8 if case == "expired" else 2)
+    async with journey_session() as db:
+        row = await db.get(Request, rid)
+        row.legacy_proof_url = original if case != "unknown" else "https://other.invalid/avatar.jpg"
+        if case in ("expired", "approved"):
+            row.status, row.approved_at = "approved", approved
+        await db.commit()
+    objects = {key: b"original"}
+
+    async def read(name):
+        return objects[name]
+
+    async def upload(data, name):
+        objects[name] = b"bad" if case == "mismatch" else data
+
+    monkeypatch.setattr(storage, "read_proof_image", read)
+    monkeypatch.setattr(storage, "upload_proof_image", upload)
+    async with journey_session() as db:
+        if case == "mismatch":
+            with pytest.raises(RuntimeError):
+                await migrate_one(db, rid)
+            await db.rollback()
+        else:
+            await migrate_one(db, rid)
+    async with journey_session() as db:
+        row = await db.get(Request, rid)
+        jobs = list(await db.scalars(select(ProofDeletion.key)))
+        if case == "unknown":
+            assert classify(row) == "manual_review" and not jobs
+        elif case == "mismatch":
+            assert row.legacy_proof_url == original and not row.proof_key
+            assert key not in jobs and len(jobs) == 1
+        else:
+            assert jobs == [key] and not row.legacy_proof_url
+            if case == "expired":
+                assert not row.proof_key and len(objects) == 1
+            else:
+                assert objects[row.proof_key] == b"original"
+                if case == "approved":
+                    assert row.proof_expires_at == approved + timedelta(days=7)
+    assert "https://" not in str(await call(client, host, "GET", path + "/penalty-approval-requests"))
+
+
+async def test_repair_only_reviewed_hostless_completed_plans(client, pair, monkeypatch):
+    from app.models import Plan
+    from scripts.migrate_proofs import repair
+
+    path = await meetup(client, pair, monkeypatch)
+    pid = int(path.split("/")[-1])
+    for actor, _ in pair:
+        await call(client, actor, "POST", path + "/arrival", json={"latitude": 1, "longitude": 0})
+    async with journey_session() as db:
+        with pytest.raises(RuntimeError):
+            await repair(db, [pid], True)
+        (await db.get(Plan, pid)).host_id = None
+        await db.commit()
+        await repair(db, [pid], False)
+        assert await db.get(Plan, pid)
+        with pytest.raises(RuntimeError):
+            await repair(db, [pid, pid + 1], True)
+        await repair(db, [pid], True)
+        assert not await db.get(Plan, pid)

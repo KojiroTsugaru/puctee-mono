@@ -98,40 +98,6 @@ async def create_penalty(
 async def upload_penalty_proof(
     plan_id: int,
     penalty_id: int,
-    proof_url: str,
     current_user: str = Depends(get_current_username),
-    db: AsyncSession = Depends(get_db)
 ):
-    # Get current user
-    result = await db.execute(select(User).where(User.username == current_user))
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-    # Get plan
-    result = await db.execute(
-        select(Plan).where(
-            Plan.id == plan_id,
-            Plan.participants.contains(user)
-        )
-    )
-    plan = result.scalar_one_or_none()
-    if not plan:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found")
-
-    # Get penalty
-    result = await db.execute(
-        select(Penalty).where(
-            Penalty.id == penalty_id,
-            Penalty.plan_id == plan_id,
-            Penalty.user_id == user.id
-        )
-    )
-    penalty = result.scalar_one_or_none()
-    if not penalty:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Penalty not found")
-
-    # Update penalty
-    penalty.proof_url = proof_url
-    await db.commit()
-    return {"message": "Proof uploaded successfully"}
+    raise HTTPException(410, "Update the app to submit a private penalty approval request.")

@@ -389,7 +389,6 @@
 "You’ll need to log in again." = "You’ll need to log in again.";
 "Delete account" = "Delete account";
 "Delete account?" = "Delete account?";
-"Your account and upcoming plans you host will be deleted. This can’t be undone." = "Your account and upcoming plans you host will be deleted. This can’t be undone.";
 "Deleting your account is permanent." = "Deleting your account is permanent.";
 "Deleting account…" = "Deleting account…";
 "Logging out…" = "Logging out…";
@@ -439,3 +438,8 @@
 "Profile unavailable" = "Profile unavailable";
 "Check the plan name, meeting point, time and penalty." = "Check the plan name, meeting point, time and penalty.";
 "STAGING" = "STAGING";
+"Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone." = "Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone.";
+"Proof photo expired" = "Proof photo expired";
+"Photo expires %@" = "Photo expires %@";
+"Approved photos are available for up to seven days." = "Approved photos are available for up to seven days.";
+"This meetup is no longer available." = "This meetup is no longer available.";

@@ -84,15 +84,26 @@ Run `python -m pytest tests/test_providers.py` with isolated test settings and t
 
 ### Supabase Storage setup
 
-Create a public Storage bucket named `images`, then set these server environment variables:
+Use the public `images` bucket only for avatars. Create a **separate private** bucket for proof photos. Deny direct anonymous and authenticated object access, including list, download and signed URL creation. Only the backend service should have access. Verify policies and retained links separately in each environment.
 
 ```env
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SECRET_KEY=sb_secret_...
 SUPABASE_STORAGE_BUCKET=images
+SUPABASE_PROOF_BUCKET=private-proofs
 ```
 
 The secret key belongs only in the backend environment. Do not add it to the iOS app or commit it to source control. A legacy `SUPABASE_SERVICE_ROLE_KEY` is also supported.
+
+### Private proof rollout
+
+Apply Alembic revision `d13f0a8c6b29` before starting the new API. Leaving `SUPABASE_PROOF_BUCKET` empty disables photo uploads. A shared or public bucket fails closed. Keep bucket identities stable while references or jobs exist. Check server and proxy logging for request paths, query strings and storage keys before enabling real photos.
+
+- The iOS app reads `has_proof_image` and `proof_expires_at`. It fetches bytes through `GET /api/plans/penalty-approval-requests/{request_id}/image` with normal account authentication. Photo decisions require `X-Proof-Version: 1`. The old URL upload endpoint returns 410. Coordinate client upgrades before allowing photos.
+- Approval starts a 168-hour window. Access ends at the deadline even during worker downtime. Decline, proof-author deletion and hosted meetup removal revoke access earlier. The minute worker retries failed removals with backoff. Monitor pending jobs, retry attempts and overdue rows in `proof_deletions`. Verify provider cache, version and backup retention independently. Pending photos last through review. Set an abandoned-review policy before real use.
+- Run `python -m scripts.migrate_proofs` for counts on the intended database. Review unknown references and approval timestamps first. Rehearse with synthetic data. With a separately approved cutover, pause legacy writes and use `--apply` to verify copies, preserve original deadlines and queue removal of recognized public originals. Check the queue drains, invalidate caches and confirm old links stop working. The API cannot revoke a previously public link on its own.
+- Historical host deletion repair is a separate mode. Verify each deleted host independently. Use `python -m scripts.migrate_proofs --reviewed-host-deletion PLAN_ID` with one flag per reviewed plan to preview the batch. Only add `--apply` after review and a recovery plan. The tool rejects the batch if any plan still has a host or is no longer completed. It never infers deletion from a missing location.
+- Stop writes on unexpected deletions, trust changes or unauthorized access. Keep expiry enforced. Pause the cleanup worker before investigating unexpected removals. Roll back only to compatible code. Never republish proof objects.
 
 ## 📚 API Documentation
 

@@ -116,6 +116,7 @@ struct pucteeApp: App {
               .background {
                 ModalWindow(visible: accountManager.currentUser != nil && (arrivals.presenting || modal.current != nil)) {
                   GlobalModalHost()
+                    .environment(\.scenePhase, scenePhase)
                     .environment(\.accountManager, accountManager)
                     .environment(\.planManager, planManager)
                     .environment(\.trustStatsManager, trustStatsManager)

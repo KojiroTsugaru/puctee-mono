@@ -1,23 +1,24 @@
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.services import proof_photos
 from app.services.arrival import missed_arrival_worker
 from app.api.routers import auth, users, friends, notifications, invite, moderation, live
 from app.api.routers.plans import router as plans_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    worker = asyncio.create_task(missed_arrival_worker.run())
+    workers = [asyncio.create_task(missed_arrival_worker.run()), asyncio.create_task(proof_photos.run())]
     try:
         async with live.live_cleanup():
             yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
 
 app = FastAPI(
     title="Puctee API",

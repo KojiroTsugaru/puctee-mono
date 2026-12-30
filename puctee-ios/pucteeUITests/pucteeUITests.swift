@@ -921,6 +921,24 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
+    func testWelcomeInvitationFits() throws {
+        for language in ["en", "ja"] {
+            let app = XCUIApplication()
+            app.launchJourney(fresh: true, language: language)
+            defer { app.terminate() }
+            let enter = app.buttons["auth.enterCode"]
+            XCTAssertTrue(enter.waitForExistence(timeout: 10))
+            capture(app, "welcome-" + language)
+            XCTAssertTrue(enter.isHittable)
+            XCTAssertGreaterThanOrEqual(enter.frame.height, 44)
+            let bottomInset: CGFloat = app.frame.height > 750 ? 34 : 0
+            XCTAssertLessThanOrEqual(enter.frame.maxY, app.frame.maxY - bottomInset)
+            enter.tap()
+            XCTAssertTrue(app.textFields["plan.code"].waitForExistence(timeout: 5))
+        }
+    }
+
+    @MainActor
     func testSignedOutCodeWaitsForExplicitJoin() async throws {
         try await waitForServer()
         let response = try await get("fixture")
@@ -1429,6 +1447,35 @@ final class SignedInJourneys: XCTestCase {
         let pending = all?.filter { $0["status"] as? String == "pending" }
         XCTAssertEqual(pending?.count, 1)
         return try XCTUnwrap(pending?.first?["id"] as? Int)
+    }
+
+    @MainActor
+    func testApprovedPhotoExpiresButOutcomeRemains() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        try await mutate("fixture/" + fixture["id"]! + "/expire")
+        let id = try await submitProof(fixture, image: true)
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try openPast(app, fixture: fixture)
+        let row = app.buttons["penalty.request.\(id)"]
+        let all = app.descendants(matching: .any)
+        try tapReachable(row, in: app)
+        try requireVisible(all["review.image"])
+        try tapReachable(app.buttons["review.approve"], in: app)
+        try requireVisible(all["review.approved"])
+        try requireVisible(all["review.image"])
+        try requireVisible(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo expires")).firstMatch)
+        capture(app, "approved-private-photo")
+        try tapReachable(app.buttons["review.close"], in: app)
+        try await mutate("fixture/request/\(id)/expire-photo")
+        try tapReachable(row, in: app)
+        try requireVisible(all["review.approved"])
+        try requireVisible(app.staticTexts["Proof photo expired"])
+        XCTAssertFalse(all["review.image"].exists || app.buttons["review.approve"].exists)
+        capture(app, "expired-private-photo")
     }
 
     @MainActor
