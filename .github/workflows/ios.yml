@@ -86,10 +86,10 @@ jobs:
             echo "Running seven UI smoke tests"
             ui_tests=(
               -only-testing:pucteeUITests/pucteeUITests/testLoginStartsDisabled
-              -only-testing:pucteeUITests/SignedInJourneys/testWelcomeInvitationFits
+              -only-testing:pucteeUITests/SignedInJourneys/testWelcomeWithoutCodeEntry
               -only-testing:pucteeUITests/SignedInJourneys/testApprovedPhotoExpiresButOutcomeRemains
               -only-testing:pucteeUITests/SignedInJourneys/testSignupAndPasswordRules
-              -only-testing:pucteeUITests/SignedInJourneys/testSignedOutCodeWaitsForExplicitJoin
+              -only-testing:pucteeUITests/SignedInJourneys/testMeetupCodeWaitsForExplicitJoin
               -only-testing:pucteeUITests/SignedInJourneys/testInboxCheckInReturnsToConsentAndExpires
               -only-testing:pucteeUITests/SignedInJourneys/testCompleteMeetupFromSavedPinToPeerReview
             )

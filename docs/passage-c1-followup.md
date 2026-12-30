@@ -10,7 +10,7 @@ The December 28 issue report reviewed `ad3b2fc`. This plan starts from the seven
 | --- | --- | --- |
 | 1B · Cancel obligations | When the host deletes their account, the completed meetup disappears for everyone. Nobody owes proof or a review. | Neither guest can reopen the plan or request. Badges clear. Each surviving member’s trust, streak and lateness are identical immediately before and after deletion. |
 | 2B · Seven days for disputes | Authorized members can revisit approved proof for seven days, then see the outcome without the photo. | Access ends exactly 168 hours after server approval, including through an old link or a previously opened screen. A delayed cleanup job cannot extend access. |
-| 3A · Compact welcome | People can reach invitation entry immediately on short phones at standard text size. | On iPhone SE and iPhone 16, the entire invitation action appears above the bottom safe area and opens without scrolling in English and Japanese. |
+| 3 · Welcome screen (revised) | The welcome screen is for account access. Codes are for joining meetups after sign-in. | Both phone sizes show the illustrated ticket in English and Japanese. No code action appears on welcome. |
 
 **Proposed edge rules.** Deletion takes precedence over the dispute window. Remove hosted proof immediately from access and queue its physical deletion, even on day one. Deleting a proof author does the same for their uploads. Preserve previously settled trust values without replaying or reversing attendance. Pending photos remain available during active review. Retire declined photos on decline and allow fresh submissions. Confirm a maximum age for abandoned pending uploads before enabling real photos. The dispute window adds no new appeal workflow.
 
@@ -48,13 +48,13 @@ In `app/api/routers/users.py`, extend the existing account deletion transaction.
 - Show the localized expiration date for an approved photo and retain the outcome after expiry. Distinguish expired photos from comment-only proof. Clear visible images and memory caches on expiry, lost access or account change. Recheck on foreground and discard late responses. Never persist proof to disk.
 - Exercise deep links, notification taps, open sheets and relaunch with two surviving accounts. Verify English and Japanese copy, VoiceOver order and large text. Explain the loss of hosted meetups in account deletion confirmation.
 
-### 5. Fit welcome actions on short displays
+### 5. Restore the welcome ticket and keep codes with meetups
 
-This work can proceed independently after the baseline. Edit `puctee-ios/puctee/Views/Auth/AuthRootView.swift`. The existing height threshold of 700 points misses some overflowing layouts.
+This revision supersedes 3A. Update `puctee-ios/puctee/Views/Auth/AuthRootView.swift`.
 
-- Select the roomiest layout that fits the actual safe area and content. Reduce gaps and shrink the decorative WelcomeTicket first. Omit decoration if needed. Keep the Passage styling, provider order, legal links, login and invitation actions. Preserve the pending invitation card and its dismissal.
+- Keep the illustrated map, participant icons and location footer on short and tall displays. End the screen with the legal notice. Keep the pending meetup card and dismissal when a shared link is opened while signed out.
 - Keep a single scrollable fallback for large text, errors, progress and long translations. Preserve Dynamic Type, full labels and at least 44-point hit areas. Avoid duplicate accessible controls.
-- In `pucteeUITests.swift`, assert the full initial button frame is inside the usable viewport before tapping. Verify code entry, preview without joining, back navigation and pending-invitation recovery. Test Debug with badge and Release without it, both languages, light and dark, default and largest accessible text. At the largest size require scroll reachability and no clipping. Save before and after captures.
+- Check the initial welcome screen in English and Japanese. Verify that code entry is absent. After sign-in, use the Home action to preview a meetup and confirm that joining requires an explicit tap.
 
 ## Rollout and remaining release gates
 

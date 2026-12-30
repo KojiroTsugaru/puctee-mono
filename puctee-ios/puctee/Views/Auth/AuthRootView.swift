@@ -7,109 +7,84 @@ struct AuthRootView: View {
   @ScaledMetric(relativeTo: .largeTitle) private var headlineSize = 47
 
   var body: some View {
-    ViewThatFits(in: .vertical) {
-      welcome(.regular)
-      welcome(.compact)
-      welcome(.illustration)
+    GeometryReader { geometry in
+      let compact = geometry.size.height < 700
+      let headline = compact ? headlineSize * 0.84 : headlineSize
       ScrollView {
-        welcome(.minimal)
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
+          HStack(spacing: 10) {
+            PassageMark()
+            Text("Puctee").font(.title2.bold())
+          }
+          .accessibilityElement(children: .combine)
+
+          Text(tagline)
+            .font(.system(size: japanese ? headline * 0.81 : headline, weight: .bold))
+            .tracking(japanese ? -0.6 : -1.6)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, compact ? 0 : 10)
+            .accessibilityAddTraits(.isHeader)
+
+          Text("Pick a spot. Invite friends. Meet on time.")
+            .foregroundStyle(Color.passageSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+          if invitation.pendingSignIn {
+            VStack(alignment: .leading, spacing: 10) {
+              Label("Plan invitation", systemImage: "envelope").font(.headline)
+              Text("Sign in to preview the plan. You can decide whether to join.")
+                .accessibilityIdentifier("auth.invitation")
+              Button { invitation.discard() } label: {
+                Text("Dismiss invitation").frame(minHeight: 44).contentShape(Rectangle())
+              }
+              .foregroundStyle(Color(.accent))
+              .accessibilityIdentifier("auth.dismissInvitation")
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 22))
+          } else {
+            WelcomeTicket(compact: compact)
+              .padding(.top, compact ? 2 : 6)
+              .accessibilityHidden(true)
+          }
+          Spacer(minLength: compact ? 0 : 8)
+          if let message = vm.error {
+            Text(message).font(.subheadline).foregroundStyle(Color(.accent))
+              .accessibilityIdentifier("auth.error")
+          }
+          if let work = vm.work {
+            ProgressView { Text(work.label) }.frame(maxWidth: .infinity)
+          }
+          ProviderButtons(vm: vm, context: .continue)
+          Button("Sign up with email") { vm.path.append(.signupName) }
+            .disabled(vm.busy || vm.pendingAccount != nil)
+            .buttonStyle(PassageButtonStyle())
+            .accessibilityIdentifier("auth.signup")
+          Button { vm.path.append(.login) } label: {
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 6) { loginLabel }
+                .fixedSize(horizontal: true, vertical: false)
+              VStack(spacing: 4) { loginLabel }
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .disabled(vm.busy || vm.pendingAccount != nil)
+          .accessibilityIdentifier("auth.login")
+          AuthLegalNotice()
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, compact ? 8 : 16)
+        .padding(.bottom, 12)
+        .frame(minHeight: geometry.size.height)
       }
       .scrollBounceBehavior(.basedOnSize)
     }
     .foregroundStyle(Color.passageInk)
     .background(Color.passageCanvas.ignoresSafeArea())
     .toolbar(.hidden, for: .navigationBar)
-  }
-
-  private enum Layout { case regular, compact, illustration, minimal }
-
-  private func welcome(_ layout: Layout) -> some View {
-    let compact = layout != .regular
-    let ticket = layout == .regular || layout == .compact
-    let headline = compact ? headlineSize * 0.84 : headlineSize
-    return VStack(alignment: .leading, spacing: compact ? (ticket ? 8 : 4) : 12) {
-      HStack(spacing: 10) {
-        PassageMark()
-        Text("Puctee").font(.title2.bold())
-      }
-      .accessibilityElement(children: .combine)
-
-      Text(tagline)
-        .font(.system(size: japanese ? headline * 0.81 : headline, weight: .bold))
-        .tracking(japanese ? -0.6 : -1.6)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, compact ? 0 : 10)
-        .accessibilityAddTraits(.isHeader)
-
-      Text("Pick a spot. Invite friends. Meet on time.")
-        .foregroundStyle(Color.passageSecondary)
-        .fixedSize(horizontal: false, vertical: true)
-      if invitation.pendingSignIn {
-        VStack(alignment: .leading, spacing: 10) {
-          Label("Plan invitation", systemImage: "envelope").font(.headline)
-          Text("Sign in to preview the plan. You can decide whether to join.")
-            .accessibilityIdentifier("auth.invitation")
-          Button { invitation.discard() } label: {
-            Text("Dismiss invitation").frame(minHeight: 44).contentShape(Rectangle())
-          }
-          .foregroundStyle(Color(.accent))
-          .accessibilityIdentifier("auth.dismissInvitation")
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.passageTicket, in: RoundedRectangle(cornerRadius: 22))
-      } else if ticket {
-        WelcomeTicket(compact: compact)
-          .padding(.top, compact ? 2 : 6)
-          .accessibilityHidden(true)
-      } else if layout == .illustration {
-        WelcomeIllustration(compact: true)
-          .frame(height: 86)
-          .clipShape(RoundedRectangle(cornerRadius: 16))
-          .accessibilityHidden(true)
-      }
-      Spacer(minLength: compact ? 0 : 8)
-      if let message = vm.error {
-        Text(message).font(.subheadline).foregroundStyle(Color(.accent))
-          .accessibilityIdentifier("auth.error")
-      }
-      if let work = vm.work {
-        ProgressView { Text(work.label) }.frame(maxWidth: .infinity)
-      }
-      ProviderButtons(vm: vm, context: .continue)
-      Button("Sign up with email") { vm.path.append(.signupName) }
-        .disabled(vm.busy || vm.pendingAccount != nil)
-        .buttonStyle(PassageButtonStyle())
-        .accessibilityIdentifier("auth.signup")
-      Button { vm.path.append(.login) } label: {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 6) { loginLabel }
-            .fixedSize(horizontal: true, vertical: false)
-          VStack(spacing: 4) { loginLabel }
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .disabled(vm.busy || vm.pendingAccount != nil)
-      .accessibilityIdentifier("auth.login")
-      AuthLegalNotice()
-      if !invitation.pendingSignIn {
-        Button { invitation.enterCode() } label: {
-          Text("Have an invitation code?")
-            .font(.subheadline.bold())
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .foregroundStyle(Color(.accent))
-        .disabled(vm.busy)
-        .accessibilityIdentifier("auth.enterCode")
-      }
-    }
-    .padding(.horizontal, 24)
-    .padding(.top, compact ? 8 : 16)
-    .padding(.bottom, 12)
   }
 
   private var japanese: Bool { locale.language.languageCode == "ja" }

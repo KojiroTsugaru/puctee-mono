@@ -184,15 +184,7 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertEqual(email.label, "メールアドレス")
         app.navigationBars.buttons.firstMatch.tap()
         try requireVisible(login)
-        try tapReachable(app.buttons["auth.enterCode"], in: app)
-        let entry = app.textFields["plan.code"]
-        try requireVisible(entry)
-        XCTAssertEqual(entry.label, "招待コード")
-        assertTarget(entry)
-        XCTAssertFalse(app.buttons["plan.preview"].isEnabled)
-        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
-        try tapReachable(app.buttons["plan.cancel"], in: app)
-        XCTAssertTrue(entry.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["auth.enterCode"].exists)
         try tapReachable(login, in: app)
         try requireVisible(email)
         XCTAssertTrue(email.isHittable)
@@ -921,25 +913,21 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
-    func testWelcomeInvitationFits() throws {
+    func testWelcomeWithoutCodeEntry() throws {
         for language in ["en", "ja"] {
             let app = XCUIApplication()
             app.launchJourney(fresh: true, language: language)
             defer { app.terminate() }
-            let enter = app.buttons["auth.enterCode"]
-            XCTAssertTrue(enter.waitForExistence(timeout: 10))
+            try requireVisible(app.buttons["auth.login"])
+            XCTAssertTrue(app.buttons["auth.signup"].exists)
+            XCTAssertFalse(app.buttons["auth.enterCode"].exists)
+            XCTAssertFalse(app.textFields["plan.code"].exists)
             capture(app, "welcome-" + language)
-            XCTAssertTrue(enter.isHittable)
-            XCTAssertGreaterThanOrEqual(enter.frame.height, 44)
-            let bottomInset: CGFloat = app.frame.height > 750 ? 34 : 0
-            XCTAssertLessThanOrEqual(enter.frame.maxY, app.frame.maxY - bottomInset)
-            enter.tap()
-            XCTAssertTrue(app.textFields["plan.code"].waitForExistence(timeout: 5))
         }
     }
 
     @MainActor
-    func testSignedOutCodeWaitsForExplicitJoin() async throws {
+    func testMeetupCodeWaitsForExplicitJoin() async throws {
         try await waitForServer()
         let response = try await get("fixture")
         let fixture = try XCTUnwrap(response as? [String: String])
@@ -947,20 +935,9 @@ final class SignedInJourneys: XCTestCase {
         try await mutate(share, as: fixture["host"], method: "PUT", body: ["friends_only": false])
         let app = XCUIApplication()
         defer { app.terminate() }
-        app.launchJourney(fresh: true)
-        let enter = app.buttons["auth.enterCode"]
-        try requireVisible(enter)
-        XCTAssertGreaterThanOrEqual(enter.frame.height, 44)
-        try tapReachable(enter, in: app)
+        try signIn(app, fixture: fixture)
+        try tapReachable(app.buttons["plans.enterCode"], in: app)
         try enterInvitation(app, fixture: fixture)
-        XCTAssertTrue(app.textFields["plan.code"].waitForNonExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["auth.enterCode"].exists)
-        try requireVisible(app.staticTexts["auth.invitation"])
-        XCTAssertFalse(app.staticTexts["preview.title"].exists)
-        XCTAssertFalse(app.staticTexts[fixture["title"]!].exists)
-        XCTAssertFalse(app.buttons["plan.join"].exists)
-        capture(app, "invitation-signed-out")
-        try submitCredentials(app, fixture: fixture)
         let join = app.buttons["plan.join"]
         try requireVisible(join, timeout: 45)
         try assertInvitationPreview(app, fixture: fixture)
@@ -975,6 +952,15 @@ final class SignedInJourneys: XCTestCase {
         app.terminate()
         try await mutate(share, as: fixture["host"], method: "PUT", body: ["friends_only": false])
         app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        try tapReachable(app.buttons["plans.enterCode"], in: app)
+        let entry = app.textFields["plan.code"]
+        try requireVisible(entry)
+        XCTAssertEqual(entry.label, "招待コード")
+        assertTarget(entry)
+        XCTAssertFalse(app.buttons["plan.preview"].isEnabled)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
+        try tapReachable(app.buttons["plan.cancel"], in: app)
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 8))
         try tapReachable(app.buttons["plans.enterCode"], in: app)
         try enterInvitation(app, fixture: fixture)
         try requireVisible(join)
