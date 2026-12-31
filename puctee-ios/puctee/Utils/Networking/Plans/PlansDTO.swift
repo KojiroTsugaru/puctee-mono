@@ -19,6 +19,7 @@ struct PenaltyCreate: Codable {
 
 struct CreatePlanRequest: Codable {
   let request_id: UUID
+  var friends_only = false
   let title: String
   let penalty: PenaltyCreate?
   let start_time: Date
@@ -115,7 +116,13 @@ struct PenaltyApprovalRequestResponse: Identifiable, Codable, Equatable {
   let penaltyUserId: Int
   let penaltyName: String?
   let comment: String?
-  let proofImageUrl: URL?
+  var hasProofImage: Bool? = nil
+  var proofExpiresAt: Date? = nil
+
+  func photoExpired(at date: Date) -> Bool {
+    guard let expiry = proofExpiresAt else { return false }
+    return date >= expiry
+  }
   let status: PenaltyApprovalRequestResponse.Status
   let approverUserId: Int?
   let approvedAt: Date?

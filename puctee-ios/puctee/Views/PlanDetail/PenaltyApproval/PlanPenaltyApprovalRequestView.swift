@@ -5,13 +5,14 @@ import SwiftUI
 final class ProofDraft {
   let photo = PhotoSelection()
   var comment = ""
+  private(set) var unavailable = false
   private(set) var sending = false
   private(set) var sent: PenaltyApprovalRequestResponse?
   private(set) var error: LocalizedStringKey?
 
   var tooLong: Bool { trimmed.unicodeScalars.count > 500 }
   var canSubmit: Bool {
-    !sending && sent == nil && !tooLong && !photo.loading && !photo.failed && photo.item == nil
+    !unavailable && !sending && sent == nil && !tooLong && !photo.loading && !photo.failed && photo.item == nil
   }
   private var trimmed: String { comment.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -36,7 +37,9 @@ final class ProofDraft {
       case AuthError.serverError(400), AuthError.serverError(422):
         self.error = "Check the comment and photo, or reopen the plan to see the current status."
       case AuthError.serverError(403), AuthError.serverError(404):
-        self.error = "This request is no longer available."
+        unavailable = true
+        photo.clear()
+        self.error = "This meetup is no longer available."
       default:
         self.error = "Couldn’t send proof. Check your connection and try again."
       }
@@ -88,7 +91,7 @@ struct PlanPenaltyApprovalRequestView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, editing ? 8 : 20)
-        .disabled(draft.sending || draft.sent != nil)
+        .disabled(draft.unavailable || draft.sending || draft.sent != nil)
       }
       .scrollDismissesKeyboard(.interactively)
       .scrollBounceBehavior(.basedOnSize)
@@ -170,6 +173,10 @@ struct PlanPenaltyApprovalRequestView: View {
           .padding(6)
         }
       }
+      if photo.data != nil {
+        Text("Approved photos are available for up to seven days.")
+          .font(.footnote).foregroundStyle(Color.passageSecondary)
+      }
       if photo.failed {
         Text("Couldn’t load that photo. Choose another.").foregroundStyle(Color(.accent))
       }
@@ -182,7 +189,10 @@ struct PlanPenaltyApprovalRequestView: View {
       guard let owner = account.currentUser?.id,
             let result = await draft.submit(plan: plan, account: account, send: { id, body, solo in
               try await PlanService.shared.requestPenaltyApproval(planId: id, request: body, isSolo: solo)
-            }) else { return }
+            }) else {
+        if draft.unavailable { await plans.refreshProof() }
+        return
+      }
       showingReceipt = true
       await plans.proofChanged(result, viewer: owner)
     }

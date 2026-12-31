@@ -1,5 +1,6 @@
 import io
 import logging
+import re
 from urllib.parse import quote
 
 import httpx
@@ -94,9 +95,51 @@ async def upload_profile_image(file: UploadFile, user_id: int) -> str:
     )
 
 
-async def upload_proof_image(image_data: bytes, user_id: int, request_id: int) -> str:
-    return await _upload_object(
-        object_path=f"penalty_proof_images/{user_id}_{request_id}.jpg",
-        data=image_data,
-        content_type="image/jpeg",
-    )
+async def _private_proof(method: str, key: str, data: bytes | None = None) -> bytes:
+    url, secret, avatars = _storage_config()
+    legacy = re.fullmatch(r"penalty_proof_images/[0-9]+_[0-9]+\.jpg", key)
+    if legacy and method in {"DELETE", "GET"}:
+        if not url.startswith("https://"):
+            raise HTTPException(503, "Legacy storage is unavailable")
+        bucket = avatars
+    else:
+        bucket = settings.SUPABASE_PROOF_BUCKET.strip()
+        if (not bucket or bucket == avatars or not url.startswith("https://")
+                or not re.fullmatch(r"[0-9a-f]{32}\.jpg", key)):
+            raise HTTPException(503, "Private proof storage is unavailable")
+    bucket = quote(bucket, safe="")
+    headers = {"apikey": secret}
+    if not secret.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {secret}"
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers=headers) as client:
+            if method != "DELETE" and not legacy:
+                info = await client.get(f"{url}/storage/v1/bucket/{bucket}")
+                info.raise_for_status()
+                if info.json().get("public") is not False:
+                    raise HTTPException(503, "Private proof storage is unavailable")
+            if method == "DELETE":
+                # Supabase's batch removal is idempotent, including absent keys.
+                result = await client.request("DELETE", f"{url}/storage/v1/object/{bucket}",
+                                              json={"prefixes": [key]})
+            elif method == "POST":
+                result = await client.post(f"{url}/storage/v1/object/{bucket}/{key}", content=data,
+                                           headers={"Content-Type": "image/jpeg", "x-upsert": "false"})
+            else:
+                result = await client.get(f"{url}/storage/v1/object/authenticated/{bucket}/{key}")
+            result.raise_for_status()
+            return result.content
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(503, "Private proof storage is unavailable") from None
+
+
+async def upload_proof_image(image_data: bytes, key: str):
+    await _private_proof("POST", key, image_data)
+
+
+async def read_proof_image(key: str) -> bytes:
+    return await _private_proof("GET", key)
+
+
+async def delete_proof_image(key: str):
+    await _private_proof("DELETE", key)

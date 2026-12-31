@@ -199,7 +199,6 @@
 "Plan invitation" = "Plan invitation";
 "Sign in to preview the plan. You can decide whether to join." = "Sign in to preview the plan. You can decide whether to join.";
 "Dismiss invitation" = "Dismiss invitation";
-"Have an invitation code?" = "Have an invitation code?";
 "Checking invitation…" = "Checking invitation…";
 "Can’t open invitation" = "Can’t open invitation";
 "Enter another code" = "Enter another code";
@@ -389,7 +388,6 @@
 "You’ll need to log in again." = "You’ll need to log in again.";
 "Delete account" = "Delete account";
 "Delete account?" = "Delete account?";
-"Your account and upcoming plans you host will be deleted. This can’t be undone." = "Your account and upcoming plans you host will be deleted. This can’t be undone.";
 "Deleting your account is permanent." = "Deleting your account is permanent.";
 "Deleting account…" = "Deleting account…";
 "Logging out…" = "Logging out…";
@@ -439,3 +437,17 @@
 "Profile unavailable" = "Profile unavailable";
 "Check the plan name, meeting point, time and penalty." = "Check the plan name, meeting point, time and penalty.";
 "STAGING" = "STAGING";
+"Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone." = "Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone.";
+"Proof photo expired" = "Proof photo expired";
+"Photo expires %@" = "Photo expires %@";
+"Approved photos are available for up to seven days." = "Approved photos are available for up to seven days.";
+"This meetup is no longer available." = "This meetup is no longer available.";
+"Share with your friends" = "Share with your friends";
+"Copy link" = "Copy link";
+"Copied" = "Copied";
+"Plan updated" = "Plan updated";
+"The meeting time changed. Open Puctee for the new time." = "The meeting time changed. Open Puctee for the new time.";
+"The meeting point changed. Open Puctee for directions." = "The meeting point changed. Open Puctee for directions.";
+"Open Puctee to see the updated plan." = "Open Puctee to see the updated plan.";
+"The host cancelled a plan." = "The host cancelled a plan.";
+"Open Puctee within one minute of the start to confirm your arrival." = "Open Puctee within one minute of the start to confirm your arrival.";

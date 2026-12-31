@@ -26,7 +26,7 @@ async def create_plan(plan: PlanCreate, user: User = Depends(actor), db: AsyncSe
             return previous
 
     created = Plan(host_id=user.id, request_id=key, title=plan.title, start_time=plan.start_time,
-                   share_code=new_code(), share_token=secrets.token_urlsafe(24), participants=[user],
+                   friends_only=plan.friends_only, share_code=new_code(), share_token=secrets.token_urlsafe(24), participants=[user],
                    locations=[Location(user_id=user.id, **plan.location.model_dump())],
                    penalties=[Penalty(user_id=user.id, content=plan.penalty.content)] if plan.penalty else [])
     db.add(created)

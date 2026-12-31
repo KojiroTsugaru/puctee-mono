@@ -84,15 +84,26 @@ Run `python -m pytest tests/test_providers.py` with isolated test settings and t
 
 ### Supabase Storage setup
 
-Create a public Storage bucket named `images`, then set these server environment variables:
+Use the public `images` bucket only for avatars. Create a **separate private** bucket for proof photos. Deny direct anonymous and authenticated object access, including list, download and signed URL creation. Only the backend service should have access. Verify policies and retained links separately in each environment.
 
 ```env
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SECRET_KEY=sb_secret_...
 SUPABASE_STORAGE_BUCKET=images
+SUPABASE_PROOF_BUCKET=private-proofs
 ```
 
 The secret key belongs only in the backend environment. Do not add it to the iOS app or commit it to source control. A legacy `SUPABASE_SERVICE_ROLE_KEY` is also supported.
+
+### Private proof rollout
+
+Apply Alembic revision `d13f0a8c6b29` before starting the new API. Leaving `SUPABASE_PROOF_BUCKET` empty disables photo uploads. A shared or public bucket fails closed. Keep bucket identities stable while references or jobs exist. Check server and proxy logging for request paths, query strings and storage keys before enabling real photos.
+
+- The iOS app reads `has_proof_image` and `proof_expires_at`. It fetches bytes through `GET /api/plans/penalty-approval-requests/{request_id}/image` with normal account authentication. Photo decisions require `X-Proof-Version: 1`. The old URL upload endpoint returns 410. Coordinate client upgrades before allowing photos.
+- Approval starts a 168-hour window. Access ends at the deadline even during worker downtime. Decline, proof-author deletion and hosted meetup removal revoke access earlier. The minute worker retries failed removals with backoff. Monitor pending jobs, retry attempts and overdue rows in `proof_deletions`. Verify provider cache, version and backup retention independently. Pending photos last through review. Set an abandoned-review policy before real use.
+- Run `python -m scripts.migrate_proofs` for counts on the intended database. Review unknown references and approval timestamps first. Rehearse with synthetic data. With a separately approved cutover, pause legacy writes and use `--apply` to verify copies, preserve original deadlines and queue removal of recognized public originals. Check the queue drains, invalidate caches and confirm old links stop working. The API cannot revoke a previously public link on its own.
+- Historical host deletion repair is a separate mode. Verify each deleted host independently. Use `python -m scripts.migrate_proofs --reviewed-host-deletion PLAN_ID` with one flag per reviewed plan to preview the batch. Only add `--apply` after review and a recovery plan. The tool rejects the batch if any plan still has a host or is no longer completed. It never infers deletion from a missing location.
+- Stop writes on unexpected deletions, trust changes or unauthorized access. Keep expiry enforced. Pause the cleanup worker before investigating unexpected removals. Roll back only to compatible code. Never republish proof objects.
 
 ## 📚 API Documentation
 
@@ -158,17 +169,23 @@ This is a portfolio project demonstrating advanced FastAPI development patterns,
 
 ## Shared invitations
 
-Create a plan with `POST /api/plans/create`. Reuse the same optional UUID `request_id` when retrying a save. Only the creator joins at creation. Legacy participant lists are ignored. Read or change credentials through `GET` or `PUT /api/plans/{id}/share` as host. The update accepts `friends_only` and an optional `action` of `regenerate` or `revoke`. Legacy plans with one uninvited participant use that participant as host and require generation before sharing. Verify ambiguous legacy ownership before rollout.
+Create a plan with `POST /api/plans/create`. Reuse the same optional UUID `request_id` when retrying a save. The iOS app sends `friends_only: false` so anyone with the link can join. Omitting the field keeps the friends-only default for older clients. Only the creator joins at creation. Legacy participant lists are ignored. Read or change credentials through `GET` or `PUT /api/plans/{id}/share` as host. The update accepts `friends_only` and an optional `action` of `regenerate` or `revoke`. Legacy plans with one uninvited participant use that participant as host and require generation before sharing. Verify ambiguous legacy ownership before rollout.
 
 Share `/invite#TOKEN` or the code. Send exactly one of `token` and `code` as JSON to `POST /api/plans/preview`, then to `POST /api/plans/{id}/join` after explicit consent. Only active plans before their start accept joins. Leave through `DELETE /api/plans/{id}/leave`. Host removal uses `DELETE /api/plans/{id}/members/{user_id}` and prevents rejoining until regeneration. Old invitation endpoints are retired. Coordinate the iOS and server release.
 
 ## Arrival check-in rollout
 
-The app schedules a local notification at the confirmed plan start. Sound and vibration follow the device settings. Opening Puctee within the first minute, tapping a reminder or keeping the app active at the start presents a confirmation prompt. Only confirmation starts location collection for check-in. A participant’s device needs a successful refresh to learn about edits on another device.
+The app schedules a local notification at the confirmed plan start. Sound and vibration follow the device settings. Opening Puctee within the first minute, tapping a reminder or keeping the app active at the start presents a confirmation prompt. Only confirmation starts location collection for check-in. A host edit through `PUT /api/plans/{id}` queues an alert for other accepted participants with a registered token. The alert includes `content-available` so iOS can refresh the authenticated schedule before the user opens the app. APNs receives a generic change description and routing IDs. Tapping an edit opens the plan with a fresh membership check.
 
-- Coordinate the client and server release. Before deployment, check for future plans and make sure participants can update and sync before the start time. The worker can penalize participants even if their phones have never scheduled a reminder. Keep APNs configured for invitations and penalty requests.
+Revision `ba4516df4820` adds the plan notification worker. With APNs configured, the worker checks for pending edits and due check-ins every two seconds while idle. It rechecks membership, start time, and eligibility, prioritizes arrivals and retries failed sends. The arrival alert expires at the end of the one-minute check-in window. The separate missed-arrival worker still settles missed check-ins.
+
+Updated iOS clients register an installation UUID with the device token and report the pending local plan IDs and start times in Unix seconds to `PUT /api/users/me/reminder-schedule`. Only the current registration can confirm its schedule. The server sends a backup if that device has no confirmed local reminder for the current start. Older registrations keep their local-only check-in behavior. An account has one active push registration.
+
+APNs delivery and background execution are best effort. An offline or force-quit phone may retain an old local alert until it refreshes. A lost schedule report can cause duplicate alerts. Neither a notification nor a background wake confirms attendance or changes the penalty rules.
+
+- Coordinate the client and server release. Before deployment, check for future plans and make sure participants can update and sync before the start time. The worker can penalize participants even if their phones have never scheduled a reminder. Keep APNs configured for edits, check-ins, invitations and penalty requests.
 - Apply `alembic upgrade head` before starting the new server. Railway already does this. Revision `ae91fb0123cd` excludes existing plans that have started at migration time. Existing future plans and new plans are eligible.
-- Keep the API running continuously with lifespan enabled. The single Uvicorn process in `railway.json` starts the worker immediately and rescans every 30 seconds after the previous run. Downtime delays missed results until restart. Additional API processes also scan, with PostgreSQL row locks preventing double counting.
+- Keep the API running continuously with lifespan enabled. The single Uvicorn process in `railway.json` starts the missed-arrival worker immediately and rescans every 30 seconds after the previous run. Downtime delays missed results until restart. Additional API processes also scan, with PostgreSQL row locks preventing double counting.
 - `GET /api/plans/arrival-reminders` returns the authenticated participant’s pending schedule. `POST /api/plans/{plan_id}/arrival` accepts latitude and longitude from start inclusive until 60 seconds exclusive, using server time. It returns distance in kilometers, arrival status and both trust levels. A bodyless POST replays the original result or finalizes a miss after expiry. A missed check has null distance. If a response is lost, iOS retains the reminder metadata for that account across launches and retries on reopening. It clears this metadata on confirmation or logout and never persists check-in coordinates.
 - Run `python -m pytest tests/test_arrival.py` with the development dependencies. Set `ARRIVAL_TEST_DB` to an isolated PostgreSQL asyncpg URL to include concurrency tests. Tests use a temporary schema per case.
 

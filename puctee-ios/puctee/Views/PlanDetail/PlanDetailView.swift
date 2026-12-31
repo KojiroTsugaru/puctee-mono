@@ -143,7 +143,9 @@ struct PlanDetailView: View {
         if let plan = detail.plan, access != .unavailable {
           switch item {
           case .created:
-            CelebratePlanCreationModal(plan: plan, share: { sheet = .share }, close: { sheet = nil })
+            ManageInvitation(plan: plan, afterCreation: true)
+              .presentationDetents(typeSize >= .xxLarge ? [.large] : [.medium, .large])
+              .presentationBackground(Color.passageTicket)
           case .share: ManageInvitation(plan: plan)
           case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: plan.hostId)
           case .proof:
@@ -208,11 +210,11 @@ struct PlanDetailView: View {
         Task { await reload() }
       }
     }
-    .onChange(of: plans.myPlans.first { $0.id == detail.id }?.status) { before, after in
+    .onChange(of: plans.myPlans.first { $0.id == detail.id }) { before, after in
       guard !sending else { return }
       if before != nil && after == nil {
         revoke()
-      } else if after != detail.plan?.status && !detail.loading {
+      } else if after != detail.plan && !detail.loading {
         Task { await reload() }
       }
     }

@@ -51,19 +51,26 @@ struct HomeView: View {
         if showSidebar {
           Color.black.opacity(0.32).ignoresSafeArea()
             .onTapGesture { closeSidebar() }.accessibilityHidden(true)
-          GeometryReader { geometry in
+            .transition(.opacity)
+        }
+        GeometryReader { geometry in
+          if showSidebar {
             HomeSideBarMenu(close: closeSidebar) { destination in
-              showSidebar = false
+              closeSidebar()
               accountDestination = destination
             }
             .frame(width: typeSize.isAccessibilitySize ? geometry.size.width - 28 : min(310, geometry.size.width - 36))
             .transition(reduceMotion ? .identity : .move(edge: .leading))
           }
         }
+        .allowsHitTesting(showSidebar)
       }
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
       .navigationDestination(isPresented: $notifications.showInbox) { NotificationListView() }
+      .navigationDestination(item: $notifications.planDestination) { id in
+        PlanDetailView(id: id)
+      }
       .navigationDestination(item: $invitation.destination) { id in
         PlanDetailView(id: id)
       }

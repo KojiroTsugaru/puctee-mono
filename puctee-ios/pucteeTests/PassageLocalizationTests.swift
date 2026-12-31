@@ -35,6 +35,9 @@ struct PassageLocalizationTests {
     }
     // APNs title-loc-key and loc-key arrive from the API, outside of Swift extraction.
     for key in [
+      "Plan updated", "The meeting time changed. Open Puctee for the new time.",
+      "The meeting point changed. Open Puctee for directions.", "Open Puctee to see the updated plan.",
+      "The host cancelled a plan.", "Open Puctee within one minute of the start to confirm your arrival.",
       "Friend request", "Open Puctee to respond.", "Review proof", "Open Puctee to review a submission.",
       "It's time to check in!", "%@ has started. Open Puctee within 1 minute to confirm your arrival."
     ] {

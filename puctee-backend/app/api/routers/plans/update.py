@@ -6,6 +6,7 @@ from app.core.auth import get_current_username
 from app.db.session import get_db
 from app.models import Plan, User, Location, Penalty
 from .participation import host_only, require_upcoming
+from app.services.plan_push import queue_edit
 from app.schemas import PlanUpdate, Plan as PlanSchema
 
 router = APIRouter()
@@ -48,6 +49,9 @@ async def update_plan(
 
     host_only(plan, user)
     require_upcoming(plan)
+    before = (plan.start_time, plan.title, plan.status,
+              [(p.name, p.latitude, p.longitude) for p in plan.locations],
+              [p.content for p in plan.penalties])
     update_data = plan_update.model_dump(exclude_unset=True)
     
     if 'location' in update_data:
@@ -80,7 +84,7 @@ async def update_plan(
         if field in ('title', 'start_time', 'status') and value is not None:
             setattr(plan, field, value)
 
-    # Commit changes
+    await queue_edit(db, plan, user.id, before)
     await db.commit()
     await db.refresh(plan, attribute_names=["updated_at"])
 

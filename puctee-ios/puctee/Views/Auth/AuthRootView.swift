@@ -74,17 +74,6 @@ struct AuthRootView: View {
           .disabled(vm.busy || vm.pendingAccount != nil)
           .accessibilityIdentifier("auth.login")
           AuthLegalNotice()
-          if !invitation.pendingSignIn {
-            Button { invitation.enterCode() } label: {
-              Text("Have an invitation code?")
-                .font(.subheadline.bold())
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .foregroundStyle(Color(.accent))
-            .disabled(vm.busy)
-            .accessibilityIdentifier("auth.enterCode")
-          }
         }
         .padding(.horizontal, 24)
         .padding(.top, compact ? 8 : 16)

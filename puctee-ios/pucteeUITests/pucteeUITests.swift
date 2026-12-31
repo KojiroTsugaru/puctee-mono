@@ -184,15 +184,7 @@ final class SignedInJourneys: XCTestCase {
         XCTAssertEqual(email.label, "メールアドレス")
         app.navigationBars.buttons.firstMatch.tap()
         try requireVisible(login)
-        try tapReachable(app.buttons["auth.enterCode"], in: app)
-        let entry = app.textFields["plan.code"]
-        try requireVisible(entry)
-        XCTAssertEqual(entry.label, "招待コード")
-        assertTarget(entry)
-        XCTAssertFalse(app.buttons["plan.preview"].isEnabled)
-        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
-        try tapReachable(app.buttons["plan.cancel"], in: app)
-        XCTAssertTrue(entry.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["auth.enterCode"].exists)
         try tapReachable(login, in: app)
         try requireVisible(email)
         XCTAssertTrue(email.isHittable)
@@ -617,9 +609,9 @@ final class SignedInJourneys: XCTestCase {
         let id = try XCTUnwrap(first?.first { $0["title"] as? String == "Club walk" }?["plan_id"] as? Int)
         XCTAssertEqual(first?.first?["plan_id"] as? Int, Int(try XCTUnwrap(fixture["day1"])))
         try tapReachable(submit, in: app)
-        let created = app.staticTexts["created.title"]
+        let created = app.staticTexts["created.heading"]
         try requireVisible(created)
-        XCTAssertEqual(created.label, "Club walk")
+        XCTAssertEqual(created.label, "Share with your friends")
         capture(app, "created-en")
         let reminders = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
         XCTAssertEqual(reminders?.count, 5)
@@ -630,12 +622,19 @@ final class SignedInJourneys: XCTestCase {
         let originalPlace = try XCTUnwrap((original?["locations"] as? [[String: Any]])?.first)
         XCTAssertEqual(originalPlace["name"] as? String, "West gate")
         let access = try await get(path + "/share", as: actor) as? [String: Any]
-        let code = try XCTUnwrap(access?["code"] as? String)
-        try tapReachable(app.buttons["created.share"], in: app)
-        let shared = app.staticTexts["share.code"]
-        try requireVisible(shared)
-        XCTAssertTrue(shared.label == code)
-        app.buttons["share.done"].tap()
+        XCTAssertEqual(access?["friends_only"] as? Bool, false)
+        let link = app.staticTexts["created.link"]
+        try requireVisible(link)
+        XCTAssertTrue(link.label.hasSuffix("#" + (try XCTUnwrap(access?["token"] as? String))))
+        let copy = app.buttons["created.copy"]
+        try tapReachable(copy, in: app)
+        XCTAssertEqual(copy.label, "Copied")
+        let friends = app.switches["created.friends"]
+        try requireVisible(friends)
+        friends.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        try tapReachable(app.buttons["created.close"], in: app)
+        let restricted = try await get(path + "/share", as: actor) as? [String: Any]
+        XCTAssertEqual(restricted?["friends_only"] as? Bool, true)
         let edit = app.buttons["plan.edit"]
         try requireVisible(edit)
         edit.tap()
@@ -862,7 +861,7 @@ final class SignedInJourneys: XCTestCase {
         try tapReachable(title, in: app)
         title.typeText("Library trip\n")
         try tapReachable(app.buttons["editor.submit"], in: app)
-        try requireVisible(app.staticTexts["created.title"])
+        try requireVisible(app.staticTexts["created.heading"])
         let actor = try XCTUnwrap(fixture["guest"])
         let reminders = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
         XCTAssertEqual(reminders?.count, 1)
@@ -921,7 +920,21 @@ final class SignedInJourneys: XCTestCase {
     }
 
     @MainActor
-    func testSignedOutCodeWaitsForExplicitJoin() async throws {
+    func testWelcomeWithoutCodeEntry() throws {
+        for language in ["en", "ja"] {
+            let app = XCUIApplication()
+            app.launchJourney(fresh: true, language: language)
+            defer { app.terminate() }
+            try requireVisible(app.buttons["auth.login"])
+            XCTAssertTrue(app.buttons["auth.signup"].exists)
+            XCTAssertFalse(app.buttons["auth.enterCode"].exists)
+            XCTAssertFalse(app.textFields["plan.code"].exists)
+            capture(app, "welcome-" + language)
+        }
+    }
+
+    @MainActor
+    func testMeetupCodeWaitsForExplicitJoin() async throws {
         try await waitForServer()
         let response = try await get("fixture")
         let fixture = try XCTUnwrap(response as? [String: String])
@@ -929,20 +942,9 @@ final class SignedInJourneys: XCTestCase {
         try await mutate(share, as: fixture["host"], method: "PUT", body: ["friends_only": false])
         let app = XCUIApplication()
         defer { app.terminate() }
-        app.launchJourney(fresh: true)
-        let enter = app.buttons["auth.enterCode"]
-        try requireVisible(enter)
-        XCTAssertGreaterThanOrEqual(enter.frame.height, 44)
-        try tapReachable(enter, in: app)
+        try signIn(app, fixture: fixture)
+        try tapReachable(app.buttons["plans.enterCode"], in: app)
         try enterInvitation(app, fixture: fixture)
-        XCTAssertTrue(app.textFields["plan.code"].waitForNonExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["auth.enterCode"].exists)
-        try requireVisible(app.staticTexts["auth.invitation"])
-        XCTAssertFalse(app.staticTexts["preview.title"].exists)
-        XCTAssertFalse(app.staticTexts[fixture["title"]!].exists)
-        XCTAssertFalse(app.buttons["plan.join"].exists)
-        capture(app, "invitation-signed-out")
-        try submitCredentials(app, fixture: fixture)
         let join = app.buttons["plan.join"]
         try requireVisible(join, timeout: 45)
         try assertInvitationPreview(app, fixture: fixture)
@@ -957,6 +959,15 @@ final class SignedInJourneys: XCTestCase {
         app.terminate()
         try await mutate(share, as: fixture["host"], method: "PUT", body: ["friends_only": false])
         app.launchJourney(fresh: false, language: "ja", contentSize: .extraExtraLarge)
+        try tapReachable(app.buttons["plans.enterCode"], in: app)
+        let entry = app.textFields["plan.code"]
+        try requireVisible(entry)
+        XCTAssertEqual(entry.label, "招待コード")
+        assertTarget(entry)
+        XCTAssertFalse(app.buttons["plan.preview"].isEnabled)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped])
+        try tapReachable(app.buttons["plan.cancel"], in: app)
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 8))
         try tapReachable(app.buttons["plans.enterCode"], in: app)
         try enterInvitation(app, fixture: fixture)
         try requireVisible(join)
@@ -1429,6 +1440,35 @@ final class SignedInJourneys: XCTestCase {
         let pending = all?.filter { $0["status"] as? String == "pending" }
         XCTAssertEqual(pending?.count, 1)
         return try XCTUnwrap(pending?.first?["id"] as? Int)
+    }
+
+    @MainActor
+    func testApprovedPhotoExpiresButOutcomeRemains() async throws {
+        try await waitForServer()
+        let seed = try await get("fixture/member")
+        let fixture = try XCTUnwrap(seed as? [String: String])
+        try await mutate("fixture/" + fixture["id"]! + "/expire")
+        let id = try await submitProof(fixture, image: true)
+        let app = XCUIApplication()
+        defer { app.terminate() }
+        try signIn(app, fixture: fixture)
+        try openPast(app, fixture: fixture)
+        let row = app.buttons["penalty.request.\(id)"]
+        let all = app.descendants(matching: .any)
+        try tapReachable(row, in: app)
+        try requireVisible(all["review.image"])
+        try tapReachable(app.buttons["review.approve"], in: app)
+        try requireVisible(all["review.approved"])
+        try requireVisible(all["review.image"])
+        try requireVisible(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo expires")).firstMatch)
+        capture(app, "approved-private-photo")
+        try tapReachable(app.buttons["review.close"], in: app)
+        try await mutate("fixture/request/\(id)/expire-photo")
+        try tapReachable(row, in: app)
+        try requireVisible(all["review.approved"])
+        try requireVisible(app.staticTexts["Proof photo expired"])
+        XCTAssertFalse(all["review.image"].exists || app.buttons["review.approve"].exists)
+        capture(app, "expired-private-photo")
     }
 
     @MainActor
@@ -2874,7 +2914,7 @@ final class SignedInJourneys: XCTestCase {
                 try requireVisible(app.buttons["plan.route"])
                 try requireVisible(app.buttons["plan.participants"])
                 XCTAssertTrue(app.buttons["plan.participants"].label.contains("blair"))
-                XCTAssertFalse(app.buttons["created.share"].exists)
+                XCTAssertFalse(app.buttons["created.copy"].exists)
                 capture(app, "invitation-member")
             }
         }

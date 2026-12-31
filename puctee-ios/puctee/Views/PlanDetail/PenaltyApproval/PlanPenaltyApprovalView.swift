@@ -1,5 +1,4 @@
 import SwiftUI
-import Kingfisher
 
 @MainActor @Observable
 final class PenaltyReviewModel {
@@ -172,7 +171,12 @@ struct PlanPenaltyApprovalView: View {
           .font(.subheadline).foregroundStyle(Color.passageSecondary)
       }
     }
-    if let url = request.proofImageUrl { ProofImage(url: url).id(url) }
+    if request.hasProofImage == true {
+      ProofImage(request: request, reload: load).id(request.proofExpiresAt)
+    } else if request.proofExpiresAt != nil {
+      // The server may already have expired the photo even if this clock is behind.
+      Text("Proof photo expired").foregroundStyle(Color.passageSecondary)
+    }
     if let comment = request.comment, !comment.isEmpty {
       Text(comment).frame(maxWidth: .infinity, alignment: .leading)
         .padding(16).background(Color.passageCanvas, in: RoundedRectangle(cornerRadius: 16))
@@ -199,6 +203,7 @@ struct PlanPenaltyApprovalView: View {
     await model.load(id: approvalRequestId, account: account, request: {
       try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: $0)
     }, plan: plans.fetchPlan(id:))
+    if model.problem == .unavailable { await plans.refreshProof() }
   }
 
   private func decide(_ approve: Bool) {
@@ -218,31 +223,76 @@ struct PlanPenaltyApprovalView: View {
 }
 
 private struct ProofImage: View {
-  let url: URL
+  let request: PenaltyApprovalRequestResponse
+  let reload: () async -> Void
+  @Environment(\.scenePhase) private var scene
+  @State private var image: UIImage?
   @State private var failed = false
   @State private var attempt = UUID()
+  @State private var expired = false
 
   var body: some View {
-    if failed {
-      Button("Retry loading photo") {
-        failed = false
-        attempt = UUID()
+    VStack(spacing: 8) {
+      if expired || request.photoExpired(at: .now) {
+        Text("Proof photo expired").foregroundStyle(Color.passageSecondary)
+      } else if failed {
+        Button("Retry loading photo") { attempt = UUID() }
+          .buttonStyle(PassageButtonStyle(.secondary))
+      } else if let image, scene == .active {
+        Image(uiImage: image).resizable().scaledToFit()
+          .clipShape(RoundedRectangle(cornerRadius: 16))
+          .frame(maxWidth: .infinity, maxHeight: 300)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityLabel("Proof photo")
+          .accessibilityIdentifier("review.image")
+        if let expiry = request.proofExpiresAt {
+          Text("Photo expires \(expiry.formatted(date: .abbreviated, time: .shortened))")
+            .font(.footnote).foregroundStyle(Color.passageSecondary)
+        }
+      } else {
+        ProgressView("Loading photo…")
       }
-      .buttonStyle(PassageButtonStyle(.secondary))
-    } else {
-      KFImage(url)
-        .cacheMemoryOnly()
-        .cancelOnDisappear(true)
-        .placeholder { ProgressView("Loading photo…") }
-        .onFailure { _ in failed = true }
-        .resizable()
-        .scaledToFit()
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .frame(maxWidth: .infinity, maxHeight: 300)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityLabel("Proof photo")
-        .accessibilityIdentifier("review.image")
-        .id(attempt)
+    }
+    .onChange(of: scene) { _, phase in
+      if phase != .active { image = nil }
+    }
+    .task(id: attempt) {
+      guard !request.photoExpired(at: .now) else { return }
+      failed = false
+      do {
+        // Construct the authenticated route locally. Never send credentials to a stored URL.
+        guard let url = URL(string: Env.API.baseURL + "plans/penalty-approval-requests/\(request.id)/image")
+        else { throw AuthError.badURL }
+        let (data, _) = try await APIClient.shared.request(url: url, method: "GET")
+        try Task.checkCancellation()
+        guard scene == .active, !request.photoExpired(at: .now) else { return }
+        guard let photo = UIImage(data: data) else { throw AuthError.invalidResponse }
+        image = photo
+        // A peer may delete the meetup or block access while this sheet stays open.
+        // Recheck metadata without downloading another copy of the receipt.
+        while scene == .active && !expired {
+          try await Task.sleep(for: .seconds(30))
+          guard !expired, scene == .active else { return }
+          let latest = try await PlanService.shared.fetchPenaltyApprovalRequest(requestId: request.id)
+          try Task.checkCancellation()
+          if latest != request {
+            image = nil
+            Task { await reload() }
+            return
+          }
+        }
+      } catch AuthError.serverError(let code) where code == 403 || code == 404 {
+        if !Task.isCancelled { Task { await reload() } }
+      } catch {
+        if !Task.isCancelled { image = nil; failed = true }
+      }
+    }
+    .task(id: request.proofExpiresAt) {
+      guard let expiry = request.proofExpiresAt else { return }
+      try? await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+      guard !Task.isCancelled else { return }
+      image = nil
+      expired = true
     }
   }
 }

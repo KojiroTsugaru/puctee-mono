@@ -44,12 +44,15 @@ final class ArrivalNotificationScheduler {
   private var tail: Task<Void, Never>?
 
   // Keep writes in order even when notification center calls suspend during logout.
-  private func submit(_ operation: @escaping @MainActor () async -> Void) {
+  @discardableResult
+  private func submit(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
     let previous = tail
-    tail = Task {
+    let task = Task {
       await previous?.value
       await operation()
     }
+    tail = task
+    return task
   }
 
   func cancel(_ id: String) {
@@ -75,7 +78,8 @@ final class ArrivalNotificationScheduler {
     catch { print("Failed to schedule arrival reminder:", error) }
   }
 
-  func reconcile(_ reminders: [ArrivalReminder]) {
+  @discardableResult
+  func reconcile(_ reminders: [ArrivalReminder]) -> Task<Void, Never> {
     submit {
       let desired = Dictionary(uniqueKeysWithValues: reminders.map { ($0.identifier, $0) })
       let pending = await self.center.pendingNotificationRequests()
@@ -95,5 +99,31 @@ final class ArrivalNotificationScheduler {
         await self.schedule(reminder)
       }
     }
+  }
+
+  // Report only requests actually retained by iOS, including after scheduling
+  // failures or eviction. Keep the network request outside the local write queue.
+  private var report: Task<Void, Never>?
+
+  func confirmSchedule(for owner: Int, installation: String) async {
+    let previous = report
+    let task = Task {
+      await previous?.value
+      let pending = await center.pendingNotificationRequests()
+      let starts = Self.confirmedStarts(pending, owner: owner)
+      try? await UserService.shared.confirmReminders(starts, owner: owner, installation: installation)
+    }
+    report = task
+    await task.value
+  }
+
+  static func confirmedStarts(_ pending: [UNNotificationRequest], owner: Int) -> [String: Int] {
+    var starts = [String: Int]()
+    for request in pending {
+      guard let reminder = ArrivalReminder.decode(request), reminder.userId == owner,
+            reminder.identifier == request.identifier else { continue }
+      starts[String(reminder.planId)] = Int(reminder.startTime.timeIntervalSince1970)
+    }
+    return starts
   }
 }

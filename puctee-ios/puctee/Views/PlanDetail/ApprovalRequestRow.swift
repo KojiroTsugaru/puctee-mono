@@ -30,7 +30,7 @@ struct ApprovalRequestRow: View {
           if let comment = request.comment, !comment.isEmpty {
             Text(comment).font(.subheadline).lineLimit(3).foregroundStyle(Color.passageSecondary)
           }
-          if request.proofImageUrl != nil {
+          if request.hasProofImage == true && !request.photoExpired(at: .now) {
             Label("Proof photo", systemImage: "photo").font(.caption).foregroundStyle(Color.passageSecondary)
           }
           Text(request.status == .pending ? "View request" : request.status.title)

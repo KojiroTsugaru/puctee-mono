@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     # Keep this server-only. Never expose the service-role key to the iOS app.
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_JWKS_URL: str = ""
-    # This bucket must be public because image URLs are stored and served directly.
+    # Proofs require a separate private bucket. Only avatars use public URLs.
+    SUPABASE_PROOF_BUCKET: str = ""
     SUPABASE_STORAGE_BUCKET: str = "images"
 
     # APNs settings

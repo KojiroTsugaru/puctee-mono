@@ -29,7 +29,7 @@ from app.api.routers import auth, users, friends, moderation, notifications
 from app.api.routers.plans import router as plans
 from app.api.routers.plans.penalty import penalty_requests
 from app.db.base import Base
-from app.models import Plan, UserTrustStats
+from app.models import PenaltyApprovalRequest, Plan, UserTrustStats
 from app.core.auth import get_current_username, oauth2_scheme
 from app.core.storage import compress_image
 from app.services.arrival.missed_arrival_worker import sweep
@@ -41,12 +41,13 @@ async def lifespan(app):
     with TemporaryDirectory() as directory:
         images = {}
 
-        async def store_proof(image_data, user_id, request_id):
-            # Only synthetic proof from the loopback fixture. Exercise the
-            # actual image decoder and compression before replacing storage.
-            key = secrets.token_hex(16)
-            images[key] = image_data
-            return f"http://127.0.0.1:18765/fixture/images/{key}"
+        proofs = {}
+
+        async def store_proof(image_data, key):
+            proofs[key] = image_data
+
+        async def read_proof(key):
+            return proofs[key]
 
         async def store_portrait(file, user_id):
             key = secrets.token_hex(16)
@@ -56,6 +57,8 @@ async def lifespan(app):
         app.state.images = images
         original_portrait = users.store_profile_image
         users.store_profile_image = store_portrait
+        original_read = penalty_requests.read_proof_image
+        penalty_requests.read_proof_image = read_proof
         original_upload = penalty_requests.upload_proof_image
         penalty_requests.upload_proof_image = store_proof
         db = create_async_engine(f"sqlite+aiosqlite:///{directory}/fixture.db")
@@ -102,6 +105,7 @@ async def lifespan(app):
         finally:
             users.store_profile_image = original_portrait
             penalty_requests.upload_proof_image = original_upload
+            penalty_requests.read_proof_image = original_read
             await db.dispose()
 
 
@@ -169,6 +173,18 @@ async def fail_request_action(request_id: int, action: str):
     else:
         fail_once.add(("GET", path))
     return {"scheduled": True}
+
+
+@app.post("/fixture/request/{request_id}/expire-photo")
+async def expire_photo(request_id: int):
+    # Compress the seven-day wait in the synthetic, loopback-only database.
+    async with app.state.sessions.begin() as db:
+        request = await db.get(PenaltyApprovalRequest, request_id)
+        if not request or request.status != "approved" or not request.proof_key:
+            raise HTTPException(404)
+        request.proof_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        request.approved_at = request.proof_expires_at - timedelta(days=7)
+    return {"expired": True}
 
 
 @app.get("/fixture/images/{key}")

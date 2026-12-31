@@ -151,6 +151,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
   private var checks: [Int: Task<Void, Never>] = [:]
   private(set) var finished = Set<Int>()
   private var refreshTask: Task<Void, Never>?
+  private var backgroundRequest = UUID()
 
   struct Reading: Equatable {
     enum Status { case loading, pending, failed, unavailable }
@@ -213,6 +214,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
 
   func accountChanged(_ id: Int?) {
     guard userId != id else { return }
+    backgroundRequest = UUID()
     refreshTask?.cancel()
     if userId != nil {
       checks.values.forEach { $0.cancel() }
@@ -238,6 +240,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
   }
 
   func sceneChanged(_ phase: ScenePhase) {
+    if phase == .active { backgroundRequest = UUID() }
     if events.changed(phase, at: Date()) { refresh() }
     if events.background {
       requestedReopen = nil
@@ -300,6 +303,30 @@ final class ArrivalCheckCoordinator: ObservableObject {
     refresh()
   }
 
+  // A background wake only reconciles reminders. Never prompt, locate or submit.
+  func backgroundSync(recipient: Int) async throws {
+    guard events.background, userId == nil || userId == recipient else { return }
+    let request = UUID()
+    backgroundRequest = request
+    if userId == nil {
+      guard try await UserService.shared.fetchCurrentUser().id == recipient else { return }
+    }
+    let snapshot = try await loadReminders()
+    guard request == backgroundRequest, events.background, userId == nil || userId == recipient,
+          snapshot.allSatisfy({ $0.userId == recipient }), !Task.isCancelled else { return }
+    await syncSchedule(snapshot, owner: recipient).value
+  }
+
+  @discardableResult
+  private func syncSchedule(_ snapshot: [ArrivalReminder], owner: Int) -> Task<Void, Never> {
+    let writes = scheduler.reconcile(snapshot.filter { !finished.contains($0.planId) })
+    return Task {
+      await writes.value
+      guard let installation = NotificationManager.shared.registeredInstallation(for: owner) else { return }
+      await scheduler.confirmSchedule(for: owner, installation: installation)
+    }
+  }
+
   func refresh() {
     guard let id = userId, !events.background else { return }
     refreshTask?.cancel()
@@ -311,7 +338,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
           guard !Task.isCancelled, userId == id, !events.background else { return }
           let scheduled = Set(snapshot.map(\.planId))
           if scheduled != scheduledPlanIDs { scheduledPlanIDs = scheduled }
-          scheduler.reconcile(snapshot.filter { !finished.contains($0.planId) })
+          syncSchedule(snapshot, owner: id)
           let now = Date()
           var seen = Set<Int>()
           available = snapshot.filter {

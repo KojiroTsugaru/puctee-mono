@@ -116,6 +116,7 @@ struct pucteeApp: App {
               .background {
                 ModalWindow(visible: accountManager.currentUser != nil && (arrivals.presenting || modal.current != nil)) {
                   GlobalModalHost()
+                    .environment(\.scenePhase, scenePhase)
                     .environment(\.accountManager, accountManager)
                     .environment(\.planManager, planManager)
                     .environment(\.trustStatsManager, trustStatsManager)
@@ -159,7 +160,7 @@ struct pucteeApp: App {
                   modal.clearSession()
                 }
                 arrivals.accountChanged(id)
-                NotificationManager.shared.accountChanged(id, friends: friendManager)
+                NotificationManager.shared.accountChanged(id, friends: friendManager, plans: planManager)
                 if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }
               }
               .task(id: boundary) {
@@ -206,6 +207,28 @@ class AppDelegate: NSObject, UIApplicationDelegate {
   }
   
   // MARK: for Remote Notifications
+
+  func application(_ application: UIApplication,
+                   didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                   fetchCompletionHandler completion: @escaping (UIBackgroundFetchResult) -> Void) {
+    guard application.applicationState == .background, !Env.localJourney else {
+      completion(.noData)
+      return
+    }
+    let work = Task { @MainActor in
+      await NotificationManager.shared.backgroundUpdate(userInfo)
+    }
+    Task { @MainActor in
+      let timeout = Task {
+        try await Task.sleep(for: .seconds(22))
+        work.cancel()
+      }
+      let result = await work.value
+      timeout.cancel()
+      completion(result)
+    }
+  }
+
   
   func application(
     _ application: UIApplication,

@@ -1,4 +1,3 @@
-import os
 import logging
 import ssl
 import tempfile
@@ -10,45 +9,23 @@ logger = logging.getLogger(__name__)
 class notificationClient:
     def __init__(self):
         self.client = None
-        self._key_path = None
-
-    def _materialize_key_file(self) -> str:
-        if not settings.APNS_AUTH_KEY.strip():
-            raise RuntimeError(
-                "APNS_AUTH_KEY is not configured. Set it to the contents of the Apple .p8 key."
-            )
-
-        # Restore real newlines if the env var was stored with literal "\n" escapes.
-        key_pem = settings.APNS_AUTH_KEY.replace("\\n", "\n")
-        with tempfile.NamedTemporaryFile(suffix=".p8", delete=False) as tf:
-            tf.write(key_pem.encode())
-            return tf.name
 
     def _initialize_client(self):
-        try:
-            if not self._key_path or not os.path.exists(self._key_path):
-                self._key_path = self._materialize_key_file()
-            key_path = self._key_path
-
-            # SSL context configuration
-            ssl_context = ssl.create_default_context()
-            ssl_context.check_hostname = False
-            ssl_context.verify_mode = ssl.CERT_NONE
-
-            # Initialize APNs client
+        if not settings.APNS_AUTH_KEY.strip():
+            raise RuntimeError("APNS_AUTH_KEY is not configured")
+        # aioapns reads the PEM synchronously during construction. Remove the
+        # owner-only file on both success and failure, before any network I/O.
+        with tempfile.NamedTemporaryFile(suffix=".p8") as key:
+            key.write(settings.APNS_AUTH_KEY.replace("\\n", "\n").encode())
+            key.flush()
             self.client = APNs(
-                key=key_path,
+                key=key.name,
                 key_id=settings.APNS_AUTH_KEY_ID,
                 team_id=settings.APNS_TEAM_ID,
                 topic=settings.APNS_BUNDLE_ID,
                 use_sandbox=settings.APNS_USE_SANDBOX,
-                ssl_context=ssl_context
+                ssl_context=ssl.create_default_context(),
             )
-
-            logger.info("Successfully initialized APNs client")
-        except Exception:
-            logger.error("Failed to initialize APNs client")
-            raise
 
     async def send_notification(
         self,
@@ -58,7 +35,11 @@ class notificationClient:
         data: dict = None,
         sound: str = "default",
         badge: int = None,
-        category: str = None
+        category: str = None,
+        *,
+        background_refresh: bool = False,
+        collapse_key: str | None = None,
+        ttl: int | None = None,
     ) -> bool:
         """
         Send push notification
@@ -83,6 +64,8 @@ class notificationClient:
             # translates these keys locally, including on the lock screen.
             alert = {"title": title, "body": body}
             aps_payload = {"alert": alert, "sound": sound}
+            if background_refresh:
+                aps_payload["content-available"] = 1
             if badge is not None:
                 aps_payload["badge"] = badge
             if category:
@@ -93,6 +76,8 @@ class notificationClient:
                 device_token=device_token,
                 message={"aps": aps_payload, **(data or {})},
                 push_type=PushType.ALERT,
+                collapse_key=collapse_key,
+                time_to_live=ttl,
             )
             response = await self.client.send_notification(request)
             if not response.is_successful:

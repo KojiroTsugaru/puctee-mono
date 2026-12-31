@@ -72,6 +72,7 @@ struct PlanTicket: View {
   var opensDetail = false
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.locale) private var locale
+  @State private var cityAndRegion: String?
 
   var body: some View {
     PassageTicket {
@@ -80,6 +81,7 @@ struct PlanTicket: View {
           .buttonStyle(.plain)
           .accessibilityLabel(Text("\(plan.location.name), \(dateDescription), \(plan.title), \(plan.participants.count) participants"))
           .accessibilityHint("Plan details")
+          .accessibilityValue(Text(cityAndRegion ?? ""))
           .accessibilityIdentifier("schedule.ticket")
       } else {
         lead
@@ -103,6 +105,28 @@ struct PlanTicket: View {
       .padding(.vertical, 12)
       .padding(.horizontal, 18)
     }
+    .task(id: plan.location) {
+      cityAndRegion = nil
+      let address = try? await destinationAddress()
+      guard !Task.isCancelled else { return }
+      cityAndRegion = address
+    }
+  }
+
+  private func destinationAddress() async throws -> String? {
+    let point = CLLocation(latitude: plan.location.latitude, longitude: plan.location.longitude)
+    if #available(iOS 26, *) {
+      guard let request = MKReverseGeocodingRequest(location: point) else { return nil }
+      request.preferredLocale = locale
+      let item = try await request.mapItems.first
+      return item?.addressRepresentations?.cityWithContext(.short)
+    } else {
+      let place = try await CLGeocoder().reverseGeocodeLocation(point, preferredLocale: locale).first
+      let city = place?.locality
+      let region = place?.administrativeArea
+      if city == region { return city }
+      return [city, region].compactMap { $0 }.joined(separator: ", ")
+    }
   }
 
   private var dateDescription: String {
@@ -116,10 +140,17 @@ struct PlanTicket: View {
         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
         : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
       layout {
-        Text(plan.location.name)
-          .font(.title2.bold())
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+          if let cityAndRegion, !cityAndRegion.isEmpty {
+            Text(cityAndRegion)
+              .font(.subheadline.weight(.semibold))
+              .foregroundStyle(Color.passageSecondary)
+          }
+          Text(plan.location.name)
+            .font(.title2.bold())
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: typeSize >= .xxLarge ? .leading : .trailing, spacing: 4) {
           Text(plan.startTime, format: .dateTime.weekday().month(.abbreviated).day())
             .font(.subheadline.weight(.semibold))

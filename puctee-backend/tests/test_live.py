@@ -178,13 +178,13 @@ def test_expiry_and_reschedule(group):
 
 
 def test_private_tables_reject_direct_clients():
-    tables = ("users", "plans", "plan_participants", "plan_invites", "plan_removals",
-              "alembic_version", "location_shares", "revoked_live_sessions",
-              "provider_attempts", "provider_identities")
     conn = psycopg2.connect(URL.replace("+asyncpg", ""))
     try:
         with conn.cursor() as cursor:
-            for table in tables:
+            cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+            tables = cursor.fetchall()
+            assert tables
+            for (table,) in tables:
                 cursor.execute("""
                     SELECT relrowsecurity, NOT EXISTS (
                         SELECT FROM pg_roles WHERE rolname IN ('anon','authenticated')

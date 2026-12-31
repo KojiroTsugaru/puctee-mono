@@ -202,7 +202,7 @@ async def logout(
         await db.execute(text("""
             INSERT INTO revoked_live_sessions (sid) VALUES (:sid) ON CONFLICT DO NOTHING
         """), {"sid": payload["sid"]})
-        await db.execute(update(UserModel).where(UserModel.id == payload["uid"]).values(push_token=None))
+        await db.execute(update(UserModel).where(UserModel.id == payload["uid"]).values(push_token=None, reminder_device=None))
         await db.execute(text("DELETE FROM location_shares WHERE user_id=:uid"),
                          {"uid": payload["uid"]})
         await db.commit()

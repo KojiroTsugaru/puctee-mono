@@ -572,3 +572,48 @@ async def test_M02_block_races_friend_accept(sessions):
     async with sessions() as db:
         assert not (await db.execute(select(user_friends))).all()
         assert not await db.scalar(select(FriendInvite.id).where(FriendInvite.status == "pending"))
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+@pytest.mark.parametrize("action", ["submit", "approve", "settle"])
+@pytest.mark.parametrize("delete_first", [True, False])
+async def test_host_deletion_serializes_with_proof(sessions, action, delete_first):
+    from app.api.routers.users import delete_account
+    from app.api.routers.plans.penalty import penalty_requests as proof
+    from app.models import PenaltyApprovalRequest
+    from app.schemas import PenaltyApprovalRequestCreate
+
+    async with sessions.begin() as db:
+        (await db.get(Plan, 1)).host_id = 1
+    await sweep(END, sessions)
+
+    async def submit(db):
+        return await proof.send_penalty_approval_request(1, PenaltyApprovalRequestCreate(comment="Done"), "2", db)
+
+    if action == "approve":
+        async with sessions() as db:
+            rid = (await submit(db)).id
+
+    async def compete(db):
+        try:
+            if action == "submit":
+                await submit(db)
+            elif action == "approve":
+                await proof.decide(db, 1, rid, "1", True)
+            else:
+                await service.finalize(db, 1, 2, END)
+                await db.commit()
+        except HTTPException as exc:
+            assert exc.status_code == 404
+
+    async def remove(db):
+        await delete_account("1", db)
+
+    async with sessions() as winner, sessions() as other:
+        await winner.scalar(select(Plan.id).with_for_update())
+        first, second = (remove, compete) if delete_first else (compete, remove)
+        await asyncio.wait_for(asyncio.gather(first(winner), second(other)), timeout=12)
+    async with sessions() as db:
+        assert not await db.scalar(select(Plan.id))
+        assert not await db.scalar(select(PenaltyApprovalRequest.id))
+        assert await db.scalar(select(UserTrustStats.total_plans).where(UserTrustStats.user_id == 2)) == 1

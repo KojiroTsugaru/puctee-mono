@@ -1,7 +1,7 @@
 # Penalty approval request endpoints
 import logging
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
 from app.core.auth import get_current_username
@@ -14,8 +14,8 @@ from app.schemas import (
 )
 from app.services.penalty_review import complete_without_reviewers, reviewer_ids
 from app.services.push_notification import send_penalty_approval_request_notification
-from app.core.storage import compress_image, upload_proof_image
-from fastapi import UploadFile
+from app.services import proof_photos
+from app.core.storage import compress_image, upload_proof_image, read_proof_image
 from io import BytesIO
 from app.core.content_filter import filter_user_input
 from datetime import datetime, timezone
@@ -36,26 +36,39 @@ async def send_penalty_approval_request(
     author = await db.scalar(select(User).where(User.username == current_user))
     if not author:
         raise HTTPException(404, "User not found")
-    plan = await db.scalar(select(Plan).where(Plan.id == plan_id).with_for_update())
-    if not plan:
-        raise HTTPException(404, "Plan not found")
     member = plan_participants.c
     key = (member.plan_id == plan_id, member.user_id == author.id)
-    participant = (await db.execute(select(member.penalty_status).where(*key))).first()
-    if not participant:
-        raise HTTPException(403, "Only plan participants can request penalty approval")
-    if participant.penalty_status != "required":
-        raise HTTPException(400, "Penalty is not required")
-    proof = PenaltyApprovalRequest
-    if await db.scalar(select(proof.id).where(
-            proof.plan_id == plan_id, proof.penalty_user_id == author.id, proof.status == "pending")):
-        raise HTTPException(400, "There is already a pending approval request for this user")
+
+    async def validate(lock):
+        query = select(Plan.id).where(Plan.id == plan_id)
+        if not await db.scalar(query.with_for_update() if lock else query):
+            raise HTTPException(404, "Plan not found")
+        participant = (await db.execute(select(member.penalty_status).where(*key))).first()
+        if not participant:
+            raise HTTPException(403, "Only plan participants can request penalty approval")
+        if participant.penalty_status != "required":
+            raise HTTPException(400, "Penalty is not required")
 
     comment = request_data.comment
     if comment:
         valid, comment, error = filter_user_input(comment, max_length=500)
         if not valid:
             raise HTTPException(400, error)
+
+    if request_data.proof_image_data is not None:
+        await validate(lock=False)
+        try:
+            raw = base64.b64decode(request_data.proof_image_data, validate=True)
+        except ValueError:
+            raise HTTPException(400, "Invalid proof image") from None
+        image = await compress_image(UploadFile(file=BytesIO(raw)))
+        photo_key = await proof_photos.reserve(db)
+
+    await validate(lock=True)
+    proof = PenaltyApprovalRequest
+    if await db.scalar(select(proof.id).where(
+            proof.plan_id == plan_id, proof.penalty_user_id == author.id, proof.status == "pending")):
+        raise HTTPException(400, "There is already a pending approval request for this user")
 
     request = proof(plan_id=plan_id, penalty_user_id=author.id, comment=comment,
                     penalty_id=await db.scalar(select(Penalty.id).where(Penalty.plan_id == plan_id)
@@ -64,10 +77,8 @@ async def send_penalty_approval_request(
     await db.flush()
     if request_data.proof_image_data is not None:
         try:
-            raw = base64.b64decode(request_data.proof_image_data, validate=True)
-            image = await compress_image(UploadFile(file=BytesIO(raw)))
-            request.proof_image_url = await upload_proof_image(
-                image_data=image, user_id=author.id, request_id=request.id)
+            await upload_proof_image(image_data=image, key=photo_key)
+            request.proof_key = photo_key
         except HTTPException:
             await db.rollback()
             raise
@@ -88,7 +99,10 @@ async def send_penalty_approval_request(
         # Release the database lock before waiting for notification delivery.
         await db.scalar(select(Plan.id).where(Plan.id == plan_id).with_for_update(read=True))
         await db.commit()
-    await db.refresh(request)
+    request = await db.scalar(select(proof).where(proof.id == request.id)
+                              .execution_options(populate_existing=True))
+    if request is None:
+        raise HTTPException(404, "Request unavailable")
     if request.status == "pending":
         recipients = reviewer_ids(plan_id, author.id)
         ids = await db.scalars(select(User.id).where(
@@ -111,7 +125,7 @@ async def send_penalty_approval_request(
     return request
 
 
-async def decide(db, plan_id, request_id, username, approve):
+async def decide(db, plan_id, request_id, username, approve, photo_version=None):
     # All membership mutations and request transitions take the same lock.
     # The losing reviewer reads the winner's committed status before writing.
     plan = await db.scalar(select(Plan).where(Plan.id == plan_id).with_for_update())
@@ -129,6 +143,9 @@ async def decide(db, plan_id, request_id, username, approve):
     if request.status != "pending":
         raise HTTPException(400, "Request already reviewed")
 
+    if request.legacy_proof_url or (request.proof_key and photo_version != "1"):
+        raise HTTPException(409, "Private photo review requires an updated client and migrated photo")
+
     timestamp = datetime.now(timezone.utc)
     changed = await db.execute(update(plan_participants).where(
         members.plan_id == plan_id, members.user_id == author, members.penalty_status == "pendingApproval"
@@ -140,21 +157,28 @@ async def decide(db, plan_id, request_id, username, approve):
     request.approver_user_id = reviewer
     request.updated_at = timestamp
     request.approved_at = timestamp if approve else None
+    if approve:
+        proof_photos.approve(request, timestamp)
+    else:
+        proof_photos.retire(db, request)
     await db.commit()
-    await db.refresh(request)
-    return request
+    refreshed = await db.scalar(select(PenaltyApprovalRequest).where(
+        PenaltyApprovalRequest.id == request_id).execution_options(populate_existing=True))
+    if refreshed is None:
+        raise HTTPException(404, "Request unavailable")
+    return refreshed
 
 
 @router.post("/{plan_id}/penalty-approval/{request_id}", response_model=PenaltyApprovalRequestResponse)
 async def approve_penalty(plan_id: int, request_id: int, current_user: str = Depends(get_current_username),
-                          db: AsyncSession = Depends(get_db)):
-    return await decide(db, plan_id, request_id, current_user, True)
+                          db: AsyncSession = Depends(get_db), x_proof_version: str | None = Header(None)):
+    return await decide(db, plan_id, request_id, current_user, True, x_proof_version)
 
 
 @router.post("/{plan_id}/penalty-decline/{request_id}", response_model=PenaltyApprovalRequestResponse)
 async def decline_penalty(plan_id: int, request_id: int, current_user: str = Depends(get_current_username),
-                          db: AsyncSession = Depends(get_db)):
-    return await decide(db, plan_id, request_id, current_user, False)
+                          db: AsyncSession = Depends(get_db), x_proof_version: str | None = Header(None)):
+    return await decide(db, plan_id, request_id, current_user, False, x_proof_version)
 
 
 async def member_id(db, plan_id, username):
@@ -270,3 +294,26 @@ async def get_penalty_approval_status(
             penalty_user_id=penalty_user_id,
             has_approval=False
         )
+
+
+@router.get("/penalty-approval-requests/{request_id}/image")
+async def proof_image(request_id: int, current_user: str = Depends(get_current_username),
+                      db: AsyncSession = Depends(get_db)):
+    async def authorized_key():
+        try:
+            proof = await get_penalty_approval_request_by_id(request_id, current_user, db)
+        except HTTPException as exc:
+            if exc.status_code not in (403, 404):
+                raise
+            raise HTTPException(404, "Photo unavailable") from None
+        if not proof_photos.accessible(proof):
+            raise HTTPException(404, "Photo unavailable")
+        return proof.proof_key
+
+    key = await authorized_key()
+    await db.rollback()
+    data = await read_proof_image(key)
+    # Revalidate after storage I/O in case of deletion, block or expiry.
+    if await authorized_key() != key:
+        raise HTTPException(404, "Photo unavailable")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})

@@ -199,7 +199,6 @@
 "Plan invitation" = "予定への招待";
 "Sign in to preview the plan. You can decide whether to join." = "ログインして予定を確認してから、参加するか決められます。";
 "Dismiss invitation" = "招待を破棄";
-"Have an invitation code?" = "招待コードをお持ちですか？";
 "Checking invitation…" = "招待を確認中…";
 "Can’t open invitation" = "招待を開けません";
 "Enter another code" = "別のコードを入力";
@@ -389,7 +388,6 @@
 "You’ll need to log in again." = "次回は再度ログインが必要です。";
 "Delete account" = "アカウント削除";
 "Delete account?" = "アカウントを削除しますか？";
-"Your account and upcoming plans you host will be deleted. This can’t be undone." = "アカウントとあなたが主催する今後の予定が削除されます。この操作は取り消せません。";
 "Deleting your account is permanent." = "アカウントを削除すると元に戻せません。";
 "Deleting account…" = "アカウントを削除中…";
 "Logging out…" = "ログアウト中…";
@@ -439,3 +437,17 @@
 "Profile unavailable" = "プロフィールを表示できません";
 "Check the plan name, meeting point, time and penalty." = "予定名、集合場所、日時、ペナルティを確認してください。";
 "STAGING" = "テスト環境";
+"Your account and the upcoming and completed meetups you host will be deleted. Outstanding penalties for those meetups will be cancelled. This can’t be undone." = "アカウントと、あなたが主催する今後および終了した予定が削除されます。これらの予定の未完了のペナルティは取り消されます。この操作は元に戻せません。";
+"Proof photo expired" = "証明写真の有効期限が切れました";
+"Photo expires %@" = "写真の有効期限：%@";
+"Approved photos are available for up to seven days." = "承認された写真は最長7日間閲覧できます。";
+"This meetup is no longer available." = "この予定はもう利用できません。";
+"Share with your friends" = "友達にシェア";
+"Copy link" = "リンクをコピー";
+"Copied" = "コピーしました";
+"Plan updated" = "予定が変更されました";
+"The meeting time changed. Open Puctee for the new time." = "集合時間が変更されました。Pucteeで新しい時間を確認してください。";
+"The meeting point changed. Open Puctee for directions." = "集合場所が変更されました。Pucteeで行き方を確認してください。";
+"Open Puctee to see the updated plan." = "Pucteeで変更内容を確認してください。";
+"The host cancelled a plan." = "主催者が予定をキャンセルしました。";
+"Open Puctee within one minute of the start to confirm your arrival." = "開始から1分以内にPucteeを開いて到着を確認してください。";
