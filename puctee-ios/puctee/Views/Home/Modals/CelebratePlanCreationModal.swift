@@ -1,40 +1,49 @@
 import SwiftUI
+import UIKit
 
 struct CelebratePlanCreationModal: View {
-  let plan: Plan
-  let share: () -> Void
-  let close: () -> Void
+  let access: InvitationAccess
+  let update: (Bool) -> Void
+  @State private var copied = false
 
   var body: some View {
-    ScrollView {
-      VStack(spacing: 16) {
-        Image(systemName: "checkmark")
-          .font(.title.bold())
-          .foregroundStyle(Color.passageSuccess)
-          .frame(width: 72, height: 72)
-          .background(Color.passageSuccess.opacity(0.13), in: Circle())
-          .accessibilityHidden(true)
-        Text("Plan created")
-          .font(.title.bold())
-          .accessibilityAddTraits(.isHeader)
-          .accessibilityIdentifier("created.heading")
-        VStack(spacing: 4) {
-          Text(plan.title).accessibilityIdentifier("created.title")
-          Text(plan.startTime, format: .dateTime.month().day().hour().minute())
+    if let link = access.link {
+      Toggle(isOn: Binding(get: { access.friendsOnly }, set: update)) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("Friends only").font(.headline)
+          if !access.friendsOnly {
+            Text("Anyone with the link")
+              .font(.subheadline)
+              .foregroundStyle(Color.passageSecondary)
+          }
         }
-        .foregroundStyle(Color.passageSecondary)
-        .multilineTextAlignment(.center)
-        Button("Share plan", action: share)
-          .buttonStyle(PassageButtonStyle())
-          .accessibilityIdentifier("created.share")
-        Button("Close", action: close)
-          .buttonStyle(PassageButtonStyle(.quiet))
-          .accessibilityIdentifier("created.close")
+        .frame(minHeight: 48, alignment: .leading)
       }
-      .padding(22)
-      .foregroundStyle(Color.passageInk)
+      .accessibilityIdentifier("created.friends")
+      Text(verbatim: link.absoluteString)
+        .privacySensitive()
+        .font(.subheadline)
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.passageWash, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityIdentifier("created.link")
+      Button {
+        UIPasteboard.general.string = link.absoluteString
+        copied = true
+      } label: {
+        Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
+      }
+      .buttonStyle(PassageButtonStyle())
+      .accessibilityIdentifier("created.copy")
+      .task(id: copied) {
+        guard copied else { return }
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        copied = false
+      }
+    } else {
+      Text("Invitation revoked")
     }
-    .presentationDetents([.medium, .large])
-    .presentationBackground(Color.passageTicket)
   }
 }

@@ -609,9 +609,9 @@ final class SignedInJourneys: XCTestCase {
         let id = try XCTUnwrap(first?.first { $0["title"] as? String == "Club walk" }?["plan_id"] as? Int)
         XCTAssertEqual(first?.first?["plan_id"] as? Int, Int(try XCTUnwrap(fixture["day1"])))
         try tapReachable(submit, in: app)
-        let created = app.staticTexts["created.title"]
+        let created = app.staticTexts["created.heading"]
         try requireVisible(created)
-        XCTAssertEqual(created.label, "Club walk")
+        XCTAssertEqual(created.label, "Share with your friends")
         capture(app, "created-en")
         let reminders = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
         XCTAssertEqual(reminders?.count, 5)
@@ -622,12 +622,19 @@ final class SignedInJourneys: XCTestCase {
         let originalPlace = try XCTUnwrap((original?["locations"] as? [[String: Any]])?.first)
         XCTAssertEqual(originalPlace["name"] as? String, "West gate")
         let access = try await get(path + "/share", as: actor) as? [String: Any]
-        let code = try XCTUnwrap(access?["code"] as? String)
-        try tapReachable(app.buttons["created.share"], in: app)
-        let shared = app.staticTexts["share.code"]
-        try requireVisible(shared)
-        XCTAssertTrue(shared.label == code)
-        app.buttons["share.done"].tap()
+        XCTAssertEqual(access?["friends_only"] as? Bool, false)
+        let link = app.staticTexts["created.link"]
+        try requireVisible(link)
+        XCTAssertTrue(link.label.hasSuffix("#" + (try XCTUnwrap(access?["token"] as? String))))
+        let copy = app.buttons["created.copy"]
+        try tapReachable(copy, in: app)
+        XCTAssertEqual(copy.label, "Copied")
+        let friends = app.switches["created.friends"]
+        try requireVisible(friends)
+        friends.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        try tapReachable(app.buttons["created.close"], in: app)
+        let restricted = try await get(path + "/share", as: actor) as? [String: Any]
+        XCTAssertEqual(restricted?["friends_only"] as? Bool, true)
         let edit = app.buttons["plan.edit"]
         try requireVisible(edit)
         edit.tap()
@@ -854,7 +861,7 @@ final class SignedInJourneys: XCTestCase {
         try tapReachable(title, in: app)
         title.typeText("Library trip\n")
         try tapReachable(app.buttons["editor.submit"], in: app)
-        try requireVisible(app.staticTexts["created.title"])
+        try requireVisible(app.staticTexts["created.heading"])
         let actor = try XCTUnwrap(fixture["guest"])
         let reminders = try await get("api/plans/arrival-reminders", as: actor) as? [[String: Any]]
         XCTAssertEqual(reminders?.count, 1)
@@ -2907,7 +2914,7 @@ final class SignedInJourneys: XCTestCase {
                 try requireVisible(app.buttons["plan.route"])
                 try requireVisible(app.buttons["plan.participants"])
                 XCTAssertTrue(app.buttons["plan.participants"].label.contains("blair"))
-                XCTAssertFalse(app.buttons["created.share"].exists)
+                XCTAssertFalse(app.buttons["created.copy"].exists)
                 capture(app, "invitation-member")
             }
         }

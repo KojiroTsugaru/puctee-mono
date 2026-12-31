@@ -442,3 +442,6 @@
 "Photo expires %@" = "写真の有効期限：%@";
 "Approved photos are available for up to seven days." = "承認された写真は最長7日間閲覧できます。";
 "This meetup is no longer available." = "この予定はもう利用できません。";
+"Share with your friends" = "友達にシェア";
+"Copy link" = "リンクをコピー";
+"Copied" = "コピーしました";

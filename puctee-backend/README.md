@@ -169,7 +169,7 @@ This is a portfolio project demonstrating advanced FastAPI development patterns,
 
 ## Shared invitations
 
-Create a plan with `POST /api/plans/create`. Reuse the same optional UUID `request_id` when retrying a save. Only the creator joins at creation. Legacy participant lists are ignored. Read or change credentials through `GET` or `PUT /api/plans/{id}/share` as host. The update accepts `friends_only` and an optional `action` of `regenerate` or `revoke`. Legacy plans with one uninvited participant use that participant as host and require generation before sharing. Verify ambiguous legacy ownership before rollout.
+Create a plan with `POST /api/plans/create`. Reuse the same optional UUID `request_id` when retrying a save. The iOS app sends `friends_only: false` so anyone with the link can join. Omitting the field keeps the friends-only default for older clients. Only the creator joins at creation. Legacy participant lists are ignored. Read or change credentials through `GET` or `PUT /api/plans/{id}/share` as host. The update accepts `friends_only` and an optional `action` of `regenerate` or `revoke`. Legacy plans with one uninvited participant use that participant as host and require generation before sharing. Verify ambiguous legacy ownership before rollout.
 
 Share `/invite#TOKEN` or the code. Send exactly one of `token` and `code` as JSON to `POST /api/plans/preview`, then to `POST /api/plans/{id}/join` after explicit consent. Only active plans before their start accept joins. Leave through `DELETE /api/plans/{id}/leave`. Host removal uses `DELETE /api/plans/{id}/members/{user_id}` and prevents rejoining until regeneration. Old invitation endpoints are retired. Coordinate the iOS and server release.
 

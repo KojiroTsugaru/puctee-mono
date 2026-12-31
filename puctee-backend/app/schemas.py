@@ -229,6 +229,7 @@ def checked_text(value, limit):
 
 
 class PlanCreate(PlanInput):
+    friends_only: bool = True
     request_id: UUID | None = None
     penalty: Optional[PenaltyCreate] = None
     location: LocationCreate

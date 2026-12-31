@@ -19,6 +19,7 @@ struct PenaltyCreate: Codable {
 
 struct CreatePlanRequest: Codable {
   let request_id: UUID
+  var friends_only = false
   let title: String
   let penalty: PenaltyCreate?
   let start_time: Date

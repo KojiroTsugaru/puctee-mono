@@ -5,8 +5,9 @@ import pytest
 pytestmark = pytest.mark.asyncio
 
 
-async def create_plan(client, title):
+async def create_plan(client, title, **options):
     response = await client.post("/api/plans/create", json={
+        **options,
         "title": title,
         "start_time": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
         "location": {"name": "Park", "latitude": 0, "longitude": 0},
@@ -21,6 +22,13 @@ async def test_create_plan(client, registered):
     assert plan["id"] > 0
     assert plan["title"] == "Lunch"
     assert plan["participants"][0]["username"] == "testuser"
+
+
+async def test_create_link_access(client, registered):
+    plan = await create_plan(client, "Lunch", friends_only=False)
+    share = (await client.get(f"/api/plans/{plan['id']}/share")).json()
+    assert share["friends_only"] is False
+    assert share["token"]
 
 
 async def test_list_plans(client, registered):

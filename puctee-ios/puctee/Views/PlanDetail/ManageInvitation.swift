@@ -47,6 +47,7 @@ struct ManageInvitation: View {
   }
 
   let plan: Plan
+  var afterCreation = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.planManager) private var plans
   @Environment(\.accountManager) private var account
@@ -63,28 +64,46 @@ struct ManageInvitation: View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
-          if unavailable {
-            ContentUnavailableView("Invitation unavailable", systemImage: "calendar.badge.exclamationmark")
-              .accessibilityIdentifier("share.unavailable")
-          } else {
+          if afterCreation {
+            Text("Share with your friends")
+              .font(.title2.bold())
+              .frame(maxWidth: .infinity)
+              .multilineTextAlignment(.center)
+              .accessibilityAddTraits(.isHeader)
+              .accessibilityIdentifier("created.heading")
+          } else if !unavailable {
             VStack(alignment: .leading, spacing: 6) {
               Text(plan.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
               Text(plan.startTime, format: .dateTime.weekday().month().day().hour().minute())
                 .foregroundStyle(Color.passageSecondary)
             }
-            if failed {
-              Text("Couldn’t update the invitation. Reload to check its current status.")
-                .foregroundStyle(Color(.accent))
-              Button("Reload") { Task { await update() } }
-                .buttonStyle(PassageButtonStyle(.secondary))
-                .accessibilityIdentifier("share.retry")
-            } else if let access {
+          }
+          if unavailable {
+            ContentUnavailableView("Invitation unavailable", systemImage: "calendar.badge.exclamationmark")
+              .accessibilityIdentifier("share.unavailable")
+          } else if failed {
+            Text("Couldn’t update the invitation. Reload to check its current status.")
+              .foregroundStyle(Color(.accent))
+            Button("Reload") { Task { await update() } }
+              .buttonStyle(PassageButtonStyle(.secondary))
+              .accessibilityIdentifier("share.retry")
+          } else if let access {
+            if afterCreation {
+              CelebratePlanCreationModal(access: access) { restricted in
+                Task { await update(policy: restricted) }
+              }
+            } else {
               policy(access)
               credential(access)
               management(access)
-            } else {
-              ProgressView("Loading invitation…").frame(maxWidth: .infinity)
             }
+          } else {
+            ProgressView("Loading invitation…").frame(maxWidth: .infinity)
+          }
+          if afterCreation {
+            Button("Close") { dismiss() }
+              .buttonStyle(PassageButtonStyle(.quiet))
+              .accessibilityIdentifier("created.close")
           }
         }
         .padding(20)
@@ -99,6 +118,7 @@ struct ManageInvitation: View {
           .accessibilityIdentifier("share.done")
           .disabled(busy)
       }
+      .toolbar(afterCreation ? .hidden : .visible, for: .navigationBar)
       .interactiveDismissDisabled(busy)
       .overlay {
         if busy && access != nil {
@@ -251,7 +271,7 @@ struct ManageInvitation: View {
       case nil: fields = policy.map { ["friends_only": $0] }
       }
       let data = try await Invitation.send("\(plan.id)/share", method: fields == nil ? "GET" : "PUT", fields: fields)
-      if fields == nil {
+      if fields == nil && !afterCreation {
         let current = try await plans.fetchPlan(id: plan.id)
         guard current.access(for: owner, at: Date()) == .host else { return invalidate() }
         members = current.participants.filter { $0.id != owner }

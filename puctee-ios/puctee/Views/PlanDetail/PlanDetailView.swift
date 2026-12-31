@@ -143,7 +143,9 @@ struct PlanDetailView: View {
         if let plan = detail.plan, access != .unavailable {
           switch item {
           case .created:
-            CelebratePlanCreationModal(plan: plan, share: { sheet = .share }, close: { sheet = nil })
+            ManageInvitation(plan: plan, afterCreation: true)
+              .presentationDetents(typeSize >= .xxLarge ? [.large] : [.medium, .large])
+              .presentationBackground(Color.passageTicket)
           case .share: ManageInvitation(plan: plan)
           case .report: ReportContentSheet(contentType: .plan, contentId: plan.id, reportedUserId: plan.hostId)
           case .proof:
