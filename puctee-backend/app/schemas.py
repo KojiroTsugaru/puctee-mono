@@ -331,10 +331,17 @@ class PenaltyApprovalStatus(BaseModel):
     approved_at: Optional[UTCDate] = None
 
 class PushTokenUpdate(BaseModel):
-    push_token: str 
+    push_token: str
+    installation: UUID | None = None
     
     class Config:
         from_attributes = True
+
+class ReminderSchedule(BaseModel):
+    recipient_id: int
+    installation: UUID
+    starts: dict[int, int] = Field(max_length=128)
+
 
 class UserTrustStatsResponse(BaseModel):
     id: Optional[int] = None

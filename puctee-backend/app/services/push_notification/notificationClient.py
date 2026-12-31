@@ -35,7 +35,11 @@ class notificationClient:
         data: dict = None,
         sound: str = "default",
         badge: int = None,
-        category: str = None
+        category: str = None,
+        *,
+        background_refresh: bool = False,
+        collapse_key: str | None = None,
+        ttl: int | None = None,
     ) -> bool:
         """
         Send push notification
@@ -60,6 +64,8 @@ class notificationClient:
             # translates these keys locally, including on the lock screen.
             alert = {"title": title, "body": body}
             aps_payload = {"alert": alert, "sound": sound}
+            if background_refresh:
+                aps_payload["content-available"] = 1
             if badge is not None:
                 aps_payload["badge"] = badge
             if category:
@@ -70,6 +76,8 @@ class notificationClient:
                 device_token=device_token,
                 message={"aps": aps_payload, **(data or {})},
                 push_type=PushType.ALERT,
+                collapse_key=collapse_key,
+                time_to_live=ttl,
             )
             response = await self.client.send_notification(request)
             if not response.is_successful:

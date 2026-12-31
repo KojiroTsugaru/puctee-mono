@@ -3,6 +3,8 @@ import UIKit
 
 enum NotificationCategory {
   static let penaltyApprovalRequest = "PENALTY_APPROVAL_REQUEST"
+  static let planUpdated = "PLAN_UPDATED"
+  static let planArrival = "PLAN_ARRIVAL"
   static let friendInvite = "FRIEND_INVITE"
 }
 
@@ -10,6 +12,9 @@ enum NotificationCategory {
 final class NotificationManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
   static let shared = NotificationManager()
   let messages = InboxMessages()
+  @Published var planDestination: Int?
+  private var pendingPlan: (id: Int, recipient: Int)?
+  private weak var plans: PlanManager?
   @Published var showInbox = false
   private var pendingFriend: (id: Int, recipient: Int)?
   private weak var friends: FriendManager?
@@ -29,7 +34,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     let center = UNUserNotificationCenter.current()
     center.delegate = self
     let categories = [ArrivalReminder.category, NotificationCategory.penaltyApprovalRequest,
-                      NotificationCategory.friendInvite]
+                      NotificationCategory.friendInvite, NotificationCategory.planUpdated,
+                      NotificationCategory.planArrival]
     center.setNotificationCategories(Set(categories.map {
       UNNotificationCategory(identifier: $0, actions: [], intentIdentifiers: [], options: [])
     }))
@@ -70,13 +76,31 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     }
   }
 
+  private var installationKey: String { Env.name + ".reminderInstallation" }
+  private var ownerKey: String { Env.name + ".reminderOwner" }
+
+  func registeredInstallation(for owner: Int) -> String? {
+    guard UserDefaults.standard.integer(forKey: ownerKey) == owner else { return nil }
+    return UserDefaults.standard.string(forKey: installationKey)
+  }
+
   func didRegister(deviceToken: Data) {
     guard let owner = account else { return }
     let token = deviceToken.map { String(format: "%02.2hhx", $0) }.joined()
     Task {
       guard account == owner else { return }
       // Push access is optional. The inbox works with notifications denied.
-      try? await UserService.shared.updatePushToken(token: token)
+      let defaults = UserDefaults.standard
+      let installation = defaults.string(forKey: installationKey) ?? UUID().uuidString
+      defaults.set(installation, forKey: installationKey)
+      do {
+        try await UserService.shared.updatePushToken(token: token, installation: installation)
+        guard account == owner else { return }
+        defaults.set(owner, forKey: ownerKey)
+        ArrivalCheckCoordinator.shared.refresh()
+      } catch {
+        // Keep local reminders even when registration is unavailable.
+      }
     }
   }
 
@@ -85,10 +109,14 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
   private var handled = Set<Int>()
   private var reads: [Int: Task<Void, Never>] = [:]
 
-  func accountChanged(_ id: Int?, friends: FriendManager? = nil) {
+  func accountChanged(_ id: Int?, friends: FriendManager? = nil, plans: PlanManager? = nil) {
+    self.plans = plans
     self.friends = friends
     messages.changeAccount(id)
     if account != nil && account != id {
+      planDestination = nil
+      pendingPlan = nil
+      UserDefaults.standard.removeObject(forKey: ownerKey)
       showInbox = false
       pendingFriend = nil
       pending.removeAll()
@@ -99,6 +127,10 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     }
     account = id
     if let id {
+      if let plan = pendingPlan {
+        pendingPlan = nil
+        if plan.recipient == id { planDestination = plan.id }
+      }
       if let friend = pendingFriend {
         pendingFriend = nil
         if friend.recipient == id { receiveFriendRequest(friend.id, recipient: id, tapped: true) }
@@ -118,6 +150,21 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     guard let recipient = content.userInfo["recipient_id"] as? Int, recipient > 0,
           account == nil || account == recipient else { return false }
     switch content.categoryIdentifier {
+    case NotificationCategory.planUpdated, NotificationCategory.planArrival:
+      guard let id = content.userInfo["plan_id"] as? Int, id > 0 else { return false }
+      if tapped && content.categoryIdentifier == NotificationCategory.planUpdated {
+        if account == nil { pendingPlan = (id, recipient) }
+        else { planDestination = id }
+      }
+      if account == recipient {
+        ArrivalCheckCoordinator.shared.refresh()
+        Task {
+          guard account == recipient else { return }
+          await plans?.fetchPlans()
+        }
+      }
+      // Foreground arrival prompts come from the authenticated reminder snapshot.
+      return account == recipient && content.categoryIdentifier == NotificationCategory.planUpdated
     case NotificationCategory.penaltyApprovalRequest:
       guard let id = content.userInfo["request_id"] as? Int, id > 0 else { return false }
       openReview(id, recipient: recipient, tapped: tapped)
@@ -127,6 +174,21 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     default: return false
     }
     return account == recipient
+  }
+
+  func backgroundUpdate(_ info: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+    guard let aps = info["aps"] as? [String: Any],
+          aps["category"] as? String == NotificationCategory.planUpdated,
+          let recipient = info["recipient_id"] as? Int, recipient > 0,
+          let planID = info["plan_id"] as? Int, planID > 0,
+          account == nil || account == recipient else { return .noData }
+    do {
+      try await ArrivalCheckCoordinator.shared.backgroundSync(recipient: recipient)
+      if account == recipient { await plans?.fetchPlans() }
+      return .newData
+    } catch {
+      return .failed
+    }
   }
 
   private func receiveFriendRequest(_ id: Int, recipient: Int, tapped: Bool) {

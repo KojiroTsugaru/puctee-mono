@@ -445,3 +445,9 @@
 "Share with your friends" = "友達にシェア";
 "Copy link" = "リンクをコピー";
 "Copied" = "コピーしました";
+"Plan updated" = "予定が変更されました";
+"The meeting time changed. Open Puctee for the new time." = "集合時間が変更されました。Pucteeで新しい時間を確認してください。";
+"The meeting point changed. Open Puctee for directions." = "集合場所が変更されました。Pucteeで行き方を確認してください。";
+"Open Puctee to see the updated plan." = "Pucteeで変更内容を確認してください。";
+"The host cancelled a plan." = "主催者が予定をキャンセルしました。";
+"Open Puctee within one minute of the start to confirm your arrival." = "開始から1分以内にPucteeを開いて到着を確認してください。";

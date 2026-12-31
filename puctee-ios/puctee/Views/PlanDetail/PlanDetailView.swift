@@ -210,11 +210,11 @@ struct PlanDetailView: View {
         Task { await reload() }
       }
     }
-    .onChange(of: plans.myPlans.first { $0.id == detail.id }?.status) { before, after in
+    .onChange(of: plans.myPlans.first { $0.id == detail.id }) { before, after in
       guard !sending else { return }
       if before != nil && after == nil {
         revoke()
-      } else if after != detail.plan?.status && !detail.loading {
+      } else if after != detail.plan && !detail.loading {
         Task { await reload() }
       }
     }

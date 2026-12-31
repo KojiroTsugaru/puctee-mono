@@ -1,6 +1,6 @@
 from datetime import timezone
 from sqlalchemy import UniqueConstraint, Boolean, Column, Integer, String, DateTime, ForeignKey, Float, Table, JSON, Text
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.types import TypeDecorator
 from sqlalchemy.sql import func
 from app.db.base import Base
@@ -18,6 +18,9 @@ plan_participants = Table(
     Base.metadata,
     Column('plan_id', Integer, ForeignKey('plans.id'), primary_key=True),
     Column('user_id', Integer, ForeignKey('users.id'), primary_key=True),
+    Column('pending_edit', String),
+    Column('push_retry_at', DateTime(timezone=True)),
+    Column('arrival_sent', Boolean, nullable=False, server_default='false'),
     Column('arrival_status', String, nullable=True),  # on_time, late, not_arrived
     Column('distance', Float),
     Column('prev_trust_level', Float),
@@ -49,6 +52,7 @@ class User(Base):
     hashed_password = Column(String)
     is_active = Column(Boolean, default=True)
     push_token = Column(String, nullable=True)
+    reminder_device = deferred(Column(JSON(none_as_null=True)))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     profile_image_url = Column(ProfileImageURL, nullable=True)

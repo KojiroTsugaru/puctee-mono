@@ -3,6 +3,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import delete, func, select, update, or_, and_
 import logging
+from datetime import datetime, timezone
 from typing import List
 from sqlalchemy.orm import selectinload
 
@@ -17,11 +18,12 @@ from app.core.auth import (
 )
 from app.db.db_users import get_current_user as current_account
 from app.db.session import get_db
+from app.services.arrival.arrival_service import WINDOW
 from app.services.penalty_review import complete_without_reviewers, lock_member_plans, retire_meetups
 from app.models import User, UserTrustStats, blocked, Plan, ProviderIdentity, ProviderAttempt
 from app.schemas import (
     AccountResponse, ProfileImageResponse, PublicUserResponse,
-    PushTokenUpdate, Token, UserCreate, UserUpdate, UserTrustStatsResponse,
+    PushTokenUpdate, ReminderSchedule, Token, UserCreate, UserUpdate, UserTrustStatsResponse,
 )
 from app.core.storage import upload_profile_image as store_profile_image
 from app.services.push_notification.notificationClient import notificationClient
@@ -77,7 +79,7 @@ async def get_current_user(
     return user
 
 
-async def set_push_token(db: AsyncSession, user: User, token: str | None):
+async def set_push_token(db: AsyncSession, user: User, token: str | None, installation=None):
     if token is not None:
         if not token.strip() or len(token) > 1024:
             raise HTTPException(422, "Invalid registration")
@@ -85,9 +87,15 @@ async def set_push_token(db: AsyncSession, user: User, token: str | None):
         if db.get_bind().dialect.name == "postgresql":
             await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(token))))
         await db.execute(update(User).where(
-            User.push_token == token, User.id != user.id).values(push_token=None))
+            User.push_token == token, User.id != user.id).values(push_token=None, reminder_device=None))
     # Write even if this session loaded the same token before waiting for a lock.
-    await db.execute(update(User).where(User.id == user.id).values(push_token=token))
+    device = None
+    if installation:
+        previous = await db.scalar(select(User.reminder_device).where(User.id == user.id).with_for_update())
+        device = {"installation": str(installation), "starts": {}}
+        if previous and previous["installation"] == str(installation):
+            device = previous
+    await db.execute(update(User).where(User.id == user.id).values(push_token=token, reminder_device=device))
 
 
 @router.put("/me", response_model=AccountResponse)
@@ -220,9 +228,28 @@ async def update_push_token(
         push_token = registration.push_token
     if push_token is None:
         raise HTTPException(422, "Missing registration")
-    await set_push_token(db, user, push_token)
+    await set_push_token(db, user, push_token, registration.installation if registration else None)
     await db.commit()
     return {"message": "Push token updated successfully"}
+
+
+@router.put("/me/reminder-schedule", status_code=204)
+async def reminder_schedule(schedule: ReminderSchedule, user: User = Depends(current_account),
+                            db: AsyncSession = Depends(get_db)):
+    # A previous phone must never suppress alerts for the currently registered device.
+    device = await db.scalar(select(User.reminder_device).where(User.id == user.id).with_for_update())
+    if user.id != schedule.recipient_id or not device or device["installation"] != str(schedule.installation):
+        raise HTTPException(409, "Device registration changed")
+    # iOS removes a request from its pending list as soon as it fires. Preserve
+    # that confirmation through the active window if the worker hasn't run yet.
+    now = int(datetime.now(timezone.utc).timestamp())
+    starts = {key: value for key, value in device["starts"].items()
+              if now - WINDOW.total_seconds() < value <= now}
+    starts.update({str(key): value for key, value in schedule.starts.items() if value > now})
+    if starts != device["starts"]:
+        await db.execute(update(User).where(User.id == user.id).values(
+            reminder_device={**device, "starts": starts}))
+    await db.commit()
 
 
 @router.get("/me/trust-stats", response_model=UserTrustStatsResponse)

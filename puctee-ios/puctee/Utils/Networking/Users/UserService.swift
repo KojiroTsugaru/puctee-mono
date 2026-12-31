@@ -87,13 +87,26 @@ class UserService {
     return try SnakeCaseJSONDecoder().decode([User].self, from: data)
   }
 
-  func updatePushToken(token: String) async throws {
+  func updatePushToken(token: String, installation: String) async throws {
     guard !token.isEmpty else { return }
     guard let url = URL(string: Env.API.baseURL + "users/me/push-token") else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.httpMethod = "PUT"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(["push_token": token])
+    request.httpBody = try JSONEncoder().encode(["push_token": token, "installation": installation])
+    _ = try await APIClient.shared.request(for: request)
+  }
+
+  func confirmReminders(_ starts: [String: Int], owner: Int, installation: String) async throws {
+    guard let url = URL(string: Env.API.baseURL + "users/me/reminder-schedule") else {
+      throw URLError(.badURL)
+    }
+    var request = URLRequest(url: url, timeoutInterval: 5)
+    request.httpMethod = "PUT"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "recipient_id": owner, "installation": installation, "starts": starts
+    ])
     _ = try await APIClient.shared.request(for: request)
   }
 

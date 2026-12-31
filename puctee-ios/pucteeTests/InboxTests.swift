@@ -5,6 +5,62 @@ import UserNotifications
 
 @MainActor
 struct InboxTests {
+  @Test func planAlertRoutesOnlyForTheIntendedAccount() async {
+    let manager = NotificationManager()
+    let content = UNMutableNotificationContent()
+    content.categoryIdentifier = NotificationCategory.planUpdated
+    content.userInfo = ["plan_id": 42, "recipient_id": 9]
+    #expect(!manager.handleRemote(content, tapped: true))
+    #expect(manager.planDestination == nil)
+    manager.accountChanged(9)
+    #expect(manager.planDestination == 42)
+    manager.accountChanged(3)
+    #expect(manager.planDestination == nil)
+    #expect(!manager.handleRemote(content, tapped: true))
+    #expect(manager.planDestination == nil)
+    let result = await manager.backgroundUpdate([
+      "aps": ["category": NotificationCategory.planUpdated], "plan_id": 42, "recipient_id": 9
+    ])
+    #expect(result == .noData)
+    content.userInfo = ["plan_id": 42, "recipient_id": 3]
+    #expect(manager.handleRemote(content, tapped: false))
+    #expect(manager.planDestination == nil)
+    content.categoryIdentifier = NotificationCategory.planArrival
+    #expect(!manager.handleRemote(content, tapped: false))
+  }
+
+  @Test func backgroundEditRefreshesWithoutPromptingOrCheckingIn() async throws {
+    var reads = 0
+    let due = ArrivalReminder(planId: 87, userId: 201, title: "Lunch", startTime: .now - 3)
+    let coordinator = ArrivalCheckCoordinator(loadReminders: {
+      reads += 1
+      return [due]
+    }, locate: { _ in
+      Issue.record("A background refresh requested location")
+      throw CancellationError()
+    }, submit: { _, _ in
+      Issue.record("A background refresh attempted a check-in")
+      throw CancellationError()
+    })
+    coordinator.accountChanged(201)
+    try await coordinator.backgroundSync(recipient: 202)
+    #expect(reads == 0)
+    try await coordinator.backgroundSync(recipient: 201)
+    #expect(reads == 1)
+    #expect(!coordinator.presenting && coordinator.available.isEmpty)
+  }
+
+  @Test func onlyCurrentDevicePendingRequestsConfirmArrivalTimes() throws {
+    let time = Date(timeIntervalSince1970: 2_000_000_000)
+    let mine = ArrivalReminder(planId: 82, userId: 7, title: "Lunch", startTime: time)
+    let other = ArrivalReminder(planId: 83, userId: 8, title: "Other", startTime: time)
+    let stale = UNNotificationRequest(identifier: "wrong", content: try other.request().content, trigger: nil)
+    let requests = try [mine.request(), other.request(), stale]
+    #expect(ArrivalNotificationScheduler.confirmedStarts(requests, owner: 7) == ["82": 2_000_000_000])
+    #expect(ArrivalNotificationScheduler.confirmedStarts([stale], owner: 8).isEmpty)
+    #expect(ArrivalNotificationScheduler.confirmedStarts([], owner: 7).isEmpty)
+  }
+
   private func eventually(_ matches: () -> Bool) async throws {
     for _ in 0..<150 where !matches() { try await Task.sleep(for: .milliseconds(10)) }
     try #require(matches())

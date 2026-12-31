@@ -1353,3 +1353,101 @@ async def test_repair_only_reviewed_hostless_completed_plans(client, pair, monke
             await repair(db, [pid, pid + 1], True)
         await repair(db, [pid], True)
         assert not await db.get(Plan, pid)
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_plan_push_rechecks_device_schedule_after_host_edit(client, pair, monkeypatch, confirmed):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    from app.services.plan_push import deliver_one
+    from app.services.push_notification import push_notification_client
+
+    transport = AsyncMock()
+    transport.send_notification.return_value = SimpleNamespace(is_successful=True)
+    monkeypatch.setattr(push_notification_client, "client", transport)
+    (host, _), (guest, uid) = pair
+    path, _ = await share(client, pair)
+    pid = int(path.split("/")[-1])
+    invite = await call(client, host, "PUT", path + "/share", json={"friends_only": False})
+    await call(client, guest, "POST", path + "/join", json={"code": invite["code"]})
+    install = str(uuid4())
+    await call(client, guest, "PUT", "/api/users/me/push-token",
+               json={"push_token": "guest-device", "installation": install})
+    await call(client, host, "PUT", "/api/users/me/push-token", json={"push_token": "host-device"})
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    start = now + timedelta(hours=1)
+    schedule = "/api/users/me/reminder-schedule"
+    async def report(time):
+        await call(client, guest, "PUT", schedule, 204,
+                   json={"recipient_id": uid, "installation": install, "starts": {str(pid): int(time.timestamp())}})
+    await call(client, guest, "PUT", schedule, 409, json={"recipient_id": uid, "installation": str(uuid4()), "starts": {}})
+    await call(client, guest, "PUT", schedule, 409,
+               json={"recipient_id": uid + 1, "installation": install, "starts": {}})
+    await report(start + timedelta(hours=1))
+    edit = dict(title="Private lunch", start_time=start.isoformat(),
+                location=dict(name="Secret doors", latitude=0, longitude=0))
+    await call(client, guest, "PUT", path, 403, json=edit)
+    await call(client, host, "PUT", path, json=edit)
+
+    async def tick(at, arrival):
+        async with journey_session() as db:
+            result = await deliver_one(db, at, arrival, push_notification_client)
+            await db.commit()
+            return result
+
+    assert await tick(now, False)
+    request = transport.send_notification.await_args.args[0]
+    assert request.device_token == "guest-device"
+    assert request.message["recipient_id"] == uid and request.message["plan_id"] == pid
+    assert request.message["aps"]["category"] == "PLAN_UPDATED"
+    assert request.message["aps"]["content-available"] == 1
+    assert "Secret doors" not in str(request.message) and "Private lunch" not in str(request.message)
+    await call(client, host, "PUT", path, json=edit)
+    assert not await tick(now, False)
+    assert not await tick(now, True)
+    if confirmed:
+        await report(start)
+    else:
+        transport.send_notification.return_value = SimpleNamespace(is_successful=False)
+        assert await tick(start, True)
+        assert not await tick(start, True)
+        transport.send_notification.return_value = SimpleNamespace(is_successful=True)
+    assert await tick(start + timedelta(seconds=5), True)
+    assert not await tick(start + timedelta(seconds=6), True)
+    assert transport.send_notification.await_count == (1 if confirmed else 3)
+    if not confirmed:
+        arrival = transport.send_notification.await_args.args[0]
+        assert arrival.time_to_live == 55
+        assert arrival.message["aps"]["category"] == "PLAN_ARRIVAL"
+        assert arrival.collapse_key != request.collapse_key
+
+
+@pytest.mark.parametrize("action", ["cancel", "leave", "reschedule", "expire"])
+async def test_server_arrival_revalidates_at_delivery(client, pair, action):
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    from app.services.plan_push import deliver_one
+
+    (host, _), (guest, _) = pair
+    path, _ = await share(client, pair)
+    invite = await call(client, host, "PUT", path + "/share", json={"friends_only": False})
+    await call(client, guest, "POST", path + "/join", json={"code": invite["code"]})
+    await call(client, guest, "PUT", "/api/users/me/push-token",
+               json={"push_token": "guest-device", "installation": str(uuid4())})
+    prior = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
+    edit = dict(title="Lunch", start_time=prior.isoformat(), location=dict(name="Park", latitude=0, longitude=0))
+    await call(client, host, "PUT", path, json=edit)
+    if action == "leave":
+        await call(client, guest, "DELETE", path + "/leave", 204)
+    elif action == "cancel":
+        await call(client, host, "PUT", path, json=edit | {"status": "cancelled"})
+    elif action == "reschedule":
+        edit["start_time"] = (prior + timedelta(hours=1)).isoformat()
+        await call(client, host, "PUT", path, json=edit)
+    else:
+        prior += timedelta(seconds=60)
+    sender = AsyncMock()
+    async with journey_session() as db:
+        assert not await deliver_one(db, prior, True, sender)
+    sender.send_notification.assert_not_awaited()

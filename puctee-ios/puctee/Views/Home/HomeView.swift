@@ -68,6 +68,9 @@ struct HomeView: View {
       .background(Color.passageCanvas.ignoresSafeArea())
       .navigationBarHidden(true)
       .navigationDestination(isPresented: $notifications.showInbox) { NotificationListView() }
+      .navigationDestination(item: $notifications.planDestination) { id in
+        PlanDetailView(id: id)
+      }
       .navigationDestination(item: $invitation.destination) { id in
         PlanDetailView(id: id)
       }
