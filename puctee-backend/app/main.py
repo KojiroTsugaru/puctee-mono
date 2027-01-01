@@ -4,14 +4,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.services import proof_photos, plan_push
+from app.services import proof_photos, plan_push, plan_activity
 from app.services.arrival import missed_arrival_worker
 from app.api.routers import auth, users, friends, notifications, invite, moderation, live
 from app.api.routers.plans import router as plans_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    workers = [asyncio.create_task(plan_push.run()),
+    workers = [asyncio.create_task(plan_push.run()), asyncio.create_task(plan_activity.run()),
                asyncio.create_task(missed_arrival_worker.run()), asyncio.create_task(proof_photos.run())]
     try:
         async with live.live_cleanup():

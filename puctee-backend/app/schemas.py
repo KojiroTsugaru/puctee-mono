@@ -436,3 +436,10 @@ class BlockedUserResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class PlanActivityRegistration(BaseModel):
+    recipient_id: int
+    installation: UUID
+    occurrence: UUID | None = None
+    token: str | None = Field(None, pattern=r"^(?:[0-9a-f]{2}){16,512}$")

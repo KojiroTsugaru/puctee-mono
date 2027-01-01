@@ -4,6 +4,7 @@ struct NotificationListView: View {
   @Environment(\.accountManager) private var account
   @Environment(\.friendManager) private var friends
   @Environment(\.planManager) private var plans
+  @AppStorage(PlanActivityCoordinator.preference) private var upcomingActivities = true
   private let notifications = NotificationManager.shared
   private var inbox = InboxSummary()
 
@@ -11,6 +12,9 @@ struct NotificationListView: View {
     let actions = inbox.actions
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
+        Toggle("Upcoming plan Live Activities", isOn: $upcomingActivities)
+          .padding(.horizontal, 20).padding(.vertical, 12)
+          .onChange(of: upcomingActivities) { _, _ in PlanActivityCoordinator.shared.refresh() }
         requests
         NotificationFriendSection()
         if plans.loadFailed {

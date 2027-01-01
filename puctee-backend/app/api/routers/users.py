@@ -20,10 +20,10 @@ from app.db.db_users import get_current_user as current_account
 from app.db.session import get_db
 from app.services.arrival.arrival_service import WINDOW
 from app.services.penalty_review import complete_without_reviewers, lock_member_plans, retire_meetups
-from app.models import User, UserTrustStats, blocked, Plan, ProviderIdentity, ProviderAttempt
+from app.models import PlanActivity, User, UserTrustStats, blocked, Plan, ProviderIdentity, ProviderAttempt
 from app.schemas import (
     AccountResponse, ProfileImageResponse, PublicUserResponse,
-    PushTokenUpdate, ReminderSchedule, Token, UserCreate, UserUpdate, UserTrustStatsResponse,
+    PlanActivityRegistration, PushTokenUpdate, ReminderSchedule, Token, UserCreate, UserUpdate, UserTrustStatsResponse,
 )
 from app.core.storage import upload_profile_image as store_profile_image
 from app.services.push_notification.notificationClient import notificationClient
@@ -231,6 +231,32 @@ async def update_push_token(
     await set_push_token(db, user, push_token, registration.installation if registration else None)
     await db.commit()
     return {"message": "Push token updated successfully"}
+
+
+@router.put("/me/plan-activity", status_code=204)
+async def register_activity(registration: PlanActivityRegistration, user: User = Depends(current_account),
+                            db: AsyncSession = Depends(get_db)):
+    installation = str(registration.installation)
+    device = await db.scalar(select(User.reminder_device).where(User.id == user.id).with_for_update())
+    if registration.recipient_id != user.id or not device or device["installation"] != installation:
+        raise HTTPException(409, "Device registration changed")
+    if registration.occurrence is None:
+        # Same lifetime as the reminder registration, including logout and token transfer.
+        await db.execute(update(User).where(User.id == user.id).values(
+            reminder_device={**device, "activity_token": registration.token}))
+    else:
+        activity = await db.scalar(select(PlanActivity).where(
+            PlanActivity.occurrence == str(registration.occurrence),
+            PlanActivity.owner == user.id, PlanActivity.installation == installation,
+        ).with_for_update())
+        if not activity:
+            raise HTTPException(409, "Unknown plan activity")
+        if activity.active_owner is not None or activity.state is not None:
+            activity.token = registration.token
+            activity.next_check = datetime.now(timezone.utc)
+            if registration.token is None:
+                activity.active_owner = activity.next_check = activity.state = None
+    await db.commit()
 
 
 @router.put("/me/reminder-schedule", status_code=204)

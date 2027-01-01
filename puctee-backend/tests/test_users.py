@@ -90,3 +90,22 @@ async def test_email_signup_then_retry_profile_image(client, monkeypatch):
     restored = await client.post("/api/auth/login/email", data={"email": payload["email"],
                                                                "password": payload["password"]})
     assert restored.status_code == 200
+
+
+async def test_plan_activity_requires_current_installation_and_account(client, registered):
+    from uuid import uuid4
+
+    account = (await client.get("/api/users/me")).json()["id"]
+    install = str(uuid4()).upper()
+    path = "/api/users/me/plan-activity"
+    device = {"recipient_id": account, "installation": install}
+    registration = {**device, "token": "ab" * 32}
+    assert (await client.put(path, json=registration)).status_code == 409
+    response = await client.put("/api/users/me/push-token", json={"push_token": "test", "installation": install})
+    assert response.status_code == 200
+    assert (await client.put(path, json=registration)).status_code == 204
+    assert (await client.put(path, json={**registration, "recipient_id": account + 1})).status_code == 409
+    assert (await client.put(path, json={**registration, "occurrence": str(uuid4())})).status_code == 409
+    assert (await client.put(path, json={**registration, "token": "../invalid"})).status_code == 422
+    assert (await client.put(path, json=device)).status_code == 204
+    assert (await client.put("/api/users/me/reminder-schedule", json={**device, "starts": {}})).status_code == 204
