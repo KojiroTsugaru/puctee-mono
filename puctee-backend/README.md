@@ -234,3 +234,11 @@ After isolation and CI checks, deploy the reviewed `develop` SHA with root
 `/puctee-backend`. Restore the staging trigger for `develop` and verify
 `/health`, the migration revision and worker logs. Record the SHA before
 device testing. Stop staging immediately if production data appears.
+
+### Upcoming plan Live Activities
+
+Apply Alembic revision `c26b61ac1001` before starting the API. The app preference in Notifications defaults to on. New server starts are gated separately by `PLAN_ACTIVITIES_ENABLED`, which defaults to false. Use the correct APNs sandbox or production credentials and the **app** bundle ID. The activity sender appends `.push-type.liveactivity` to the topic. Keep the lifespan worker running to handle changes and dismissals, including when disabling new starts.
+
+The authenticated `PUT /api/users/me/plan-activity` accepts the current installation UUID, recipient_id and a hex token. Without an occurrence UUID the token registers push-to-start. With one it registers that activity’s update token. Omitting the token disables starts or reports dismissal respectively. The regular reminder token and check-in endpoint remain independent.
+
+On a signed test iPhone, verify the embedded `com.ktsugaru.puctee.PlanActivity` extension, open the app to register, enable starts on the isolated backend and create a plan more than 15 minutes away. Test locked and unlocked at 15, 5 and 1 minute before start and at start. Check that the one-minute timer counts from the scheduled time, and that tapping opens the correct plan without submitting an arrival. Verify a successful result, expiry, cancellation, overlapping plans, logout and opt-out. APNs acceptance does not guarantee presentation or haptics. See [the implementation plan](../docs/upcoming-plan-live-activity.md).

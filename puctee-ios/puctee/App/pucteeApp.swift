@@ -103,6 +103,7 @@ struct pucteeApp: App {
                 Task { await accountManager.checkAppleCredential() }
               }
               .onOpenURL { url in
+                if NotificationManager.shared.openActivity(url) { return }
                 Self.route(url, invitation: invitation, signedIn: accountManager.currentUser != nil) {
                   GoogleAuthorization.shared.handle($0)
                 }
@@ -161,6 +162,7 @@ struct pucteeApp: App {
                 }
                 arrivals.accountChanged(id)
                 NotificationManager.shared.accountChanged(id, friends: friendManager, plans: planManager)
+                if old != nil || id != nil { PlanActivityCoordinator.shared.accountChanged(id) }
                 if id != nil && !Env.localJourney { NotificationManager.shared.registerForAPNs() }
               }
               .task(id: boundary) {
@@ -186,6 +188,7 @@ struct pucteeApp: App {
                 planManager.liveSceneChanged(phase)
                 arrivals.sceneChanged(phase)
                 if phase == .active && !Env.localJourney {
+                  PlanActivityCoordinator.shared.refresh()
                   NotificationManager.shared.recoverDeliveredPushes()
                 }
               }
@@ -202,6 +205,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     if Env.localJourney { return true }
     NotificationManager.shared.configure()
+    PlanActivityCoordinator.shared.start()
 
     return true
   }

@@ -155,6 +155,7 @@ struct PlanSchedule {
       guard request == token, owner == account.currentUser?.id, !Task.isCancelled else { return }
       myPlans = plans
       hasSnapshot = true
+      PlanActivityCoordinator.shared.reconcile(plans, recipient: owner)
       ArrivalCheckCoordinator.shared.refresh()
     } catch {
       guard request == token, owner == account.currentUser?.id, !Task.isCancelled else { return }

@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     APNS_TEAM_ID: str
     APNS_BUNDLE_ID: str
     APNS_USE_SANDBOX: bool
+    PLAN_ACTIVITIES_ENABLED: bool = False
 
     # Environment
     ENVIRONMENT: str = "development"

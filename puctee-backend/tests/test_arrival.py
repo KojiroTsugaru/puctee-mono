@@ -617,3 +617,180 @@ async def test_host_deletion_serializes_with_proof(sessions, action, delete_firs
         assert not await db.scalar(select(Plan.id))
         assert not await db.scalar(select(PenaltyApprovalRequest.id))
         assert await db.scalar(select(UserTrustStats.total_plans).where(UserTrustStats.user_id == 2)) == 1
+
+
+class ActivityRecorder:
+    def __init__(self):
+        self.events = []
+
+    async def send(self, token, aps, ttl):
+        from aioapns.common import NotificationResult
+        self.events.append((token, aps, ttl))
+        return NotificationResult("test", "200")
+
+
+async def activity_device(sessions, enabled=True):
+    from app.api.routers.users import register_activity
+    from app.schemas import PlanActivityRegistration
+    registration = PlanActivityRegistration(recipient_id=1, installation=uuid4(), token="ab" * 32)
+    async with sessions.begin() as db:
+        user = await db.get(User, 1)
+        user.reminder_device = {"installation": str(registration.installation), "starts": {}}
+        (await db.get(Plan, 1)).arrival_enabled = enabled
+        await db.flush()
+        await register_activity(registration, user, db)
+    return registration
+
+
+async def activity_tick(sessions, offset, sender):
+    from app.services import plan_activity
+    now = START + timedelta(seconds=offset)
+    async with sessions.begin() as db:
+        reserved = await plan_activity.reserve(db, now)
+    async with sessions.begin() as db:
+        await plan_activity.deliver_one(db, now, sender)
+    return reserved
+
+
+async def register_update(sessions, registration, sender, token):
+    from app.api.routers.users import register_activity
+    from app.models import PlanActivity
+    from app.schemas import PlanActivityRegistration
+    occurrence = sender.events[0][1]["attributes"]["occurrence"]
+    change = PlanActivityRegistration(recipient_id=1, installation=registration.installation,
+                                      occurrence=occurrence, token=token)
+    async with sessions.begin() as db:
+        await register_activity(change, await db.get(User, 1), db)
+    if token:
+        async with sessions.begin() as db:
+            (await db.get(PlanActivity, occurrence)).next_check = START - timedelta(minutes=15)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_activity_milestones(sessions, enabled):
+    registration = await activity_device(sessions, enabled)
+    sender = ActivityRecorder()
+    assert not await activity_tick(sessions, -901, sender)
+    assert await activity_tick(sessions, -900, sender)
+    assert sender.events[0][0] == registration.token
+    first = sender.events[0][1]
+    assert first["attributes-type"] == "UpcomingPlanAttributes"
+    assert first["content-state"]["location"] == "Cafe"
+    assert first["content-state"]["title"] == "Lunch"
+    await register_update(sessions, registration, sender, "cd" * 32)
+    for offset in [-899, -302, -300, -295, -60, -2, 0, 2, 60]:
+        assert not await activity_tick(sessions, offset, sender)
+    assert [event["event"] for _, event, _ in sender.events] == ["start", "update", "update", "update", "end"]
+    assert [event["content-state"]["milestone"] for _, event, _ in sender.events[:4]] == [900, 300, 60, 0]
+    assert all("alert" in event and "sound" not in event["alert"] for _, event, _ in sender.events[:4])
+    assert all(token == "cd" * 32 for token, _, _ in sender.events[1:])
+    assert sender.events[3][1]["alert"]["body"] == ("Tap to check in" if enabled else "Starting now")
+    assert "alert" not in sender.events[-1][1]
+
+
+@pytest.mark.parametrize("action", ["cancel", "dismiss", "logout", "move", "checkin", "disable"])
+async def test_activity_cleanup(sessions, action):
+    registration = await activity_device(sessions)
+    sender = ActivityRecorder()
+    assert await activity_tick(sessions, -180, sender)
+    assert sender.events[0][1]["alert"]["body"] == "Open plan"
+    await register_update(sessions, registration, sender, None if action == "dismiss" else "cd" * 32)
+    async with sessions.begin() as db:
+        plan = await db.get(Plan, 1)
+        if action == "cancel":
+            plan.status = "cancelled"
+        elif action == "move":
+            plan.start_time = START + timedelta(hours=1)
+        elif action == "checkin":
+            await service.finalize(db, 1, 1, START, HERE)
+        elif action in ("logout", "disable"):
+            user = await db.get(User, 1)
+            user.reminder_device = None if action == "logout" else {"installation": str(registration.installation)}
+    assert not await activity_tick(sessions, 1 if action == "checkin" else -120, sender)
+    if action == "dismiss":
+        assert len(sender.events) == 1
+    else:
+        assert sender.events[-1][1]["event"] == "end"
+        assert sender.events[-1][1]["content-state"]["phase"] == ("confirmed" if action == "checkin" else "ended")
+
+
+async def test_activity_registration_bound_to_device(sessions):
+    from app.api.routers.users import register_activity
+    registration = await activity_device(sessions)
+    registration.installation = uuid4()
+    async with sessions.begin() as db:
+        with pytest.raises(HTTPException) as exc:
+            await register_activity(registration, await db.get(User, 1), db)
+        assert exc.value.status_code == 409
+
+
+async def test_activity_preempts_for_nearer_meetup(sessions):
+    registration = await activity_device(sessions)
+    sender = ActivityRecorder()
+    assert await activity_tick(sessions, -600, sender)
+    await register_update(sessions, registration, sender, "cd" * 32)
+    async with sessions.begin() as db:
+        db.add(Plan(title="Earlier", start_time=START - timedelta(minutes=2),
+                    participants=[await db.get(User, 1)], arrival_enabled=False))
+    assert not await activity_tick(sessions, -500, sender)
+    assert sender.events[-1][1]["event"] == "end"
+    assert await activity_tick(sessions, -499, sender)
+    assert sender.events[-1][1]["content-state"]["title"] == "Earlier"
+    assert not await activity_tick(sessions, -100, sender)
+    assert await activity_tick(sessions, -99, sender)
+    assert sender.events[-1][1]["content-state"]["title"] == "Lunch"
+
+
+async def test_activity_late_token_does_not_replay_alerts(sessions):
+    registration = await activity_device(sessions)
+    sender = ActivityRecorder()
+    assert await activity_tick(sessions, -900, sender)
+    assert not await activity_tick(sessions, -300, sender)
+    await register_update(sessions, registration, sender, "cd" * 32)
+    assert not await activity_tick(sessions, -150, sender)
+    assert "alert" not in sender.events[-1][1]
+    assert not await activity_tick(sessions, -60, sender)
+    assert sender.events[-1][1]["alert"]["body"] == "Starts in 1 minute"
+
+
+@pytest.mark.skipif(not os.getenv("ARRIVAL_TEST_DB", "").startswith("postgresql"), reason="requires row locks")
+async def test_activity_concurrent_reservations(sessions):
+    from app.services.plan_activity import reserve
+    await activity_device(sessions)
+    async with sessions.begin() as first, sessions.begin() as second:
+        assert await reserve(first, START - timedelta(minutes=15))
+        assert not await reserve(second, START - timedelta(minutes=15))
+
+
+async def test_activity_sender_uses_dedicated_topic_and_push_type(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.services.plan_activity import ActivitySender, settings
+
+    sender = ActivitySender()
+    transport = AsyncMock()
+    topics = []
+
+    def initialize(topic):
+        topics.append(topic)
+        sender.client = transport
+
+    monkeypatch.setattr(sender, "_initialize_client", initialize)
+    await sender.send("ab" * 32, {"event": "update"}, 15)
+    assert topics == [settings.APNS_BUNDLE_ID + ".push-type.liveactivity"]
+    request = transport.send_notification.await_args.args[0]
+    assert request.push_type.value == "liveactivity"
+    assert request.message == {"aps": {"event": "update"}}
+    assert request.time_to_live == 15
+    assert request.priority == 10
+
+
+async def test_activity_ambiguous_start_never_duplicates(sessions):
+    from unittest.mock import AsyncMock
+
+    await activity_device(sessions)
+    sender = AsyncMock()
+    sender.send.side_effect = asyncio.TimeoutError()
+    assert await activity_tick(sessions, -900, sender)
+    assert not await activity_tick(sessions, -890, sender)
+    assert not await activity_tick(sessions, -300, sender)
+    sender.send.assert_awaited_once()

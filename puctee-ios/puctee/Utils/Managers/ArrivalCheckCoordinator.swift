@@ -209,6 +209,7 @@ final class ArrivalCheckCoordinator: ObservableObject {
     prompts.removeAll { $0.planId == key }
     retryReasons[key] = nil
     scheduler.cancel(reminder.identifier)
+    PlanActivityCoordinator.shared.finish(reminder, arrived: result.isArrived)
     if modal.enqueue(.arrival(reminder, result)) { resultRevision = UUID() }
   }
 
@@ -267,7 +268,14 @@ final class ArrivalCheckCoordinator: ObservableObject {
     refresh()
   }
 
-  /// Reopen consent only for an explicit inbox action. Repeated delivery of
+  func openFromActivity(planID: Int) {
+    if let reminder = available.first(where: { $0.planId == planID }) {
+      reopen(reminder)
+    }
+    refresh()
+  }
+
+  /// Reopen consent only for an explicit user action. Repeated delivery of
   /// a local notification must never re-prompt after the user declines.
   func reopen(_ reminder: ArrivalReminder) {
     guard reminder.userId == userId, !events.background, reminder.contains(Date()),

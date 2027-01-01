@@ -10,7 +10,7 @@ class notificationClient:
     def __init__(self):
         self.client = None
 
-    def _initialize_client(self):
+    def _initialize_client(self, topic=None):
         if not settings.APNS_AUTH_KEY.strip():
             raise RuntimeError("APNS_AUTH_KEY is not configured")
         # aioapns reads the PEM synchronously during construction. Remove the
@@ -22,7 +22,7 @@ class notificationClient:
                 key=key.name,
                 key_id=settings.APNS_AUTH_KEY_ID,
                 team_id=settings.APNS_TEAM_ID,
-                topic=settings.APNS_BUNDLE_ID,
+                topic=topic or settings.APNS_BUNDLE_ID,
                 use_sandbox=settings.APNS_USE_SANDBOX,
                 ssl_context=ssl.create_default_context(),
             )

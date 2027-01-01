@@ -377,3 +377,33 @@ extension InboxTests {
     #expect(modal.current == nil && reads == 2 && count() == 0)
   }
 }
+
+@MainActor
+struct PlanActivityTests {
+  @Test func activityRoutesAfterSessionRestore() throws {
+    let manager = NotificationManager()
+    let attributes = UpcomingPlanAttributes(occurrence: "example", planID: 42, recipient: 9)
+    let url = try #require(attributes.url)
+    #expect(manager.openActivity(url))
+    #expect(manager.planDestination == nil)
+    manager.accountChanged(9)
+    #expect(manager.planDestination == 42)
+    manager.accountChanged(3)
+    #expect(manager.openActivity(url))
+    #expect(manager.planDestination == nil)
+    #expect(!manager.openActivity(URL(string: "puctee://upcoming/3/0")!))
+    #expect(!manager.openActivity(URL(string: "puctee://invite/3/42")!))
+  }
+
+  @Test func payloadUsesOriginalStartForBothCountdowns() throws {
+    let json = #"{"phase":"upcoming","milestone":900,"title":"Lunch","location":"Cafe","start":1800000000,"arrivalEnabled":true}"#
+    var state = try JSONDecoder().decode(UpcomingPlanAttributes.ContentState.self, from: Data(json.utf8))
+    #expect(state.deadline == Date(timeIntervalSince1970: 1800000000))
+    state.phase = .checkIn
+    #expect(state.deadline == Date(timeIntervalSince1970: 1800000060))
+    state.phase = .confirmed
+    #expect(state.deadline == nil)
+    state.phase = .starting
+    #expect(state.deadline == nil)
+  }
+}

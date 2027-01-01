@@ -451,3 +451,21 @@
 "Open Puctee to see the updated plan." = "Pucteeで変更内容を確認してください。";
 "The host cancelled a plan." = "主催者が予定をキャンセルしました。";
 "Open Puctee within one minute of the start to confirm your arrival." = "開始から1分以内にPucteeを開いて到着を確認してください。";
+
+"Upcoming plan Live Activities" = "予定のライブアクティビティ";
+
+"Open plan" = "予定を開く";
+
+"Starts in" = "開始まで";
+
+"Starting now" = "開始時刻です";
+
+"Tap to check in" = "タップしてチェックイン";
+
+"Checked in ✓" = "チェックイン完了 ✓";
+
+"Starts in 15 minutes" = "開始15分前です";
+
+"Starts in 5 minutes" = "開始5分前です";
+
+"Starts in 1 minute" = "開始1分前です";

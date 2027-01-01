@@ -97,11 +97,24 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         try await UserService.shared.updatePushToken(token: token, installation: installation)
         guard account == owner else { return }
         defaults.set(owner, forKey: ownerKey)
+        PlanActivityCoordinator.shared.refresh()
         ArrivalCheckCoordinator.shared.refresh()
       } catch {
         // Keep local reminders even when registration is unavailable.
       }
     }
+  }
+
+  func openActivity(_ url: URL) -> Bool {
+    guard url.scheme == "puctee", url.host == "upcoming", url.pathComponents.count == 3,
+          let recipient = Int(url.pathComponents[1]), recipient > 0,
+          let id = Int(url.pathComponents[2]), id > 0 else { return false }
+    if account == nil { pendingPlan = (id, recipient) }
+    else if account == recipient {
+      planDestination = id
+      ArrivalCheckCoordinator.shared.openFromActivity(planID: id)
+    }
+    return true
   }
 
   private var account: Int?

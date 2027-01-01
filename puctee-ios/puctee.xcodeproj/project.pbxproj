@@ -143,6 +143,13 @@
 		C1062E75E613EDED00AFBBD3 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = C1063969D543583B199E5AFF /* GoogleSignIn */; };
 		2BD1E1282DDEC68500FBA4EE /* PlanDetailPenaltySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BD1E1272DDEC67700FBA4EE /* PlanDetailPenaltySection.swift */; };
 		2BEF6B3C2E42CC7F00A2AE9C /* HomePlanListTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */; };
+		AC7100000000000000000004 = {isa = PBXBuildFile; fileRef = AC7100000000000000000001; };
+		AC7100000000000000000005 = {isa = PBXBuildFile; fileRef = AC7100000000000000000002; };
+		AC7100000000000000000006 = {isa = PBXBuildFile; fileRef = AC7100000000000000000001; };
+		AC7100000000000000000007 = {isa = PBXBuildFile; fileRef = AC7100000000000000000003; };
+		AC7100000000000000000008 = {isa = PBXBuildFile; fileRef = AC7100000000000000000009; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AC710000000000000000000A = {isa = PBXBuildFile; fileRef = C10100000000000000000002; };
+		AC7100000000000000000015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2B16B0B02DCC9364003AC5F7 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -160,7 +167,12 @@
 			remoteGlobalIDString = 2B16B0842DCC933D003AC5F7;
 			remoteInfo = puctee;
 		};
+		AC7100000000000000000013 = {isa = PBXContainerItemProxy; containerPortal = 2B16B07D2DCC933D003AC5F7; proxyType = 1; remoteGlobalIDString = AC710000000000000000000E; remoteInfo = PlanActivity; };
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+        AC7100000000000000000014 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (AC7100000000000000000008, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		C10100000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -306,6 +318,10 @@
 		2BEF6B3B2E42CC7500A2AE9C /* HomePlanListTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePlanListTabView.swift; sourceTree = "<group>"; };
 		C1068BCA32A25AE809DF7CBD /* GoogleStaging.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleStaging.xcconfig; sourceTree = "<group>"; };
 		C1069BCA32A25AE809DF7CBD /* GoogleProduction.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = GoogleProduction.xcconfig; sourceTree = "<group>"; };
+		AC7100000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpcomingPlanAttributes.swift; sourceTree = "<group>"; };
+		AC7100000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanActivity.swift; sourceTree = "<group>"; };
+		AC7100000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanActivityCoordinator.swift; sourceTree = "<group>"; };
+		AC7100000000000000000009 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = PlanActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -387,6 +403,7 @@
 		2B16B07C2DCC933D003AC5F7 = {
 			isa = PBXGroup;
 			children = (
+				AC710000000000000000000B,
 				2B16B0B42DCC9364003AC5F7 /* puctee */,
 				2B16B0B92DCC936B003AC5F7 /* pucteeTests */,
 				2B16B0BD2DCC936E003AC5F7 /* pucteeUITests */,
@@ -398,6 +415,7 @@
 		2B16B0862DCC933D003AC5F7 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				AC7100000000000000000009,
 				2B16B0852DCC933D003AC5F7 /* puctee.app */,
 				2B16B0932DCC933E003AC5F7 /* pucteeTests.xctest */,
 				2B16B09D2DCC933E003AC5F7 /* pucteeUITests.xctest */,
@@ -906,6 +924,7 @@
 			path = Modals;
 			sourceTree = "<group>";
 		};
+		AC710000000000000000000B = {isa = PBXGroup; children = (AC7100000000000000000001, AC7100000000000000000002, AC7100000000000000000003, ); path = PlanActivity; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -916,10 +935,12 @@
 				2B16B0812DCC933D003AC5F7 /* Sources */,
 				2B16B0822DCC933D003AC5F7 /* Frameworks */,
 				2B16B0832DCC933D003AC5F7 /* Resources */,
+				AC7100000000000000000014,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AC7100000000000000000012,
 			);
 			name = puctee;
 			packageProductDependencies = (
@@ -970,6 +991,7 @@
 			productReference = 2B16B09D2DCC933E003AC5F7 /* pucteeUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		AC710000000000000000000E = {isa = PBXNativeTarget; buildConfigurationList = AC710000000000000000000F; buildPhases = (AC710000000000000000000C, AC710000000000000000000D, ); buildRules = (); dependencies = (); name = PlanActivity; productName = PlanActivity; productReference = AC7100000000000000000009; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -1015,6 +1037,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				AC710000000000000000000E,
 				2B16B0842DCC933D003AC5F7 /* puctee */,
 				2B16B0922DCC933E003AC5F7 /* pucteeTests */,
 				2B16B09C2DCC933E003AC5F7 /* pucteeUITests */,
@@ -1049,6 +1072,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AC710000000000000000000D = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AC710000000000000000000A, AC7100000000000000000015, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -1056,6 +1080,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AC7100000000000000000006,
+				AC7100000000000000000007,
 				2B1B6CB02DD8BD9B008E530A /* NotificationListView.swift in Sources */,
 				E6C7928FE9734058BA76969C /* InboxActions.swift in Sources */,
 				2B16B0B62DCC9364003AC5F7 /* RootView.swift in Sources */,
@@ -1202,6 +1228,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AC710000000000000000000C = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AC7100000000000000000004, AC7100000000000000000005, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1215,6 +1242,7 @@
 			target = 2B16B0842DCC933D003AC5F7 /* puctee */;
 			targetProxy = 2B16B09E2DCC933E003AC5F7 /* PBXContainerItemProxy */;
 		};
+		AC7100000000000000000012 = {isa = PBXTargetDependency; target = AC710000000000000000000E; targetProxy = AC7100000000000000000013; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
@@ -1531,6 +1559,42 @@
 			};
 			name = Release;
 		};
+		AC7100000000000000000010 = {isa = XCBuildConfiguration; buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                SDKROOT = iphoneos;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                CODE_SIGN_STYLE = Automatic;
+                CURRENT_PROJECT_VERSION = 1;
+                DEVELOPMENT_TEAM = 265P8798N4;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = PlanActivity/Info.plist;
+                INFOPLIST_KEY_CFBundleDisplayName = Puctee;
+                IPHONEOS_DEPLOYMENT_TARGET = 18.4;
+                MARKETING_VERSION = 1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.ktsugaru.puctee.PlanActivity;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            }; name = Debug; };
+		AC7100000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                SDKROOT = iphoneos;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                CODE_SIGN_STYLE = Automatic;
+                CURRENT_PROJECT_VERSION = 1;
+                DEVELOPMENT_TEAM = 265P8798N4;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = PlanActivity/Info.plist;
+                INFOPLIST_KEY_CFBundleDisplayName = Puctee;
+                IPHONEOS_DEPLOYMENT_TARGET = 18.4;
+                MARKETING_VERSION = 1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.ktsugaru.puctee.PlanActivity;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1570,6 +1634,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		AC710000000000000000000F = {isa = XCConfigurationList; buildConfigurations = (AC7100000000000000000010, AC7100000000000000000011, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */

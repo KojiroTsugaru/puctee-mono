@@ -300,3 +300,20 @@ def blocked(a, b):
         ((BlockedUser.blocker_user_id == a) & (BlockedUser.blocked_user_id == b)) |
         ((BlockedUser.blocker_user_id == b) & (BlockedUser.blocked_user_id == a))
     )
+
+
+class PlanActivity(Base):
+    """Retain routing IDs for dismissal even after membership or plan deletion."""
+    __tablename__ = "plan_activities"
+    __table_args__ = (UniqueConstraint("owner", "installation", "plan_id", "start_time",
+                                       name="uq_activity_occurrence"),)
+    occurrence = Column(String, primary_key=True)
+    owner = Column(Integer, nullable=False)
+    installation = Column(String, nullable=False)
+    plan_id = Column(Integer, nullable=False)
+    start_time = Column(PlanTime, nullable=False)
+    # One live slot per account. NULL releases it but preserves dismissal history.
+    active_owner = Column(Integer, unique=True)
+    token = Column(String)
+    state = Column(JSON(none_as_null=True))
+    next_check = Column(PlanTime, index=True)
